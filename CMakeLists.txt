@@ -4,7 +4,7 @@ project(AHS_RTOS VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(AHS-RTOS main.cpp src/core/System.cpp)
+add_executable(AHS-RTOS main.cpp src/core/System.cpp src/core/Task.cpp)
 target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 include(FetchContent)
@@ -22,5 +22,10 @@ add_executable(SystemTest tests/core/SystemTest.cpp src/core/System.cpp)
 target_include_directories(SystemTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(SystemTest PRIVATE gtest_main)
 
+add_executable(TaskTest tests/core/TaskTest.cpp src/core/Task.cpp)
+target_include_directories(TaskTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(TaskTest PRIVATE gtest_main)
+
 include(GoogleTest)
 gtest_discover_tests(SystemTest)
+gtest_discover_tests(TaskTest)

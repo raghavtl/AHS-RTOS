@@ -10,6 +10,7 @@ set(CMAKE_DEPENDS_LANGUAGES
 set(CMAKE_DEPENDS_DEPENDENCY_FILES
   "C:/MAJOR/main.cpp" "CMakeFiles/AHS-RTOS.dir/main.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/main.cpp.obj.d"
   "C:/MAJOR/src/core/System.cpp" "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj.d"
+  "C:/MAJOR/src/core/Task.cpp" "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj.d"
   )
 
 # Targets to which this target links which contain Fortran sources.

@@ -6,6 +6,8 @@ file(REMOVE_RECURSE
   "CMakeFiles/AHS-RTOS.dir/main.cpp.obj.d"
   "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj"
   "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj.d"
+  "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj"
+  "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj.d"
   "libAHS-RTOS.dll.a"
 )
 

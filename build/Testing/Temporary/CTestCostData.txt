@@ -1,3 +1,17 @@
-SystemTest.CreationAndState 1 0.338109
-SystemTest.StartChangesState 1 0.0599846
+SystemTest.CreationAndState 6 0.00821502
+SystemTest.StartChangesState 6 0.00936465
+TaskTest_NOT_BUILT 0 0
+TaskTest.ConstructionAndInitialState 3 0.0228218
+TaskTest.InvalidConstruction 3 0.0196286
+TaskTest.AddPhasesAndReadCurrent 3 0.0168926
+TaskTest.InvalidPhaseDuration 3 0.0158534
+TaskTest.PreventPhaseModificationAfterExecution 3 0.0170372
+TaskTest.PreventPhaseModificationAfterStateChange 3 0.0172252
+TaskTest.ComplexPhaseProgression 2 0.0270591
+TaskTest.ValidStateTransitions 3 0.0185581
+TaskTest.InvalidStateTransitions 3 0.01668
+TaskTest.DirectCompletedTransitionsRejected 3 0.017083
+TaskTest.CompletedTaskProtection 3 0.0177643
+TaskTest.ExecutionErrors 3 0.0174924
+TaskTest.PriorityUpdate 3 0.0174888
 ---

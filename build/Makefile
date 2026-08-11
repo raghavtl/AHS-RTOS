@@ -197,6 +197,19 @@ SystemTest/fast:
 .PHONY : SystemTest/fast
 
 #=============================================================================
+# Target rules for targets named TaskTest
+
+# Build rule for target.
+TaskTest: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 TaskTest
+.PHONY : TaskTest
+
+# fast build rule for target.
+TaskTest/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/build
+.PHONY : TaskTest/fast
+
+#=============================================================================
 # Target rules for targets named gmock
 
 # Build rule for target.
@@ -299,6 +312,33 @@ src/core/System.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\SystemTest.dir\build.make CMakeFiles/SystemTest.dir/src/core/System.cpp.s
 .PHONY : src/core/System.cpp.s
 
+src/core/Task.obj: src/core/Task.cpp.obj
+.PHONY : src/core/Task.obj
+
+# target to build an object file
+src/core/Task.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.obj
+.PHONY : src/core/Task.cpp.obj
+
+src/core/Task.i: src/core/Task.cpp.i
+.PHONY : src/core/Task.i
+
+# target to preprocess a source file
+src/core/Task.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.i
+.PHONY : src/core/Task.cpp.i
+
+src/core/Task.s: src/core/Task.cpp.s
+.PHONY : src/core/Task.s
+
+# target to generate assembly for a file
+src/core/Task.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.s
+.PHONY : src/core/Task.cpp.s
+
 tests/core/SystemTest.obj: tests/core/SystemTest.cpp.obj
 .PHONY : tests/core/SystemTest.obj
 
@@ -323,6 +363,30 @@ tests/core/SystemTest.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\SystemTest.dir\build.make CMakeFiles/SystemTest.dir/tests/core/SystemTest.cpp.s
 .PHONY : tests/core/SystemTest.cpp.s
 
+tests/core/TaskTest.obj: tests/core/TaskTest.cpp.obj
+.PHONY : tests/core/TaskTest.obj
+
+# target to build an object file
+tests/core/TaskTest.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/tests/core/TaskTest.cpp.obj
+.PHONY : tests/core/TaskTest.cpp.obj
+
+tests/core/TaskTest.i: tests/core/TaskTest.cpp.i
+.PHONY : tests/core/TaskTest.i
+
+# target to preprocess a source file
+tests/core/TaskTest.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/tests/core/TaskTest.cpp.i
+.PHONY : tests/core/TaskTest.cpp.i
+
+tests/core/TaskTest.s: tests/core/TaskTest.cpp.s
+.PHONY : tests/core/TaskTest.s
+
+# target to generate assembly for a file
+tests/core/TaskTest.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/tests/core/TaskTest.cpp.s
+.PHONY : tests/core/TaskTest.cpp.s
+
 # Help Target
 help:
 	@echo The following are some of the valid targets for this Makefile:
@@ -338,6 +402,7 @@ help:
 	@echo ... test
 	@echo ... AHS-RTOS
 	@echo ... SystemTest
+	@echo ... TaskTest
 	@echo ... gmock
 	@echo ... gmock_main
 	@echo ... gtest
@@ -348,9 +413,15 @@ help:
 	@echo ... src/core/System.obj
 	@echo ... src/core/System.i
 	@echo ... src/core/System.s
+	@echo ... src/core/Task.obj
+	@echo ... src/core/Task.i
+	@echo ... src/core/Task.s
 	@echo ... tests/core/SystemTest.obj
 	@echo ... tests/core/SystemTest.i
 	@echo ... tests/core/SystemTest.s
+	@echo ... tests/core/TaskTest.obj
+	@echo ... tests/core/TaskTest.i
+	@echo ... tests/core/TaskTest.s
 .PHONY : help
 
 

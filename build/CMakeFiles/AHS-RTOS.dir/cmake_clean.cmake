@@ -8,6 +8,10 @@ file(REMOVE_RECURSE
   "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj.d"
   "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj"
   "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj.d"
+  "CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj"
+  "CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj.d"
+  "CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj"
+  "CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj.d"
   "libAHS-RTOS.dll.a"
 )
 

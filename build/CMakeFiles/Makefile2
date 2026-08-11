@@ -65,6 +65,7 @@ CMAKE_BINARY_DIR = C:\MAJOR\build
 all: CMakeFiles/AHS-RTOS.dir/all
 all: CMakeFiles/SystemTest.dir/all
 all: CMakeFiles/TaskTest.dir/all
+all: CMakeFiles/WorkloadTest.dir/all
 all: _deps/googletest-build/all
 .PHONY : all
 
@@ -72,6 +73,7 @@ all: _deps/googletest-build/all
 codegen: CMakeFiles/AHS-RTOS.dir/codegen
 codegen: CMakeFiles/SystemTest.dir/codegen
 codegen: CMakeFiles/TaskTest.dir/codegen
+codegen: CMakeFiles/WorkloadTest.dir/codegen
 codegen: _deps/googletest-build/codegen
 .PHONY : codegen
 
@@ -83,6 +85,7 @@ preinstall: _deps/googletest-build/preinstall
 clean: CMakeFiles/AHS-RTOS.dir/clean
 clean: CMakeFiles/SystemTest.dir/clean
 clean: CMakeFiles/TaskTest.dir/clean
+clean: CMakeFiles/WorkloadTest.dir/clean
 clean: _deps/googletest-build/clean
 .PHONY : clean
 
@@ -159,12 +162,12 @@ _deps/googletest-build/googletest/clean: _deps/googletest-build/googletest/CMake
 CMakeFiles/AHS-RTOS.dir/all:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=1,2,3,4 "Built target AHS-RTOS"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=1,2,3,4,5,6 "Built target AHS-RTOS"
 .PHONY : CMakeFiles/AHS-RTOS.dir/all
 
 # Build rule for subdir invocation for target.
 CMakeFiles/AHS-RTOS.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\MAJOR\build\CMakeFiles 4
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\MAJOR\build\CMakeFiles 6
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/AHS-RTOS.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start C:\MAJOR\build\CMakeFiles 0
 .PHONY : CMakeFiles/AHS-RTOS.dir/rule
@@ -176,7 +179,7 @@ AHS-RTOS: CMakeFiles/AHS-RTOS.dir/rule
 # codegen rule for target.
 CMakeFiles/AHS-RTOS.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=1,2,3,4 "Finished codegen for target AHS-RTOS"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=1,2,3,4,5,6 "Finished codegen for target AHS-RTOS"
 .PHONY : CMakeFiles/AHS-RTOS.dir/codegen
 
 # clean rule for target.
@@ -192,7 +195,7 @@ CMakeFiles/SystemTest.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtes
 CMakeFiles/SystemTest.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\SystemTest.dir\build.make CMakeFiles/SystemTest.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\SystemTest.dir\build.make CMakeFiles/SystemTest.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=5,6,7 "Built target SystemTest"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=7,8,9 "Built target SystemTest"
 .PHONY : CMakeFiles/SystemTest.dir/all
 
 # Build rule for subdir invocation for target.
@@ -209,7 +212,7 @@ SystemTest: CMakeFiles/SystemTest.dir/rule
 # codegen rule for target.
 CMakeFiles/SystemTest.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\SystemTest.dir\build.make CMakeFiles/SystemTest.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=5,6,7 "Finished codegen for target SystemTest"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=7,8,9 "Finished codegen for target SystemTest"
 .PHONY : CMakeFiles/SystemTest.dir/codegen
 
 # clean rule for target.
@@ -225,7 +228,7 @@ CMakeFiles/TaskTest.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.
 CMakeFiles/TaskTest.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=8,9,10 "Built target TaskTest"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=10,11,12 "Built target TaskTest"
 .PHONY : CMakeFiles/TaskTest.dir/all
 
 # Build rule for subdir invocation for target.
@@ -242,7 +245,7 @@ TaskTest: CMakeFiles/TaskTest.dir/rule
 # codegen rule for target.
 CMakeFiles/TaskTest.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=8,9,10 "Finished codegen for target TaskTest"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=10,11,12 "Finished codegen for target TaskTest"
 .PHONY : CMakeFiles/TaskTest.dir/codegen
 
 # clean rule for target.
@@ -251,13 +254,46 @@ CMakeFiles/TaskTest.dir/clean:
 .PHONY : CMakeFiles/TaskTest.dir/clean
 
 #=============================================================================
+# Target rules for target CMakeFiles/WorkloadTest.dir
+
+# All Build rule for target.
+CMakeFiles/WorkloadTest.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all
+CMakeFiles/WorkloadTest.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=13,14,15,16,17 "Built target WorkloadTest"
+.PHONY : CMakeFiles/WorkloadTest.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/WorkloadTest.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\MAJOR\build\CMakeFiles 9
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/WorkloadTest.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\MAJOR\build\CMakeFiles 0
+.PHONY : CMakeFiles/WorkloadTest.dir/rule
+
+# Convenience name for target.
+WorkloadTest: CMakeFiles/WorkloadTest.dir/rule
+.PHONY : WorkloadTest
+
+# codegen rule for target.
+CMakeFiles/WorkloadTest.dir/codegen:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/codegen
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=13,14,15,16,17 "Finished codegen for target WorkloadTest"
+.PHONY : CMakeFiles/WorkloadTest.dir/codegen
+
+# clean rule for target.
+CMakeFiles/WorkloadTest.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/clean
+.PHONY : CMakeFiles/WorkloadTest.dir/clean
+
+#=============================================================================
 # Target rules for target _deps/googletest-build/googlemock/CMakeFiles/gmock.dir
 
 # All Build rule for target.
 _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googlemock\CMakeFiles\gmock.dir\build.make _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/depend
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googlemock\CMakeFiles\gmock.dir\build.make _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=11,12 "Built target gmock"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=18,19 "Built target gmock"
 .PHONY : _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/all
 
 # Build rule for subdir invocation for target.
@@ -274,7 +310,7 @@ gmock: _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/rule
 # codegen rule for target.
 _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googlemock\CMakeFiles\gmock.dir\build.make _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=11,12 "Finished codegen for target gmock"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=18,19 "Finished codegen for target gmock"
 .PHONY : _deps/googletest-build/googlemock/CMakeFiles/gmock.dir/codegen
 
 # clean rule for target.
@@ -290,7 +326,7 @@ _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/all: _deps/googletes
 _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googlemock\CMakeFiles\gmock_main.dir\build.make _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/depend
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googlemock\CMakeFiles\gmock_main.dir\build.make _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=13,14 "Built target gmock_main"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=20,21 "Built target gmock_main"
 .PHONY : _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/all
 
 # Build rule for subdir invocation for target.
@@ -307,7 +343,7 @@ gmock_main: _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/rule
 # codegen rule for target.
 _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googlemock\CMakeFiles\gmock_main.dir\build.make _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=13,14 "Finished codegen for target gmock_main"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=20,21 "Finished codegen for target gmock_main"
 .PHONY : _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/codegen
 
 # clean rule for target.
@@ -322,7 +358,7 @@ _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/clean:
 _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all:
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googletest\CMakeFiles\gtest.dir\build.make _deps/googletest-build/googletest/CMakeFiles/gtest.dir/depend
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googletest\CMakeFiles\gtest.dir\build.make _deps/googletest-build/googletest/CMakeFiles/gtest.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=15,16 "Built target gtest"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=22,23 "Built target gtest"
 .PHONY : _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all
 
 # Build rule for subdir invocation for target.
@@ -339,7 +375,7 @@ gtest: _deps/googletest-build/googletest/CMakeFiles/gtest.dir/rule
 # codegen rule for target.
 _deps/googletest-build/googletest/CMakeFiles/gtest.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googletest\CMakeFiles\gtest.dir\build.make _deps/googletest-build/googletest/CMakeFiles/gtest.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=15,16 "Finished codegen for target gtest"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=22,23 "Finished codegen for target gtest"
 .PHONY : _deps/googletest-build/googletest/CMakeFiles/gtest.dir/codegen
 
 # clean rule for target.
@@ -354,7 +390,7 @@ _deps/googletest-build/googletest/CMakeFiles/gtest.dir/clean:
 _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googletest\CMakeFiles\gtest_main.dir\build.make _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/depend
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googletest\CMakeFiles\gtest_main.dir\build.make _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=17,18 "Built target gtest_main"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=24,25 "Built target gtest_main"
 .PHONY : _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 
 # Build rule for subdir invocation for target.
@@ -371,7 +407,7 @@ gtest_main: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/rule
 # codegen rule for target.
 _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f _deps\googletest-build\googletest\CMakeFiles\gtest_main.dir\build.make _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=17,18 "Finished codegen for target gtest_main"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=24,25 "Finished codegen for target gtest_main"
 .PHONY : _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/codegen
 
 # clean rule for target.

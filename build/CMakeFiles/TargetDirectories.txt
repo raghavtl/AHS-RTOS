@@ -1,6 +1,7 @@
 C:/MAJOR/build/CMakeFiles/AHS-RTOS.dir
 C:/MAJOR/build/CMakeFiles/SystemTest.dir
 C:/MAJOR/build/CMakeFiles/TaskTest.dir
+C:/MAJOR/build/CMakeFiles/WorkloadTest.dir
 C:/MAJOR/build/CMakeFiles/test.dir
 C:/MAJOR/build/CMakeFiles/edit_cache.dir
 C:/MAJOR/build/CMakeFiles/rebuild_cache.dir

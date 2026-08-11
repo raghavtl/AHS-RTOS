@@ -116,11 +116,43 @@ CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.s"
 	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S C:\MAJOR\src\core\Task.cpp -o CMakeFiles\AHS-RTOS.dir\src\core\Task.cpp.s
 
+CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj: CMakeFiles/AHS-RTOS.dir/flags.make
+CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj: CMakeFiles/AHS-RTOS.dir/includes_CXX.rsp
+CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj: C:/MAJOR/src/workload/Workload.cpp
+CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj: CMakeFiles/AHS-RTOS.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building CXX object CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj"
+	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj -MF CMakeFiles\AHS-RTOS.dir\src\workload\Workload.cpp.obj.d -o CMakeFiles\AHS-RTOS.dir\src\workload\Workload.cpp.obj -c C:\MAJOR\src\workload\Workload.cpp
+
+CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.i"
+	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E C:\MAJOR\src\workload\Workload.cpp > CMakeFiles\AHS-RTOS.dir\src\workload\Workload.cpp.i
+
+CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.s"
+	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S C:\MAJOR\src\workload\Workload.cpp -o CMakeFiles\AHS-RTOS.dir\src\workload\Workload.cpp.s
+
+CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj: CMakeFiles/AHS-RTOS.dir/flags.make
+CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj: CMakeFiles/AHS-RTOS.dir/includes_CXX.rsp
+CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj: C:/MAJOR/src/workload/WorkloadParser.cpp
+CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj: CMakeFiles/AHS-RTOS.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building CXX object CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj"
+	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj -MF CMakeFiles\AHS-RTOS.dir\src\workload\WorkloadParser.cpp.obj.d -o CMakeFiles\AHS-RTOS.dir\src\workload\WorkloadParser.cpp.obj -c C:\MAJOR\src\workload\WorkloadParser.cpp
+
+CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.i"
+	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E C:\MAJOR\src\workload\WorkloadParser.cpp > CMakeFiles\AHS-RTOS.dir\src\workload\WorkloadParser.cpp.i
+
+CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.s"
+	C:\msys64\mingw64\bin\g++.exe $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S C:\MAJOR\src\workload\WorkloadParser.cpp -o CMakeFiles\AHS-RTOS.dir\src\workload\WorkloadParser.cpp.s
+
 # Object files for target AHS-RTOS
 AHS__RTOS_OBJECTS = \
 "CMakeFiles/AHS-RTOS.dir/main.cpp.obj" \
 "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj" \
-"CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj"
+"CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj" \
+"CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj" \
+"CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj"
 
 # External object files for target AHS-RTOS
 AHS__RTOS_EXTERNAL_OBJECTS =
@@ -128,11 +160,13 @@ AHS__RTOS_EXTERNAL_OBJECTS =
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/main.cpp.obj
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj
+AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj
+AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/build.make
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/linkLibs.rsp
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/objects1.rsp
 AHS-RTOS.exe: CMakeFiles/AHS-RTOS.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Linking CXX executable AHS-RTOS.exe"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=C:\MAJOR\build\CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Linking CXX executable AHS-RTOS.exe"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles\AHS-RTOS.dir\link.txt --verbose=$(VERBOSE)
 
 # Rule to build all files generated by this target.

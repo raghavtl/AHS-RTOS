@@ -210,6 +210,19 @@ TaskTest/fast:
 .PHONY : TaskTest/fast
 
 #=============================================================================
+# Target rules for targets named WorkloadTest
+
+# Build rule for target.
+WorkloadTest: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 WorkloadTest
+.PHONY : WorkloadTest
+
+# fast build rule for target.
+WorkloadTest/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/build
+.PHONY : WorkloadTest/fast
+
+#=============================================================================
 # Target rules for targets named gmock
 
 # Build rule for target.
@@ -319,6 +332,7 @@ src/core/Task.obj: src/core/Task.cpp.obj
 src/core/Task.cpp.obj:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/core/Task.cpp.obj
 .PHONY : src/core/Task.cpp.obj
 
 src/core/Task.i: src/core/Task.cpp.i
@@ -328,6 +342,7 @@ src/core/Task.i: src/core/Task.cpp.i
 src/core/Task.cpp.i:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.i
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/core/Task.cpp.i
 .PHONY : src/core/Task.cpp.i
 
 src/core/Task.s: src/core/Task.cpp.s
@@ -337,7 +352,62 @@ src/core/Task.s: src/core/Task.cpp.s
 src/core/Task.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.s
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/core/Task.cpp.s
 .PHONY : src/core/Task.cpp.s
+
+src/workload/Workload.obj: src/workload/Workload.cpp.obj
+.PHONY : src/workload/Workload.obj
+
+# target to build an object file
+src/workload/Workload.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/Workload.cpp.obj
+.PHONY : src/workload/Workload.cpp.obj
+
+src/workload/Workload.i: src/workload/Workload.cpp.i
+.PHONY : src/workload/Workload.i
+
+# target to preprocess a source file
+src/workload/Workload.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/Workload.cpp.i
+.PHONY : src/workload/Workload.cpp.i
+
+src/workload/Workload.s: src/workload/Workload.cpp.s
+.PHONY : src/workload/Workload.s
+
+# target to generate assembly for a file
+src/workload/Workload.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/Workload.cpp.s
+.PHONY : src/workload/Workload.cpp.s
+
+src/workload/WorkloadParser.obj: src/workload/WorkloadParser.cpp.obj
+.PHONY : src/workload/WorkloadParser.obj
+
+# target to build an object file
+src/workload/WorkloadParser.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/WorkloadParser.cpp.obj
+.PHONY : src/workload/WorkloadParser.cpp.obj
+
+src/workload/WorkloadParser.i: src/workload/WorkloadParser.cpp.i
+.PHONY : src/workload/WorkloadParser.i
+
+# target to preprocess a source file
+src/workload/WorkloadParser.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/WorkloadParser.cpp.i
+.PHONY : src/workload/WorkloadParser.cpp.i
+
+src/workload/WorkloadParser.s: src/workload/WorkloadParser.cpp.s
+.PHONY : src/workload/WorkloadParser.s
+
+# target to generate assembly for a file
+src/workload/WorkloadParser.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/WorkloadParser.cpp.s
+.PHONY : src/workload/WorkloadParser.cpp.s
 
 tests/core/SystemTest.obj: tests/core/SystemTest.cpp.obj
 .PHONY : tests/core/SystemTest.obj
@@ -387,6 +457,30 @@ tests/core/TaskTest.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/tests/core/TaskTest.cpp.s
 .PHONY : tests/core/TaskTest.cpp.s
 
+tests/workload/WorkloadParserTest.obj: tests/workload/WorkloadParserTest.cpp.obj
+.PHONY : tests/workload/WorkloadParserTest.obj
+
+# target to build an object file
+tests/workload/WorkloadParserTest.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/tests/workload/WorkloadParserTest.cpp.obj
+.PHONY : tests/workload/WorkloadParserTest.cpp.obj
+
+tests/workload/WorkloadParserTest.i: tests/workload/WorkloadParserTest.cpp.i
+.PHONY : tests/workload/WorkloadParserTest.i
+
+# target to preprocess a source file
+tests/workload/WorkloadParserTest.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/tests/workload/WorkloadParserTest.cpp.i
+.PHONY : tests/workload/WorkloadParserTest.cpp.i
+
+tests/workload/WorkloadParserTest.s: tests/workload/WorkloadParserTest.cpp.s
+.PHONY : tests/workload/WorkloadParserTest.s
+
+# target to generate assembly for a file
+tests/workload/WorkloadParserTest.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/tests/workload/WorkloadParserTest.cpp.s
+.PHONY : tests/workload/WorkloadParserTest.cpp.s
+
 # Help Target
 help:
 	@echo The following are some of the valid targets for this Makefile:
@@ -403,6 +497,7 @@ help:
 	@echo ... AHS-RTOS
 	@echo ... SystemTest
 	@echo ... TaskTest
+	@echo ... WorkloadTest
 	@echo ... gmock
 	@echo ... gmock_main
 	@echo ... gtest
@@ -416,12 +511,21 @@ help:
 	@echo ... src/core/Task.obj
 	@echo ... src/core/Task.i
 	@echo ... src/core/Task.s
+	@echo ... src/workload/Workload.obj
+	@echo ... src/workload/Workload.i
+	@echo ... src/workload/Workload.s
+	@echo ... src/workload/WorkloadParser.obj
+	@echo ... src/workload/WorkloadParser.i
+	@echo ... src/workload/WorkloadParser.s
 	@echo ... tests/core/SystemTest.obj
 	@echo ... tests/core/SystemTest.i
 	@echo ... tests/core/SystemTest.s
 	@echo ... tests/core/TaskTest.obj
 	@echo ... tests/core/TaskTest.i
 	@echo ... tests/core/TaskTest.s
+	@echo ... tests/workload/WorkloadParserTest.obj
+	@echo ... tests/workload/WorkloadParserTest.i
+	@echo ... tests/workload/WorkloadParserTest.s
 .PHONY : help
 
 

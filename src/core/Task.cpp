@@ -47,6 +47,10 @@ int Task::getTotalRemainingTime() const {
     return sum;
 }
 
+const std::vector<Phase>& Task::getPhases() const {
+    return phases_;
+}
+
 void Task::setState(TaskState s) {
     if (immutableCompleted_) throw std::logic_error("task is completed and immutable");
     // Disallow setting COMPLETED directly

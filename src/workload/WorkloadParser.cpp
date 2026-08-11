@@ -1,0 +1,321 @@
+#include "WorkloadParser.h"
+
+#include <cctype>
+#include <fstream>
+#include <optional>
+#include <unordered_set>
+
+namespace ahs {
+
+WorkloadParser::WorkloadParser(std::string_view filename)
+    : filename_(filename), error_{} {}
+
+Workload WorkloadParser::parse() {
+    std::ifstream input(filename_);
+    if (!input.is_open()) {
+        fail("Unable to open workload file.", 0);
+        return Workload();
+    }
+
+    Workload workload;
+    std::vector<Task> pendingTasks;
+    std::string line;
+    std::size_t lineNumber = 0;
+    std::unordered_set<int> ids;
+    std::optional<int> currentTaskId;
+    std::size_t currentTaskLine = 0;
+    std::vector<std::pair<PhaseType, int>> phaseBuffer;
+    int arrivalTime = 0;
+    int priority = 0;
+    int deadline = 0;
+    int period = 0;
+    int wcet = 0;
+    bool hasArrival = false;
+    bool hasPriority = false;
+    bool hasDeadline = false;
+    bool hasPeriod = false;
+    bool hasWcet = false;
+    bool hasPhases = false;
+
+    auto flushTask = [&] {
+        if (!currentTaskId.has_value()) {
+            return;
+        }
+        if (!hasArrival) {
+            fail("Missing required field arrival.", currentTaskLine, *currentTaskId);
+            return;
+        }
+        if (!hasPriority) {
+            fail("Missing required field priority.", currentTaskLine, *currentTaskId);
+            return;
+        }
+        if (!hasDeadline) {
+            fail("Missing required field deadline.", currentTaskLine, *currentTaskId);
+            return;
+        }
+        if (!hasPeriod) {
+            fail("Missing required field period.", currentTaskLine, *currentTaskId);
+            return;
+        }
+        if (!hasWcet) {
+            fail("Missing required field wcet.", currentTaskLine, *currentTaskId);
+            return;
+        }
+        if (!hasPhases) {
+            fail("Missing phases for task.", currentTaskLine, *currentTaskId);
+            return;
+        }
+
+        Task task(*currentTaskId, arrivalTime, priority, deadline, period, wcet);
+        for (auto const& phase : phaseBuffer) {
+            task.addPhase(phase.first, phase.second);
+        }
+        pendingTasks.push_back(std::move(task));
+
+        currentTaskId.reset();
+        phaseBuffer.clear();
+        arrivalTime = 0;
+        priority = 0;
+        deadline = 0;
+        period = 0;
+        wcet = 0;
+        hasArrival = hasPriority = hasDeadline = hasPeriod = hasWcet = hasPhases = false;
+    };
+
+    while (std::getline(input, line)) {
+        lineNumber++;
+        const auto raw = trim(line);
+        if (raw.empty()) {
+            continue;
+        }
+
+        if (startsWith(raw, "TASK ")) {
+            flushTask();
+            currentTaskLine = lineNumber;
+            const auto idText = trim(raw.substr(5));
+            if (idText.empty()) {
+                fail("TASK header missing ID.", lineNumber);
+                return workload;
+            }
+            int id = 0;
+            try {
+                id = std::stoi(std::string(idText));
+            } catch (...) {
+                fail("Invalid task ID.", lineNumber);
+                return workload;
+            }
+            if (id < 0) {
+                fail("Task ID must be non-negative.", lineNumber);
+                return workload;
+            }
+            if (!ids.insert(id).second) {
+                fail("Duplicate task ID.", lineNumber, id);
+                return workload;
+            }
+            currentTaskId = id;
+            continue;
+        }
+
+        if (!currentTaskId.has_value()) {
+            fail("Task definition must start with TASK header.", lineNumber);
+            return workload;
+        }
+
+        const auto delimiterPos = raw.find('=');
+        if (delimiterPos == std::string::npos) {
+            fail("Malformed field; expected key=value.", lineNumber, *currentTaskId);
+            return workload;
+        }
+
+        const auto key = trim(raw.substr(0, delimiterPos));
+        const auto value = trim(raw.substr(delimiterPos + 1));
+        if (value.empty()) {
+            fail("Field value is missing.", lineNumber, *currentTaskId);
+            return workload;
+        }
+
+        if (key == "arrival") {
+            int parsedArrival = 0;
+            try {
+                parsedArrival = std::stoi(std::string(value));
+            } catch (...) {
+                fail("Invalid arrival time.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            if (parsedArrival < 0) {
+                fail("Arrival must be non-negative.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            arrivalTime = parsedArrival;
+            hasArrival = true;
+        } else if (key == "priority") {
+            int parsedPriority = 0;
+            try {
+                parsedPriority = std::stoi(std::string(value));
+            } catch (...) {
+                fail("Invalid priority.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            if (parsedPriority < 0) {
+                fail("Priority must be non-negative.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            priority = parsedPriority;
+            hasPriority = true;
+        } else if (key == "deadline") {
+            int parsedDeadline = 0;
+            try {
+                parsedDeadline = std::stoi(std::string(value));
+            } catch (...) {
+                fail("Invalid deadline.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            if (parsedDeadline < 0) {
+                fail("Deadline must be non-negative.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            deadline = parsedDeadline;
+            hasDeadline = true;
+        } else if (key == "period") {
+            int parsedPeriod = 0;
+            try {
+                parsedPeriod = std::stoi(std::string(value));
+            } catch (...) {
+                fail("Invalid period.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            if (parsedPeriod < 0) {
+                fail("Period must be non-negative.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            period = parsedPeriod;
+            hasPeriod = true;
+        } else if (key == "wcet") {
+            int parsedWcet = 0;
+            try {
+                parsedWcet = std::stoi(std::string(value));
+            } catch (...) {
+                fail("Invalid WCET.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            if (parsedWcet < 0) {
+                fail("WCET must be non-negative.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            wcet = parsedWcet;
+            hasWcet = true;
+        } else if (key == "phases") {
+            if (hasPhases) {
+                fail("Duplicate phases field.", lineNumber, *currentTaskId);
+                return workload;
+            }
+            std::string phaseText(value);
+            std::size_t start = 0;
+            while (start < phaseText.size()) {
+                const auto comma = phaseText.find(',', start);
+                const auto token = trim(phaseText.substr(start, comma - start));
+                const auto colon = token.find(':');
+                if (colon == std::string::npos) {
+                    fail("Invalid phase format.", lineNumber, *currentTaskId);
+                    return workload;
+                }
+                const auto typeText = trim(token.substr(0, colon));
+                const auto durationText = trim(token.substr(colon + 1));
+                if (typeText.empty() || durationText.empty()) {
+                    fail("Invalid phase format.", lineNumber, *currentTaskId);
+                    return workload;
+                }
+                PhaseType phaseType;
+                try {
+                    phaseType = parsePhaseType(typeText);
+                } catch (const std::invalid_argument&) {
+                    fail("Invalid phase type.", lineNumber, *currentTaskId);
+                    return workload;
+                }
+                int duration = 0;
+                try {
+                    duration = std::stoi(durationText);
+                } catch (...) {
+                    fail("Invalid phase duration.", lineNumber, *currentTaskId);
+                    return workload;
+                }
+                if (duration <= 0) {
+                    fail("Phase duration must be positive.", lineNumber, *currentTaskId);
+                    return workload;
+                }
+                phaseBuffer.emplace_back(phaseType, duration);
+                hasPhases = true;
+                if (comma == std::string::npos) {
+                    break;
+                }
+                start = comma + 1;
+            }
+        } else {
+            fail("Unknown field.", lineNumber, *currentTaskId);
+            return workload;
+        }
+    }
+
+    if (currentTaskId.has_value()) {
+        flushTask();
+    }
+
+    if (!error_.message.empty()) {
+        return Workload();
+    }
+
+    for (auto& task : pendingTasks) {
+        workload.addTask(std::move(task));
+    }
+
+    if (workload.empty()) {
+        fail("Workload is empty.", 0);
+    }
+
+    return workload;
+}
+
+const WorkloadParser::ParseError& WorkloadParser::error() const noexcept {
+    return error_;
+}
+
+bool WorkloadParser::succeeded() const noexcept {
+    return error_.message.empty();
+}
+
+void WorkloadParser::fail(std::string message, std::size_t line, std::size_t taskId) {
+    if (error_.message.empty()) {
+        error_.message = std::move(message);
+        error_.line = line;
+        error_.taskId = taskId;
+    }
+}
+
+std::string WorkloadParser::trim(std::string_view input) {
+    std::size_t begin = 0;
+    std::size_t end = input.size();
+    while (begin < end && std::isspace(static_cast<unsigned char>(input[begin]))) {
+        begin++;
+    }
+    while (end > begin && std::isspace(static_cast<unsigned char>(input[end - 1]))) {
+        end--;
+    }
+    return std::string(input.substr(begin, end - begin));
+}
+
+bool WorkloadParser::startsWith(std::string_view input, std::string_view prefix) {
+    return input.size() >= prefix.size() && input.substr(0, prefix.size()) == prefix;
+}
+
+PhaseType WorkloadParser::parsePhaseType(std::string_view text) {
+    const auto upper = trim(text);
+    if (upper == "CPU") {
+        return PhaseType::CPU;
+    }
+    if (upper == "IO") {
+        return PhaseType::IO;
+    }
+    throw std::invalid_argument("Unknown phase type.");
+}
+
+} // namespace ahs

@@ -33,6 +33,7 @@ public:
     const Phase& getCurrentPhase() const;
     int getCurrentPhaseRemainingTime() const;
     int getTotalRemainingTime() const;
+    const std::vector<Phase>& getPhases() const;
 
     void setState(TaskState s);
     void setPriority(int p);

@@ -1,0 +1,5 @@
+if(EXISTS "C:/MAJOR/build/WorkloadTest_e3b0c442_tests.cmake")
+  include("C:/MAJOR/build/WorkloadTest_e3b0c442_tests.cmake")
+else()
+  add_test(WorkloadTest_NOT_BUILT WorkloadTest_NOT_BUILT)
+endif()

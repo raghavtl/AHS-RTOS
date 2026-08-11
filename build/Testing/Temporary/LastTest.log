@@ -1,0 +1,58 @@
+Start testing: Aug 11 18:33 India Standard Time
+----------------------------------------------------------
+1/2 Testing: SystemTest.CreationAndState
+1/2 Test: SystemTest.CreationAndState
+Command: "C:/MAJOR/build/SystemTest.exe" "--gtest_filter=SystemTest.CreationAndState" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"SystemTest.CreationAndState" start time: Aug 11 18:33 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = SystemTest.CreationAndState
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from SystemTest
+[ RUN      ] SystemTest.CreationAndState
+[       OK ] SystemTest.CreationAndState (0 ms)
+[----------] 1 test from SystemTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.34 sec
+----------------------------------------------------------
+Test Passed.
+"SystemTest.CreationAndState" end time: Aug 11 18:33 India Standard Time
+"SystemTest.CreationAndState" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/2 Testing: SystemTest.StartChangesState
+2/2 Test: SystemTest.StartChangesState
+Command: "C:/MAJOR/build/SystemTest.exe" "--gtest_filter=SystemTest.StartChangesState" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"SystemTest.StartChangesState" start time: Aug 11 18:33 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = SystemTest.StartChangesState
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from SystemTest
+[ RUN      ] SystemTest.StartChangesState
+AHS-RTOS system started.
+[       OK ] SystemTest.StartChangesState (0 ms)
+[----------] 1 test from SystemTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"SystemTest.StartChangesState" end time: Aug 11 18:33 India Standard Time
+"SystemTest.StartChangesState" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Aug 11 18:33 India Standard Time

@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.14)
+project(AHS_RTOS VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable(AHS-RTOS main.cpp src/core/System.cpp)
+target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+include(FetchContent)
+FetchContent_Declare(
+  googletest
+  URL https://github.com/google/googletest/archive/refs/tags/release-1.12.1.zip
+)
+# For Windows: Prevent overriding the parent project's compiler/linker settings
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+add_executable(SystemTest tests/core/SystemTest.cpp src/core/System.cpp)
+target_include_directories(SystemTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(SystemTest PRIVATE gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(SystemTest)

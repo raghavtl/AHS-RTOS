@@ -1,0 +1,15 @@
+file(REMOVE_RECURSE
+  "AHS-RTOS.exe"
+  "AHS-RTOS.exe.manifest"
+  "AHS-RTOS.pdb"
+  "CMakeFiles/AHS-RTOS.dir/main.cpp.obj"
+  "CMakeFiles/AHS-RTOS.dir/main.cpp.obj.d"
+  "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj"
+  "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj.d"
+  "libAHS-RTOS.dll.a"
+)
+
+# Per-language clean rules from dependency scanning.
+foreach(lang CXX)
+  include(CMakeFiles/AHS-RTOS.dir/cmake_clean_${lang}.cmake OPTIONAL)
+endforeach()

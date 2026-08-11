@@ -1,0 +1,22 @@
+{
+  "tests": 2,
+  "name": "AllTests",
+  "testsuites": [
+    {
+      "name": "SystemTest",
+      "tests": 2,
+      "testsuite": [
+        {
+          "name": "CreationAndState",
+          "file": "C:\\MAJOR\\tests\\core\\SystemTest.cpp",
+          "line": 4
+        },
+        {
+          "name": "StartChangesState",
+          "file": "C:\\MAJOR\\tests\\core\\SystemTest.cpp",
+          "line": 10
+        }
+      ]
+    }
+  ]
+}

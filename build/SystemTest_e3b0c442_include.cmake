@@ -1,0 +1,5 @@
+if(EXISTS "C:/MAJOR/build/SystemTest_e3b0c442_tests.cmake")
+  include("C:/MAJOR/build/SystemTest_e3b0c442_tests.cmake")
+else()
+  add_test(SystemTest_NOT_BUILT SystemTest_NOT_BUILT)
+endif()

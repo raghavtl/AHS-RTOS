@@ -44,6 +44,25 @@ public:
      * Returns nullptr when no eligible task exists.
      */
     [[nodiscard]] virtual const Task* selectNextTask(const std::vector<const Task*>& eligibleTasks) const = 0;
+
+    /*
+     * Time quantum for Round-Robin style preemption.
+     *
+     * Returns 0 (no preemption) by default. Override in preemptive
+     * schedulers such as RoundRobinScheduler.
+     *
+     * When quantum > 0, the ExecutionEngine preempts the running task
+     * after quantum simulation-time units and calls onTaskPreempted().
+     */
+    [[nodiscard]] virtual int getQuantum() const { return 0; }
+
+    /*
+     * Notification: a task was preempted by the engine after its quantum
+     * expired.  The default implementation does nothing.  Schedulers that
+     * maintain internal ordering (e.g. Round Robin) should override this
+     * to update their state.
+     */
+    virtual void onTaskPreempted([[maybe_unused]] const Task* task) const {}
 };
 
 /*

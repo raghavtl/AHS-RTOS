@@ -54,9 +54,12 @@ ExecutionResult ExecutionEngine::run() const {
     // READY task IDs that the Scheduler may choose from.
     std::set<int> ready;
 
-    // Only one simulated CPU exists in Phase 4.
+    // Only one simulated CPU exists in Phase 6.
     std::optional<int> running;
     std::optional<int> runningEnd;
+
+    // Phase 6: preemption support for Round-Robin and future preemptive schedulers.
+    std::optional<int> preemptionTime;
 
     // I/O completion time -> task ID
     std::multimap<int, int> ioCompletions;
@@ -76,6 +79,11 @@ ExecutionResult ExecutionEngine::run() const {
 
         // Determine the next meaningful simulation event.
         std::optional<int> nextTime = runningEnd;
+
+        if (preemptionTime.has_value() &&
+            (!nextTime.has_value() || *preemptionTime < *nextTime)) {
+            nextTime = preemptionTime;
+        }
 
         if (nextArrival.has_value() &&
             (!nextTime.has_value() || *nextArrival < *nextTime)) {
@@ -114,9 +122,10 @@ ExecutionResult ExecutionEngine::run() const {
          * Event order at the same logical time:
          *
          * 1. CPU completion
-         * 2. Task arrivals
-         * 3. I/O completion
-         * 4. Dispatch
+         * 2. Preemption (quantum expired)
+         * 3. Task arrivals
+         * 4. I/O completion
+         * 5. Dispatch
          */
 
         // ------------------------------------------------------------
@@ -164,6 +173,7 @@ ExecutionResult ExecutionEngine::run() const {
 
                 running.reset();
                 runningEnd.reset();
+                preemptionTime.reset();
             }
 
             // Next phase is I/O.
@@ -188,6 +198,7 @@ ExecutionResult ExecutionEngine::run() const {
 
                 running.reset();
                 runningEnd.reset();
+                preemptionTime.reset();
             }
 
             // Next phase is another CPU phase.
@@ -207,11 +218,71 @@ ExecutionResult ExecutionEngine::run() const {
 
                 runningEnd =
                     t + task.getCurrentPhaseRemainingTime();
+
+                // Recalculate preemption for the new CPU phase.
+                const int quantum = scheduler_->getQuantum();
+                const int remaining = task.getCurrentPhaseRemainingTime();
+                if (quantum > 0 && quantum < remaining) {
+                    preemptionTime = t + quantum;
+                } else {
+                    preemptionTime.reset();
+                }
             }
         }
 
         // ------------------------------------------------------------
-        // 2. TASK ARRIVALS
+        // 2. PREEMPTION (quantum expired)
+        // ------------------------------------------------------------
+        if (preemptionTime.has_value() &&
+            *preemptionTime == t &&
+            running.has_value()) {
+
+            const int id = *running;
+            Task& task = tasks.at(id);
+
+            const int quantum = scheduler_->getQuantum();
+
+            // Execute the task for the quantum (it must be < remaining
+            // because runningEnd was computed from the full remaining time
+            // and preemptionTime was set only when quantum < remaining).
+            task.execute(quantum);
+
+            result.addCpuBusyTime(quantum);
+
+            result.addTraceEvent(
+                TraceEvent{
+                    id,
+                    EventType::PREEMPTED,
+                    t,
+                    t,
+                    TaskState::RUNNING
+                }
+            );
+
+            task.setState(TaskState::READY);
+
+            result.addTraceEvent(
+                TraceEvent{
+                    id,
+                    EventType::TASK_ARRIVED,
+                    t,
+                    t,
+                    TaskState::READY
+                }
+            );
+
+            ready.insert(id);
+
+            // Notify the scheduler so it can update internal ordering.
+            scheduler_->onTaskPreempted(&task);
+
+            running.reset();
+            runningEnd.reset();
+            preemptionTime.reset();
+        }
+
+        // ------------------------------------------------------------
+        // 3. TASK ARRIVALS
         // ------------------------------------------------------------
         if (nextArrival.has_value() &&
             *nextArrival == t) {
@@ -269,7 +340,7 @@ ExecutionResult ExecutionEngine::run() const {
         }
 
         // ------------------------------------------------------------
-        // 3. I/O COMPLETIONS
+        // 4. I/O COMPLETIONS
         // ------------------------------------------------------------
         if (nextIo.has_value() &&
             *nextIo == t) {
@@ -391,7 +462,7 @@ ExecutionResult ExecutionEngine::run() const {
         }
 
         // ------------------------------------------------------------
-        // 4. DISPATCH
+        // 5. DISPATCH
         // ------------------------------------------------------------
         if (!running.has_value() &&
             !ready.empty()) {
@@ -449,6 +520,13 @@ ExecutionResult ExecutionEngine::run() const {
                     TaskState::RUNNING
                 }
             );
+
+            // Phase 6: schedule preemption if the scheduler uses a quantum.
+            const int quantum = scheduler_->getQuantum();
+            const int remaining = task.getCurrentPhaseRemainingTime();
+            if (quantum > 0 && quantum < remaining) {
+                preemptionTime = t + quantum;
+            }
         }
 
         lastEventTime = t;

@@ -4,7 +4,23 @@ project(AHS_RTOS VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(AHS-RTOS main.cpp src/core/System.cpp src/core/Task.cpp src/workload/Workload.cpp src/workload/WorkloadParser.cpp src/execution/SimulationClock.cpp src/execution/ExecutionResult.cpp src/execution/ExecutionEngine.cpp src/scheduler/Scheduler.cpp)
+add_executable(AHS-RTOS
+    main.cpp
+    src/core/System.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/workload/WorkloadParser.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+)
 target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 include(FetchContent)
@@ -30,13 +46,85 @@ target_link_libraries(TaskTest PRIVATE gtest_main)
 target_include_directories(WorkloadTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(WorkloadTest PRIVATE gtest_main)
 
-add_executable(ExecutionEngineTest tests/execution/ExecutionEngineTest.cpp src/core/Task.cpp src/workload/Workload.cpp src/execution/SimulationClock.cpp src/execution/ExecutionResult.cpp src/execution/ExecutionEngine.cpp src/scheduler/Scheduler.cpp)
+add_executable(ExecutionEngineTest
+    tests/execution/ExecutionEngineTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+)
 target_include_directories(ExecutionEngineTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ExecutionEngineTest PRIVATE gtest_main)
 
-add_executable(SchedulerTest tests/scheduler/SchedulerTest.cpp src/core/Task.cpp src/scheduler/Scheduler.cpp)
+add_executable(SchedulerTest
+    tests/scheduler/SchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+)
 target_include_directories(SchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(SchedulerTest PRIVATE gtest_main)
+
+add_executable(FCFSSchedulerTest
+    tests/scheduler/FCFSSchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+)
+target_include_directories(FCFSSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(FCFSSchedulerTest PRIVATE gtest_main)
+
+add_executable(SJFSchedulerTest
+    tests/scheduler/SJFSchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+)
+target_include_directories(SJFSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(SJFSchedulerTest PRIVATE gtest_main)
+
+add_executable(PrioritySchedulerTest
+    tests/scheduler/PrioritySchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+)
+target_include_directories(PrioritySchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(PrioritySchedulerTest PRIVATE gtest_main)
+
+add_executable(RoundRobinSchedulerTest
+    tests/scheduler/RoundRobinSchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+)
+target_include_directories(RoundRobinSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(RoundRobinSchedulerTest PRIVATE gtest_main)
+
+add_executable(EDFSchedulerTest
+    tests/scheduler/EDFSchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+)
+target_include_directories(EDFSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(EDFSchedulerTest PRIVATE gtest_main)
+
+add_executable(RMSchedulerTest
+    tests/scheduler/RMSchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/RMScheduler.cpp
+)
+target_include_directories(RMSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(RMSchedulerTest PRIVATE gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(SystemTest)
@@ -44,3 +132,9 @@ gtest_discover_tests(TaskTest)
 gtest_discover_tests(WorkloadTest)
 gtest_discover_tests(ExecutionEngineTest)
 gtest_discover_tests(SchedulerTest)
+gtest_discover_tests(FCFSSchedulerTest)
+gtest_discover_tests(SJFSchedulerTest)
+gtest_discover_tests(PrioritySchedulerTest)
+gtest_discover_tests(RoundRobinSchedulerTest)
+gtest_discover_tests(EDFSchedulerTest)
+gtest_discover_tests(RMSchedulerTest)

@@ -15,7 +15,8 @@ enum class EventType {
     IO_STARTED,
     IO_COMPLETED,
     TASK_COMPLETED,
-    CPU_IDLE
+    CPU_IDLE,
+    PREEMPTED
 };
 
 struct TraceEvent {

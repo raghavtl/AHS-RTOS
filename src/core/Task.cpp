@@ -67,6 +67,7 @@ void Task::setState(TaskState s) {
             if (s == TaskState::READY) return;
             throw std::logic_error("invalid transition from READY");
         case TaskState::RUNNING:
+            if (s == TaskState::READY) { state_ = s; return; }
             if (s == TaskState::WAITING_IO) { state_ = s; return; }
             if (s == TaskState::RUNNING) return;
             throw std::logic_error("invalid transition from RUNNING");

@@ -1,0 +1,429 @@
+#include "ExecutionEngine.h"
+
+#include <algorithm>
+#include <optional>
+#include <set>
+#include <stdexcept>
+
+namespace ahs {
+
+ExecutionEngine::ExecutionEngine(const Workload& workload) {
+    std::set<int> seen;
+
+    for (const auto& task : workload) {
+        if (!seen.insert(task.getId()).second) {
+            throw std::logic_error("duplicate task ID in workload");
+        }
+
+        if (!task.hasMorePhases()) {
+            throw std::logic_error("task has no phases");
+        }
+
+        templates_.emplace(task.getId(), task);
+    }
+}
+
+ExecutionResult ExecutionEngine::run() const {
+    SimulationClock clock;
+
+    // Work on copies so that running the same workload multiple times
+    // always starts from the original task state.
+    auto tasks = templates_;
+
+    ExecutionResult result;
+    result.setTaskCount(tasks.size());
+
+    // Arrival time -> task IDs
+    std::map<int, std::vector<int>> arrivals;
+
+    for (const auto& [id, task] : tasks) {
+        arrivals[task.getArrivalTime()].push_back(id);
+    }
+
+    // Deterministic Phase-4 baseline ready queue.
+    // Phase 5 will replace this with the scheduler abstraction.
+    std::set<int> ready;
+
+    // Only one simulated CPU exists in Phase 4.
+    std::optional<int> running;
+    std::optional<int> runningEnd;
+
+    // I/O completion time -> task ID
+    std::multimap<int, int> ioCompletions;
+
+    int lastEventTime = 0;
+
+    for (;;) {
+        std::optional<int> nextArrival =
+            arrivals.empty()
+                ? std::optional<int>{}
+                : std::optional<int>(arrivals.begin()->first);
+
+        std::optional<int> nextIo =
+            ioCompletions.empty()
+                ? std::optional<int>{}
+                : std::optional<int>(ioCompletions.begin()->first);
+
+        // Determine the next meaningful simulation event.
+        std::optional<int> nextTime = runningEnd;
+
+        if (nextArrival.has_value() &&
+            (!nextTime.has_value() || *nextArrival < *nextTime)) {
+            nextTime = nextArrival;
+        }
+
+        if (nextIo.has_value() &&
+            (!nextTime.has_value() || *nextIo < *nextTime)) {
+            nextTime = nextIo;
+        }
+
+        if (!nextTime.has_value()) {
+            break;
+        }
+
+        const int t = *nextTime;
+
+        // If no task is running, the CPU is idle until the next event.
+        if (t > lastEventTime && !running.has_value()) {
+            result.addCpuIdleTime(t - lastEventTime);
+
+            result.addTraceEvent(
+                TraceEvent{
+                    std::nullopt,
+                    EventType::CPU_IDLE,
+                    lastEventTime,
+                    t,
+                    std::nullopt
+                }
+            );
+        }
+
+        clock.advanceTo(t);
+
+        /*
+         * Event order at the same logical time:
+         *
+         * 1. CPU completion
+         * 2. Task arrivals
+         * 3. I/O completion
+         * 4. Dispatch
+         */
+
+        // ------------------------------------------------------------
+        // 1. CPU PHASE COMPLETION
+        // ------------------------------------------------------------
+        if (running.has_value() &&
+            runningEnd.has_value() &&
+            *runningEnd == t) {
+
+            const int id = *running;
+            Task& task = tasks.at(id);
+
+            const int burst = task.getCurrentPhaseRemainingTime();
+
+            task.execute(burst);
+
+            result.addCpuBusyTime(burst);
+
+            result.addTraceEvent(
+                TraceEvent{
+                    id,
+                    EventType::CPU_COMPLETED,
+                    t,
+                    t,
+                    TaskState::RUNNING
+                }
+            );
+
+            task.advancePhase();
+
+            // No more phases -> task completed.
+            if (!task.hasMorePhases()) {
+
+                result.addTraceEvent(
+                    TraceEvent{
+                        id,
+                        EventType::TASK_COMPLETED,
+                        t,
+                        t,
+                        TaskState::COMPLETED
+                    }
+                );
+
+                result.setCompletionTime(id, t);
+
+                running.reset();
+                runningEnd.reset();
+            }
+
+            // Next phase is I/O.
+            else if (task.getCurrentPhase().type == PhaseType::IO) {
+
+                task.setState(TaskState::WAITING_IO);
+
+                result.addTraceEvent(
+                    TraceEvent{
+                        id,
+                        EventType::IO_STARTED,
+                        t,
+                        t,
+                        TaskState::WAITING_IO
+                    }
+                );
+
+                const int ioDuration =
+                    task.getCurrentPhaseRemainingTime();
+
+                ioCompletions.emplace(t + ioDuration, id);
+
+                running.reset();
+                runningEnd.reset();
+            }
+
+            // Next phase is another CPU phase.
+            else {
+
+                // Consecutive CPU phases continue execution
+                // without releasing the simulated CPU.
+                result.addTraceEvent(
+                    TraceEvent{
+                        id,
+                        EventType::CPU_STARTED,
+                        t,
+                        t,
+                        TaskState::RUNNING
+                    }
+                );
+
+                runningEnd =
+                    t + task.getCurrentPhaseRemainingTime();
+            }
+        }
+
+        // ------------------------------------------------------------
+        // 2. TASK ARRIVALS
+        // ------------------------------------------------------------
+        if (nextArrival.has_value() &&
+            *nextArrival == t) {
+
+            for (int id : arrivals[t]) {
+
+                Task& task = tasks.at(id);
+
+                task.setState(TaskState::READY);
+
+                result.addTraceEvent(
+                    TraceEvent{
+                        id,
+                        EventType::TASK_ARRIVED,
+                        t,
+                        t,
+                        TaskState::READY
+                    }
+                );
+
+                // A newly arrived task should normally begin with
+                // a CPU phase.
+                if (task.getCurrentPhase().type == PhaseType::CPU) {
+
+                    ready.insert(id);
+                }
+
+                // Defensive support for a workload beginning with I/O.
+                else {
+
+                    task.setState(TaskState::RUNNING);
+                    task.setState(TaskState::WAITING_IO);
+
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::IO_STARTED,
+                            t,
+                            t,
+                            TaskState::WAITING_IO
+                        }
+                    );
+
+                    const int ioDuration =
+                        task.getCurrentPhaseRemainingTime();
+
+                    ioCompletions.emplace(
+                        t + ioDuration,
+                        id
+                    );
+                }
+            }
+
+            arrivals.erase(t);
+        }
+
+        // ------------------------------------------------------------
+        // 3. I/O COMPLETIONS
+        // ------------------------------------------------------------
+        if (nextIo.has_value() &&
+            *nextIo == t) {
+
+            auto range = ioCompletions.equal_range(t);
+
+            std::vector<int> ids;
+
+            for (auto it = range.first;
+                 it != range.second;
+                 ++it) {
+
+                ids.push_back(it->second);
+            }
+
+            // Deterministic ordering for simultaneous I/O completions.
+            std::sort(ids.begin(), ids.end());
+
+            for (int id : ids) {
+
+                Task& task = tasks.at(id);
+
+                task.execute(
+                    task.getCurrentPhaseRemainingTime()
+                );
+
+                task.advancePhase();
+
+                /*
+                 * IMPORTANT:
+                 *
+                 * I/O has now completed.
+                 *
+                 * If the next phase is CPU, the task becomes READY.
+                 * Therefore IO_COMPLETED must report READY rather than
+                 * WAITING_IO.
+                 */
+                if (!task.hasMorePhases()) {
+
+                    // Defensive case: I/O was the final phase.
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::IO_COMPLETED,
+                            t,
+                            t,
+                            TaskState::COMPLETED
+                        }
+                    );
+
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::TASK_COMPLETED,
+                            t,
+                            t,
+                            TaskState::COMPLETED
+                        }
+                    );
+
+                    result.setCompletionTime(id, t);
+                }
+
+                else if (task.getCurrentPhase().type == PhaseType::IO) {
+
+                    // Consecutive I/O phases are supported.
+                    task.setState(TaskState::WAITING_IO);
+
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::IO_COMPLETED,
+                            t,
+                            t,
+                            TaskState::WAITING_IO
+                        }
+                    );
+
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::IO_STARTED,
+                            t,
+                            t,
+                            TaskState::WAITING_IO
+                        }
+                    );
+
+                    const int ioDuration =
+                        task.getCurrentPhaseRemainingTime();
+
+                    ioCompletions.emplace(
+                        t + ioDuration,
+                        id
+                    );
+                }
+
+                else {
+
+                    // I/O is complete and the next phase is CPU.
+                    task.setState(TaskState::READY);
+
+                    // The trace must reflect the actual post-I/O state.
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::IO_COMPLETED,
+                            t,
+                            t,
+                            TaskState::READY
+                        }
+                    );
+
+                    ready.insert(id);
+                }
+            }
+
+            ioCompletions.erase(t);
+        }
+
+        // ------------------------------------------------------------
+        // 4. DISPATCH
+        // ------------------------------------------------------------
+        if (!running.has_value() &&
+            !ready.empty()) {
+
+            /*
+             * Phase-4 deterministic baseline:
+             *
+             * Lowest task ID is selected.
+             *
+             * This is NOT the final AHS-RTOS scheduler.
+             * Phase 5 will replace this with the Scheduler abstraction.
+             */
+            const int id = *ready.begin();
+
+            ready.erase(ready.begin());
+
+            Task& task = tasks.at(id);
+
+            task.setState(TaskState::RUNNING);
+
+            running = id;
+
+            runningEnd =
+                t + task.getCurrentPhaseRemainingTime();
+
+            result.addTraceEvent(
+                TraceEvent{
+                    id,
+                    EventType::CPU_STARTED,
+                    t,
+                    t,
+                    TaskState::RUNNING
+                }
+            );
+        }
+
+        lastEventTime = t;
+    }
+
+    result.setTotalTime(clock.now());
+
+    return result;
+}
+
+} // namespace ahs

@@ -1,0 +1,5 @@
+if(EXISTS "C:/MAJOR/build/ExecutionEngineTest_e3b0c442_tests.cmake")
+  include("C:/MAJOR/build/ExecutionEngineTest_e3b0c442_tests.cmake")
+else()
+  add_test(ExecutionEngineTest_NOT_BUILT ExecutionEngineTest_NOT_BUILT)
+endif()

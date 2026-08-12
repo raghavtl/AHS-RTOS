@@ -147,11 +147,22 @@ CMakeFiles/AHS-RTOS.dir/main.cpp.obj: C:\MAJOR\main.cpp \
  C:/msys64/mingw64/include/c++/15.2.0/bits/ostream.tcc \
  C:/msys64/mingw64/include/c++/15.2.0/istream \
  C:/msys64/mingw64/include/c++/15.2.0/bits/istream.tcc \
- C:\MAJOR\src/core/System.h C:\MAJOR\src/workload/WorkloadParser.h \
- C:\MAJOR\src/workload/Workload.h \
- C:/msys64/mingw64/include/c++/15.2.0/vector \
+ C:\MAJOR\src/core/System.h C:\MAJOR\src/execution/ExecutionEngine.h \
+ C:/msys64/mingw64/include/c++/15.2.0/map \
+ C:/msys64/mingw64/include/c++/15.2.0/bits/stl_tree.h \
+ C:/msys64/mingw64/include/c++/15.2.0/ext/aligned_buffer.h \
+ C:/msys64/mingw64/include/c++/15.2.0/bits/node_handle.h \
+ C:/msys64/mingw64/include/c++/15.2.0/bits/stl_map.h \
+ C:/msys64/mingw64/include/c++/15.2.0/bits/stl_multimap.h \
+ C:/msys64/mingw64/include/c++/15.2.0/bits/erase_if.h \
+ C:/MAJOR/src/core/Task.h C:/msys64/mingw64/include/c++/15.2.0/vector \
  C:/msys64/mingw64/include/c++/15.2.0/bits/stl_uninitialized.h \
  C:/msys64/mingw64/include/c++/15.2.0/bits/stl_vector.h \
  C:/msys64/mingw64/include/c++/15.2.0/bits/stl_bvector.h \
  C:/msys64/mingw64/include/c++/15.2.0/bits/vector.tcc \
- C:/MAJOR/src/core/Task.h
+ C:/MAJOR/src/workload/Workload.h \
+ C:\MAJOR\src/execution/ExecutionResult.h \
+ C:/msys64/mingw64/include/c++/15.2.0/optional \
+ C:/msys64/mingw64/include/c++/15.2.0/bits/enable_special_members.h \
+ C:\MAJOR\src/execution/SimulationClock.h \
+ C:\MAJOR\src/workload/WorkloadParser.h

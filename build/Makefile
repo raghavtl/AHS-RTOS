@@ -223,6 +223,19 @@ WorkloadTest/fast:
 .PHONY : WorkloadTest/fast
 
 #=============================================================================
+# Target rules for targets named ExecutionEngineTest
+
+# Build rule for target.
+ExecutionEngineTest: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 ExecutionEngineTest
+.PHONY : ExecutionEngineTest
+
+# fast build rule for target.
+ExecutionEngineTest/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/build
+.PHONY : ExecutionEngineTest/fast
+
+#=============================================================================
 # Target rules for targets named gmock
 
 # Build rule for target.
@@ -333,6 +346,7 @@ src/core/Task.cpp.obj:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.obj
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/core/Task.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/core/Task.cpp.obj
 .PHONY : src/core/Task.cpp.obj
 
 src/core/Task.i: src/core/Task.cpp.i
@@ -343,6 +357,7 @@ src/core/Task.cpp.i:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.i
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.i
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/core/Task.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/core/Task.cpp.i
 .PHONY : src/core/Task.cpp.i
 
 src/core/Task.s: src/core/Task.cpp.s
@@ -353,7 +368,89 @@ src/core/Task.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.s
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/src/core/Task.cpp.s
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/core/Task.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/core/Task.cpp.s
 .PHONY : src/core/Task.cpp.s
+
+src/execution/ExecutionEngine.obj: src/execution/ExecutionEngine.cpp.obj
+.PHONY : src/execution/ExecutionEngine.obj
+
+# target to build an object file
+src/execution/ExecutionEngine.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionEngine.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/ExecutionEngine.cpp.obj
+.PHONY : src/execution/ExecutionEngine.cpp.obj
+
+src/execution/ExecutionEngine.i: src/execution/ExecutionEngine.cpp.i
+.PHONY : src/execution/ExecutionEngine.i
+
+# target to preprocess a source file
+src/execution/ExecutionEngine.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionEngine.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/ExecutionEngine.cpp.i
+.PHONY : src/execution/ExecutionEngine.cpp.i
+
+src/execution/ExecutionEngine.s: src/execution/ExecutionEngine.cpp.s
+.PHONY : src/execution/ExecutionEngine.s
+
+# target to generate assembly for a file
+src/execution/ExecutionEngine.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionEngine.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/ExecutionEngine.cpp.s
+.PHONY : src/execution/ExecutionEngine.cpp.s
+
+src/execution/ExecutionResult.obj: src/execution/ExecutionResult.cpp.obj
+.PHONY : src/execution/ExecutionResult.obj
+
+# target to build an object file
+src/execution/ExecutionResult.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionResult.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/ExecutionResult.cpp.obj
+.PHONY : src/execution/ExecutionResult.cpp.obj
+
+src/execution/ExecutionResult.i: src/execution/ExecutionResult.cpp.i
+.PHONY : src/execution/ExecutionResult.i
+
+# target to preprocess a source file
+src/execution/ExecutionResult.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionResult.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/ExecutionResult.cpp.i
+.PHONY : src/execution/ExecutionResult.cpp.i
+
+src/execution/ExecutionResult.s: src/execution/ExecutionResult.cpp.s
+.PHONY : src/execution/ExecutionResult.s
+
+# target to generate assembly for a file
+src/execution/ExecutionResult.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionResult.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/ExecutionResult.cpp.s
+.PHONY : src/execution/ExecutionResult.cpp.s
+
+src/execution/SimulationClock.obj: src/execution/SimulationClock.cpp.obj
+.PHONY : src/execution/SimulationClock.obj
+
+# target to build an object file
+src/execution/SimulationClock.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/SimulationClock.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/SimulationClock.cpp.obj
+.PHONY : src/execution/SimulationClock.cpp.obj
+
+src/execution/SimulationClock.i: src/execution/SimulationClock.cpp.i
+.PHONY : src/execution/SimulationClock.i
+
+# target to preprocess a source file
+src/execution/SimulationClock.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/SimulationClock.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/SimulationClock.cpp.i
+.PHONY : src/execution/SimulationClock.cpp.i
+
+src/execution/SimulationClock.s: src/execution/SimulationClock.cpp.s
+.PHONY : src/execution/SimulationClock.s
+
+# target to generate assembly for a file
+src/execution/SimulationClock.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/execution/SimulationClock.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/execution/SimulationClock.cpp.s
+.PHONY : src/execution/SimulationClock.cpp.s
 
 src/workload/Workload.obj: src/workload/Workload.cpp.obj
 .PHONY : src/workload/Workload.obj
@@ -362,6 +459,7 @@ src/workload/Workload.obj: src/workload/Workload.cpp.obj
 src/workload/Workload.cpp.obj:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/Workload.cpp.obj
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/workload/Workload.cpp.obj
 .PHONY : src/workload/Workload.cpp.obj
 
 src/workload/Workload.i: src/workload/Workload.cpp.i
@@ -371,6 +469,7 @@ src/workload/Workload.i: src/workload/Workload.cpp.i
 src/workload/Workload.cpp.i:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.i
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/Workload.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/workload/Workload.cpp.i
 .PHONY : src/workload/Workload.cpp.i
 
 src/workload/Workload.s: src/workload/Workload.cpp.s
@@ -380,6 +479,7 @@ src/workload/Workload.s: src/workload/Workload.cpp.s
 src/workload/Workload.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\AHS-RTOS.dir\build.make CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.s
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\WorkloadTest.dir\build.make CMakeFiles/WorkloadTest.dir/src/workload/Workload.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/src/workload/Workload.cpp.s
 .PHONY : src/workload/Workload.cpp.s
 
 src/workload/WorkloadParser.obj: src/workload/WorkloadParser.cpp.obj
@@ -457,6 +557,30 @@ tests/core/TaskTest.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\TaskTest.dir\build.make CMakeFiles/TaskTest.dir/tests/core/TaskTest.cpp.s
 .PHONY : tests/core/TaskTest.cpp.s
 
+tests/execution/ExecutionEngineTest.obj: tests/execution/ExecutionEngineTest.cpp.obj
+.PHONY : tests/execution/ExecutionEngineTest.obj
+
+# target to build an object file
+tests/execution/ExecutionEngineTest.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/tests/execution/ExecutionEngineTest.cpp.obj
+.PHONY : tests/execution/ExecutionEngineTest.cpp.obj
+
+tests/execution/ExecutionEngineTest.i: tests/execution/ExecutionEngineTest.cpp.i
+.PHONY : tests/execution/ExecutionEngineTest.i
+
+# target to preprocess a source file
+tests/execution/ExecutionEngineTest.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/tests/execution/ExecutionEngineTest.cpp.i
+.PHONY : tests/execution/ExecutionEngineTest.cpp.i
+
+tests/execution/ExecutionEngineTest.s: tests/execution/ExecutionEngineTest.cpp.s
+.PHONY : tests/execution/ExecutionEngineTest.s
+
+# target to generate assembly for a file
+tests/execution/ExecutionEngineTest.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ExecutionEngineTest.dir\build.make CMakeFiles/ExecutionEngineTest.dir/tests/execution/ExecutionEngineTest.cpp.s
+.PHONY : tests/execution/ExecutionEngineTest.cpp.s
+
 tests/workload/WorkloadParserTest.obj: tests/workload/WorkloadParserTest.cpp.obj
 .PHONY : tests/workload/WorkloadParserTest.obj
 
@@ -495,6 +619,7 @@ help:
 	@echo ... rebuild_cache
 	@echo ... test
 	@echo ... AHS-RTOS
+	@echo ... ExecutionEngineTest
 	@echo ... SystemTest
 	@echo ... TaskTest
 	@echo ... WorkloadTest
@@ -511,6 +636,15 @@ help:
 	@echo ... src/core/Task.obj
 	@echo ... src/core/Task.i
 	@echo ... src/core/Task.s
+	@echo ... src/execution/ExecutionEngine.obj
+	@echo ... src/execution/ExecutionEngine.i
+	@echo ... src/execution/ExecutionEngine.s
+	@echo ... src/execution/ExecutionResult.obj
+	@echo ... src/execution/ExecutionResult.i
+	@echo ... src/execution/ExecutionResult.s
+	@echo ... src/execution/SimulationClock.obj
+	@echo ... src/execution/SimulationClock.i
+	@echo ... src/execution/SimulationClock.s
 	@echo ... src/workload/Workload.obj
 	@echo ... src/workload/Workload.i
 	@echo ... src/workload/Workload.s
@@ -523,6 +657,9 @@ help:
 	@echo ... tests/core/TaskTest.obj
 	@echo ... tests/core/TaskTest.i
 	@echo ... tests/core/TaskTest.s
+	@echo ... tests/execution/ExecutionEngineTest.obj
+	@echo ... tests/execution/ExecutionEngineTest.i
+	@echo ... tests/execution/ExecutionEngineTest.s
 	@echo ... tests/workload/WorkloadParserTest.obj
 	@echo ... tests/workload/WorkloadParserTest.i
 	@echo ... tests/workload/WorkloadParserTest.s

@@ -11,6 +11,9 @@ set(CMAKE_DEPENDS_DEPENDENCY_FILES
   "C:/MAJOR/main.cpp" "CMakeFiles/AHS-RTOS.dir/main.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/main.cpp.obj.d"
   "C:/MAJOR/src/core/System.cpp" "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/core/System.cpp.obj.d"
   "C:/MAJOR/src/core/Task.cpp" "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/core/Task.cpp.obj.d"
+  "C:/MAJOR/src/execution/ExecutionEngine.cpp" "CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionEngine.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionEngine.cpp.obj.d"
+  "C:/MAJOR/src/execution/ExecutionResult.cpp" "CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionResult.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/execution/ExecutionResult.cpp.obj.d"
+  "C:/MAJOR/src/execution/SimulationClock.cpp" "CMakeFiles/AHS-RTOS.dir/src/execution/SimulationClock.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/execution/SimulationClock.cpp.obj.d"
   "C:/MAJOR/src/workload/Workload.cpp" "CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/workload/Workload.cpp.obj.d"
   "C:/MAJOR/src/workload/WorkloadParser.cpp" "CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj" "gcc" "CMakeFiles/AHS-RTOS.dir/src/workload/WorkloadParser.cpp.obj.d"
   )

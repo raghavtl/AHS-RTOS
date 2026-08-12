@@ -1,10 +1,10 @@
-Start testing: Aug 11 19:48 India Standard Time
+Start testing: Aug 12 23:42 India Standard Time
 ----------------------------------------------------------
-1/23 Testing: SystemTest.CreationAndState
-1/23 Test: SystemTest.CreationAndState
+1/43 Testing: SystemTest.CreationAndState
+1/43 Test: SystemTest.CreationAndState
 Command: "C:/MAJOR/build/SystemTest.exe" "--gtest_filter=SystemTest.CreationAndState" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"SystemTest.CreationAndState" start time: Aug 11 19:48 India Standard Time
+"SystemTest.CreationAndState" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -20,18 +20,18 @@ Note: Google Test filter = SystemTest.CreationAndState
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.06 sec
+Test time =   0.68 sec
 ----------------------------------------------------------
 Test Passed.
-"SystemTest.CreationAndState" end time: Aug 11 19:48 India Standard Time
+"SystemTest.CreationAndState" end time: Aug 12 23:42 India Standard Time
 "SystemTest.CreationAndState" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-2/23 Testing: SystemTest.StartChangesState
-2/23 Test: SystemTest.StartChangesState
+2/43 Testing: SystemTest.StartChangesState
+2/43 Test: SystemTest.StartChangesState
 Command: "C:/MAJOR/build/SystemTest.exe" "--gtest_filter=SystemTest.StartChangesState" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"SystemTest.StartChangesState" start time: Aug 11 19:48 India Standard Time
+"SystemTest.StartChangesState" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -48,18 +48,18 @@ AHS-RTOS system started.
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.06 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"SystemTest.StartChangesState" end time: Aug 11 19:48 India Standard Time
+"SystemTest.StartChangesState" end time: Aug 12 23:42 India Standard Time
 "SystemTest.StartChangesState" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-3/23 Testing: TaskTest.ConstructionAndInitialState
-3/23 Test: TaskTest.ConstructionAndInitialState
+3/43 Testing: TaskTest.ConstructionAndInitialState
+3/43 Test: TaskTest.ConstructionAndInitialState
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.ConstructionAndInitialState" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.ConstructionAndInitialState" start time: Aug 11 19:48 India Standard Time
+"TaskTest.ConstructionAndInitialState" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -75,18 +75,18 @@ Note: Google Test filter = TaskTest.ConstructionAndInitialState
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.06 sec
+Test time =   0.43 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.ConstructionAndInitialState" end time: Aug 11 19:48 India Standard Time
+"TaskTest.ConstructionAndInitialState" end time: Aug 12 23:42 India Standard Time
 "TaskTest.ConstructionAndInitialState" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-4/23 Testing: TaskTest.InvalidConstruction
-4/23 Test: TaskTest.InvalidConstruction
+4/43 Testing: TaskTest.InvalidConstruction
+4/43 Test: TaskTest.InvalidConstruction
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.InvalidConstruction" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.InvalidConstruction" start time: Aug 11 19:48 India Standard Time
+"TaskTest.InvalidConstruction" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -102,18 +102,18 @@ Note: Google Test filter = TaskTest.InvalidConstruction
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.08 sec
+Test time =   0.02 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.InvalidConstruction" end time: Aug 11 19:48 India Standard Time
+"TaskTest.InvalidConstruction" end time: Aug 12 23:42 India Standard Time
 "TaskTest.InvalidConstruction" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-5/23 Testing: TaskTest.AddPhasesAndReadCurrent
-5/23 Test: TaskTest.AddPhasesAndReadCurrent
+5/43 Testing: TaskTest.AddPhasesAndReadCurrent
+5/43 Test: TaskTest.AddPhasesAndReadCurrent
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.AddPhasesAndReadCurrent" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.AddPhasesAndReadCurrent" start time: Aug 11 19:48 India Standard Time
+"TaskTest.AddPhasesAndReadCurrent" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -129,18 +129,18 @@ Note: Google Test filter = TaskTest.AddPhasesAndReadCurrent
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.07 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.AddPhasesAndReadCurrent" end time: Aug 11 19:48 India Standard Time
+"TaskTest.AddPhasesAndReadCurrent" end time: Aug 12 23:42 India Standard Time
 "TaskTest.AddPhasesAndReadCurrent" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-6/23 Testing: TaskTest.InvalidPhaseDuration
-6/23 Test: TaskTest.InvalidPhaseDuration
+6/43 Testing: TaskTest.InvalidPhaseDuration
+6/43 Test: TaskTest.InvalidPhaseDuration
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.InvalidPhaseDuration" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.InvalidPhaseDuration" start time: Aug 11 19:48 India Standard Time
+"TaskTest.InvalidPhaseDuration" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -156,18 +156,18 @@ Note: Google Test filter = TaskTest.InvalidPhaseDuration
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.07 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.InvalidPhaseDuration" end time: Aug 11 19:48 India Standard Time
+"TaskTest.InvalidPhaseDuration" end time: Aug 12 23:42 India Standard Time
 "TaskTest.InvalidPhaseDuration" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-7/23 Testing: TaskTest.PreventPhaseModificationAfterExecution
-7/23 Test: TaskTest.PreventPhaseModificationAfterExecution
+7/43 Testing: TaskTest.PreventPhaseModificationAfterExecution
+7/43 Test: TaskTest.PreventPhaseModificationAfterExecution
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.PreventPhaseModificationAfterExecution" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.PreventPhaseModificationAfterExecution" start time: Aug 11 19:48 India Standard Time
+"TaskTest.PreventPhaseModificationAfterExecution" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -186,15 +186,15 @@ Note: Google Test filter = TaskTest.PreventPhaseModificationAfterExecution
 Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.PreventPhaseModificationAfterExecution" end time: Aug 11 19:48 India Standard Time
+"TaskTest.PreventPhaseModificationAfterExecution" end time: Aug 12 23:42 India Standard Time
 "TaskTest.PreventPhaseModificationAfterExecution" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-8/23 Testing: TaskTest.PreventPhaseModificationAfterStateChange
-8/23 Test: TaskTest.PreventPhaseModificationAfterStateChange
+8/43 Testing: TaskTest.PreventPhaseModificationAfterStateChange
+8/43 Test: TaskTest.PreventPhaseModificationAfterStateChange
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.PreventPhaseModificationAfterStateChange" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.PreventPhaseModificationAfterStateChange" start time: Aug 11 19:48 India Standard Time
+"TaskTest.PreventPhaseModificationAfterStateChange" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -210,18 +210,18 @@ Note: Google Test filter = TaskTest.PreventPhaseModificationAfterStateChange
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.14 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.PreventPhaseModificationAfterStateChange" end time: Aug 11 19:48 India Standard Time
+"TaskTest.PreventPhaseModificationAfterStateChange" end time: Aug 12 23:42 India Standard Time
 "TaskTest.PreventPhaseModificationAfterStateChange" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-9/23 Testing: TaskTest.ComplexPhaseProgression
-9/23 Test: TaskTest.ComplexPhaseProgression
+9/43 Testing: TaskTest.ComplexPhaseProgression
+9/43 Test: TaskTest.ComplexPhaseProgression
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.ComplexPhaseProgression" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.ComplexPhaseProgression" start time: Aug 11 19:48 India Standard Time
+"TaskTest.ComplexPhaseProgression" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -237,18 +237,18 @@ Note: Google Test filter = TaskTest.ComplexPhaseProgression
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.05 sec
+Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.ComplexPhaseProgression" end time: Aug 11 19:48 India Standard Time
+"TaskTest.ComplexPhaseProgression" end time: Aug 12 23:42 India Standard Time
 "TaskTest.ComplexPhaseProgression" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-10/23 Testing: TaskTest.ValidStateTransitions
-10/23 Test: TaskTest.ValidStateTransitions
+10/43 Testing: TaskTest.ValidStateTransitions
+10/43 Test: TaskTest.ValidStateTransitions
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.ValidStateTransitions" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.ValidStateTransitions" start time: Aug 11 19:48 India Standard Time
+"TaskTest.ValidStateTransitions" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -264,18 +264,18 @@ Note: Google Test filter = TaskTest.ValidStateTransitions
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.07 sec
+Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.ValidStateTransitions" end time: Aug 11 19:48 India Standard Time
+"TaskTest.ValidStateTransitions" end time: Aug 12 23:42 India Standard Time
 "TaskTest.ValidStateTransitions" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-11/23 Testing: TaskTest.InvalidStateTransitions
-11/23 Test: TaskTest.InvalidStateTransitions
+11/43 Testing: TaskTest.InvalidStateTransitions
+11/43 Test: TaskTest.InvalidStateTransitions
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.InvalidStateTransitions" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.InvalidStateTransitions" start time: Aug 11 19:48 India Standard Time
+"TaskTest.InvalidStateTransitions" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -291,18 +291,18 @@ Note: Google Test filter = TaskTest.InvalidStateTransitions
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.06 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.InvalidStateTransitions" end time: Aug 11 19:48 India Standard Time
+"TaskTest.InvalidStateTransitions" end time: Aug 12 23:42 India Standard Time
 "TaskTest.InvalidStateTransitions" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-12/23 Testing: TaskTest.DirectCompletedTransitionsRejected
-12/23 Test: TaskTest.DirectCompletedTransitionsRejected
+12/43 Testing: TaskTest.DirectCompletedTransitionsRejected
+12/43 Test: TaskTest.DirectCompletedTransitionsRejected
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.DirectCompletedTransitionsRejected" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.DirectCompletedTransitionsRejected" start time: Aug 11 19:48 India Standard Time
+"TaskTest.DirectCompletedTransitionsRejected" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -321,15 +321,15 @@ Note: Google Test filter = TaskTest.DirectCompletedTransitionsRejected
 Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.DirectCompletedTransitionsRejected" end time: Aug 11 19:48 India Standard Time
+"TaskTest.DirectCompletedTransitionsRejected" end time: Aug 12 23:42 India Standard Time
 "TaskTest.DirectCompletedTransitionsRejected" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-13/23 Testing: TaskTest.CompletedTaskProtection
-13/23 Test: TaskTest.CompletedTaskProtection
+13/43 Testing: TaskTest.CompletedTaskProtection
+13/43 Test: TaskTest.CompletedTaskProtection
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.CompletedTaskProtection" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.CompletedTaskProtection" start time: Aug 11 19:48 India Standard Time
+"TaskTest.CompletedTaskProtection" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -348,15 +348,15 @@ Note: Google Test filter = TaskTest.CompletedTaskProtection
 Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.CompletedTaskProtection" end time: Aug 11 19:48 India Standard Time
+"TaskTest.CompletedTaskProtection" end time: Aug 12 23:42 India Standard Time
 "TaskTest.CompletedTaskProtection" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-14/23 Testing: TaskTest.ExecutionErrors
-14/23 Test: TaskTest.ExecutionErrors
+14/43 Testing: TaskTest.ExecutionErrors
+14/43 Test: TaskTest.ExecutionErrors
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.ExecutionErrors" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.ExecutionErrors" start time: Aug 11 19:48 India Standard Time
+"TaskTest.ExecutionErrors" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -372,18 +372,18 @@ Note: Google Test filter = TaskTest.ExecutionErrors
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.06 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.ExecutionErrors" end time: Aug 11 19:48 India Standard Time
+"TaskTest.ExecutionErrors" end time: Aug 12 23:42 India Standard Time
 "TaskTest.ExecutionErrors" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-15/23 Testing: TaskTest.PriorityUpdate
-15/23 Test: TaskTest.PriorityUpdate
+15/43 Testing: TaskTest.PriorityUpdate
+15/43 Test: TaskTest.PriorityUpdate
 Command: "C:/MAJOR/build/TaskTest.exe" "--gtest_filter=TaskTest.PriorityUpdate" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"TaskTest.PriorityUpdate" start time: Aug 11 19:48 India Standard Time
+"TaskTest.PriorityUpdate" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -399,18 +399,18 @@ Note: Google Test filter = TaskTest.PriorityUpdate
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.06 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"TaskTest.PriorityUpdate" end time: Aug 11 19:48 India Standard Time
+"TaskTest.PriorityUpdate" end time: Aug 12 23:42 India Standard Time
 "TaskTest.PriorityUpdate" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-16/23 Testing: WorkloadParserTest.FileNotFound
-16/23 Test: WorkloadParserTest.FileNotFound
+16/43 Testing: WorkloadParserTest.FileNotFound
+16/43 Test: WorkloadParserTest.FileNotFound
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.FileNotFound" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.FileNotFound" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.FileNotFound" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -426,18 +426,18 @@ Note: Google Test filter = WorkloadParserTest.FileNotFound
 [==========] 1 test from 1 test suite ran. (0 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.08 sec
+Test time =   0.41 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.FileNotFound" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.FileNotFound" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.FileNotFound" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-17/23 Testing: WorkloadParserTest.EmptyWorkload
-17/23 Test: WorkloadParserTest.EmptyWorkload
+17/43 Testing: WorkloadParserTest.EmptyWorkload
+17/43 Test: WorkloadParserTest.EmptyWorkload
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.EmptyWorkload" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.EmptyWorkload" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.EmptyWorkload" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -446,25 +446,25 @@ Note: Google Test filter = WorkloadParserTest.EmptyWorkload
 [----------] Global test environment set-up.
 [----------] 1 test from WorkloadParserTest
 [ RUN      ] WorkloadParserTest.EmptyWorkload
-[       OK ] WorkloadParserTest.EmptyWorkload (4 ms)
-[----------] 1 test from WorkloadParserTest (4 ms total)
+[       OK ] WorkloadParserTest.EmptyWorkload (1 ms)
+[----------] 1 test from WorkloadParserTest (1 ms total)
 
 [----------] Global test environment tear-down
-[==========] 1 test from 1 test suite ran. (4 ms total)
+[==========] 1 test from 1 test suite ran. (1 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.07 sec
+Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.EmptyWorkload" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.EmptyWorkload" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.EmptyWorkload" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-18/23 Testing: WorkloadParserTest.ValidWorkload
-18/23 Test: WorkloadParserTest.ValidWorkload
+18/43 Testing: WorkloadParserTest.ValidWorkload
+18/43 Test: WorkloadParserTest.ValidWorkload
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.ValidWorkload" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.ValidWorkload" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.ValidWorkload" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -473,25 +473,25 @@ Note: Google Test filter = WorkloadParserTest.ValidWorkload
 [----------] Global test environment set-up.
 [----------] 1 test from WorkloadParserTest
 [ RUN      ] WorkloadParserTest.ValidWorkload
-[       OK ] WorkloadParserTest.ValidWorkload (3 ms)
-[----------] 1 test from WorkloadParserTest (3 ms total)
+[       OK ] WorkloadParserTest.ValidWorkload (1 ms)
+[----------] 1 test from WorkloadParserTest (1 ms total)
 
 [----------] Global test environment tear-down
-[==========] 1 test from 1 test suite ran. (3 ms total)
+[==========] 1 test from 1 test suite ran. (1 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.07 sec
+Test time =   0.05 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.ValidWorkload" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.ValidWorkload" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.ValidWorkload" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-19/23 Testing: WorkloadParserTest.DuplicateTaskId
-19/23 Test: WorkloadParserTest.DuplicateTaskId
+19/43 Testing: WorkloadParserTest.DuplicateTaskId
+19/43 Test: WorkloadParserTest.DuplicateTaskId
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.DuplicateTaskId" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.DuplicateTaskId" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.DuplicateTaskId" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -500,7 +500,34 @@ Note: Google Test filter = WorkloadParserTest.DuplicateTaskId
 [----------] Global test environment set-up.
 [----------] 1 test from WorkloadParserTest
 [ RUN      ] WorkloadParserTest.DuplicateTaskId
-[       OK ] WorkloadParserTest.DuplicateTaskId (2 ms)
+[       OK ] WorkloadParserTest.DuplicateTaskId (1 ms)
+[----------] 1 test from WorkloadParserTest (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"WorkloadParserTest.DuplicateTaskId" end time: Aug 12 23:42 India Standard Time
+"WorkloadParserTest.DuplicateTaskId" time elapsed: 00:00:00
+----------------------------------------------------------
+
+20/43 Testing: WorkloadParserTest.InvalidPhaseType
+20/43 Test: WorkloadParserTest.InvalidPhaseType
+Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.InvalidPhaseType" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"WorkloadParserTest.InvalidPhaseType" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = WorkloadParserTest.InvalidPhaseType
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from WorkloadParserTest
+[ RUN      ] WorkloadParserTest.InvalidPhaseType
+[       OK ] WorkloadParserTest.InvalidPhaseType (1 ms)
 [----------] 1 test from WorkloadParserTest (2 ms total)
 
 [----------] Global test environment tear-down
@@ -510,42 +537,15 @@ Note: Google Test filter = WorkloadParserTest.DuplicateTaskId
 Test time =   0.07 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.DuplicateTaskId" end time: Aug 11 19:48 India Standard Time
-"WorkloadParserTest.DuplicateTaskId" time elapsed: 00:00:00
-----------------------------------------------------------
-
-20/23 Testing: WorkloadParserTest.InvalidPhaseType
-20/23 Test: WorkloadParserTest.InvalidPhaseType
-Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.InvalidPhaseType" "--gtest_also_run_disabled_tests"
-Directory: C:/MAJOR/build
-"WorkloadParserTest.InvalidPhaseType" start time: Aug 11 19:48 India Standard Time
-Output:
-----------------------------------------------------------
-Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
-Note: Google Test filter = WorkloadParserTest.InvalidPhaseType
-[==========] Running 1 test from 1 test suite.
-[----------] Global test environment set-up.
-[----------] 1 test from WorkloadParserTest
-[ RUN      ] WorkloadParserTest.InvalidPhaseType
-[       OK ] WorkloadParserTest.InvalidPhaseType (2 ms)
-[----------] 1 test from WorkloadParserTest (2 ms total)
-
-[----------] Global test environment tear-down
-[==========] 1 test from 1 test suite ran. (2 ms total)
-[  PASSED  ] 1 test.
-<end of output>
-Test time =   0.06 sec
-----------------------------------------------------------
-Test Passed.
-"WorkloadParserTest.InvalidPhaseType" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.InvalidPhaseType" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.InvalidPhaseType" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-21/23 Testing: WorkloadParserTest.InvalidPhaseDuration
-21/23 Test: WorkloadParserTest.InvalidPhaseDuration
+21/43 Testing: WorkloadParserTest.InvalidPhaseDuration
+21/43 Test: WorkloadParserTest.InvalidPhaseDuration
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.InvalidPhaseDuration" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.InvalidPhaseDuration" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.InvalidPhaseDuration" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -561,18 +561,18 @@ Note: Google Test filter = WorkloadParserTest.InvalidPhaseDuration
 [==========] 1 test from 1 test suite ran. (3 ms total)
 [  PASSED  ] 1 test.
 <end of output>
-Test time =   0.08 sec
+Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.InvalidPhaseDuration" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.InvalidPhaseDuration" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.InvalidPhaseDuration" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-22/23 Testing: WorkloadParserTest.MissingField
-22/23 Test: WorkloadParserTest.MissingField
+22/43 Testing: WorkloadParserTest.MissingField
+22/43 Test: WorkloadParserTest.MissingField
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.MissingField" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.MissingField" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.MissingField" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -581,25 +581,25 @@ Note: Google Test filter = WorkloadParserTest.MissingField
 [----------] Global test environment set-up.
 [----------] 1 test from WorkloadParserTest
 [ RUN      ] WorkloadParserTest.MissingField
-[       OK ] WorkloadParserTest.MissingField (5 ms)
-[----------] 1 test from WorkloadParserTest (5 ms total)
+[       OK ] WorkloadParserTest.MissingField (3 ms)
+[----------] 1 test from WorkloadParserTest (3 ms total)
 
 [----------] Global test environment tear-down
-[==========] 1 test from 1 test suite ran. (5 ms total)
+[==========] 1 test from 1 test suite ran. (3 ms total)
 [  PASSED  ] 1 test.
 <end of output>
 Test time =   0.07 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.MissingField" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.MissingField" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.MissingField" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-23/23 Testing: WorkloadParserTest.MalformedInput
-23/23 Test: WorkloadParserTest.MalformedInput
+23/43 Testing: WorkloadParserTest.MalformedInput
+23/43 Test: WorkloadParserTest.MalformedInput
 Command: "C:/MAJOR/build/WorkloadTest.exe" "--gtest_filter=WorkloadParserTest.MalformedInput" "--gtest_also_run_disabled_tests"
 Directory: C:/MAJOR/build
-"WorkloadParserTest.MalformedInput" start time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.MalformedInput" start time: Aug 12 23:42 India Standard Time
 Output:
 ----------------------------------------------------------
 Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
@@ -608,18 +608,558 @@ Note: Google Test filter = WorkloadParserTest.MalformedInput
 [----------] Global test environment set-up.
 [----------] 1 test from WorkloadParserTest
 [ RUN      ] WorkloadParserTest.MalformedInput
-[       OK ] WorkloadParserTest.MalformedInput (2 ms)
-[----------] 1 test from WorkloadParserTest (2 ms total)
+[       OK ] WorkloadParserTest.MalformedInput (1 ms)
+[----------] 1 test from WorkloadParserTest (1 ms total)
 
 [----------] Global test environment tear-down
-[==========] 1 test from 1 test suite ran. (2 ms total)
+[==========] 1 test from 1 test suite ran. (1 ms total)
 [  PASSED  ] 1 test.
 <end of output>
 Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"WorkloadParserTest.MalformedInput" end time: Aug 11 19:48 India Standard Time
+"WorkloadParserTest.MalformedInput" end time: Aug 12 23:42 India Standard Time
 "WorkloadParserTest.MalformedInput" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-End testing: Aug 11 19:48 India Standard Time
+24/43 Testing: ExecutionEngineTest.EmptyWorkload
+24/43 Test: ExecutionEngineTest.EmptyWorkload
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.EmptyWorkload" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.EmptyWorkload" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.EmptyWorkload
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.EmptyWorkload
+[       OK ] ExecutionEngineTest.EmptyWorkload (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.EmptyWorkload" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.EmptyWorkload" time elapsed: 00:00:00
+----------------------------------------------------------
+
+25/43 Testing: ExecutionEngineTest.SingleCpuOnlyTask
+25/43 Test: ExecutionEngineTest.SingleCpuOnlyTask
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.SingleCpuOnlyTask" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.SingleCpuOnlyTask" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.SingleCpuOnlyTask
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.SingleCpuOnlyTask
+[       OK ] ExecutionEngineTest.SingleCpuOnlyTask (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.SingleCpuOnlyTask" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.SingleCpuOnlyTask" time elapsed: 00:00:00
+----------------------------------------------------------
+
+26/43 Testing: ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival
+26/43 Test: ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival
+[       OK ] ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.TaskDoesNotExecuteBeforeArrival" time elapsed: 00:00:00
+----------------------------------------------------------
+
+27/43 Testing: ExecutionEngineTest.CpuIoTransition
+27/43 Test: ExecutionEngineTest.CpuIoTransition
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.CpuIoTransition" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.CpuIoTransition" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.CpuIoTransition
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.CpuIoTransition
+[       OK ] ExecutionEngineTest.CpuIoTransition (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.CpuIoTransition" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.CpuIoTransition" time elapsed: 00:00:00
+----------------------------------------------------------
+
+28/43 Testing: ExecutionEngineTest.MultipleCpuIoPhases
+28/43 Test: ExecutionEngineTest.MultipleCpuIoPhases
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.MultipleCpuIoPhases" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.MultipleCpuIoPhases" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.MultipleCpuIoPhases
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.MultipleCpuIoPhases
+[       OK ] ExecutionEngineTest.MultipleCpuIoPhases (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.MultipleCpuIoPhases" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.MultipleCpuIoPhases" time elapsed: 00:00:00
+----------------------------------------------------------
+
+29/43 Testing: ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu
+29/43 Test: ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu
+[       OK ] ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.ConsecutiveCpuPhasesDoNotReleaseCpu" time elapsed: 00:00:00
+----------------------------------------------------------
+
+30/43 Testing: ExecutionEngineTest.SameArrivalTime
+30/43 Test: ExecutionEngineTest.SameArrivalTime
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.SameArrivalTime" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.SameArrivalTime" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.SameArrivalTime
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.SameArrivalTime
+[       OK ] ExecutionEngineTest.SameArrivalTime (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.SameArrivalTime" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.SameArrivalTime" time elapsed: 00:00:00
+----------------------------------------------------------
+
+31/43 Testing: ExecutionEngineTest.DifferentArrivalTimes
+31/43 Test: ExecutionEngineTest.DifferentArrivalTimes
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.DifferentArrivalTimes" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.DifferentArrivalTimes" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.DifferentArrivalTimes
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.DifferentArrivalTimes
+[       OK ] ExecutionEngineTest.DifferentArrivalTimes (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.DifferentArrivalTimes" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.DifferentArrivalTimes" time elapsed: 00:00:00
+----------------------------------------------------------
+
+32/43 Testing: ExecutionEngineTest.IoDoesNotConsumeCpuTime
+32/43 Test: ExecutionEngineTest.IoDoesNotConsumeCpuTime
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.IoDoesNotConsumeCpuTime" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.IoDoesNotConsumeCpuTime" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.IoDoesNotConsumeCpuTime
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.IoDoesNotConsumeCpuTime
+[       OK ] ExecutionEngineTest.IoDoesNotConsumeCpuTime (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.08 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.IoDoesNotConsumeCpuTime" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.IoDoesNotConsumeCpuTime" time elapsed: 00:00:00
+----------------------------------------------------------
+
+33/43 Testing: ExecutionEngineTest.CpuIdlePeriod
+33/43 Test: ExecutionEngineTest.CpuIdlePeriod
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.CpuIdlePeriod" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.CpuIdlePeriod" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.CpuIdlePeriod
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.CpuIdlePeriod
+[       OK ] ExecutionEngineTest.CpuIdlePeriod (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.CpuIdlePeriod" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.CpuIdlePeriod" time elapsed: 00:00:00
+----------------------------------------------------------
+
+34/43 Testing: ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu
+34/43 Test: ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu
+[       OK ] ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.LeadingIoPhaseDoesNotUseCpu" time elapsed: 00:00:00
+----------------------------------------------------------
+
+35/43 Testing: ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion
+35/43 Test: ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion
+[       OK ] ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.SimultaneousCpuCompletionAndIoCompletion" time elapsed: 00:00:00
+----------------------------------------------------------
+
+36/43 Testing: ExecutionEngineTest.MultipleTasksFillIoGap
+36/43 Test: ExecutionEngineTest.MultipleTasksFillIoGap
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.MultipleTasksFillIoGap" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.MultipleTasksFillIoGap" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.MultipleTasksFillIoGap
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.MultipleTasksFillIoGap
+[       OK ] ExecutionEngineTest.MultipleTasksFillIoGap (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.MultipleTasksFillIoGap" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.MultipleTasksFillIoGap" time elapsed: 00:00:00
+----------------------------------------------------------
+
+37/43 Testing: ExecutionEngineTest.SimultaneousEventsAtSameTime
+37/43 Test: ExecutionEngineTest.SimultaneousEventsAtSameTime
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.SimultaneousEventsAtSameTime" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.SimultaneousEventsAtSameTime" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.SimultaneousEventsAtSameTime
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.SimultaneousEventsAtSameTime
+[       OK ] ExecutionEngineTest.SimultaneousEventsAtSameTime (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.SimultaneousEventsAtSameTime" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.SimultaneousEventsAtSameTime" time elapsed: 00:00:00
+----------------------------------------------------------
+
+38/43 Testing: ExecutionEngineTest.DeterministicRepeatedExecution
+38/43 Test: ExecutionEngineTest.DeterministicRepeatedExecution
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.DeterministicRepeatedExecution" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.DeterministicRepeatedExecution" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.DeterministicRepeatedExecution
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.DeterministicRepeatedExecution
+[       OK ] ExecutionEngineTest.DeterministicRepeatedExecution (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.DeterministicRepeatedExecution" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.DeterministicRepeatedExecution" time elapsed: 00:00:00
+----------------------------------------------------------
+
+39/43 Testing: ExecutionEngineTest.TraceStateForTaskEvents
+39/43 Test: ExecutionEngineTest.TraceStateForTaskEvents
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.TraceStateForTaskEvents" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.TraceStateForTaskEvents" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.TraceStateForTaskEvents
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.TraceStateForTaskEvents
+[       OK ] ExecutionEngineTest.TraceStateForTaskEvents (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.TraceStateForTaskEvents" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.TraceStateForTaskEvents" time elapsed: 00:00:00
+----------------------------------------------------------
+
+40/43 Testing: ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases
+40/43 Test: ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases
+[       OK ] ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.InvalidWorkloadTaskWithoutPhases" time elapsed: 00:00:00
+----------------------------------------------------------
+
+41/43 Testing: ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds
+41/43 Test: ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds
+[       OK ] ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.InvalidWorkloadDuplicateTaskIds" time elapsed: 00:00:00
+----------------------------------------------------------
+
+42/43 Testing: ExecutionEngineTest.SimulationClockPreventsBackwardsMovement
+42/43 Test: ExecutionEngineTest.SimulationClockPreventsBackwardsMovement
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.SimulationClockPreventsBackwardsMovement" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.SimulationClockPreventsBackwardsMovement" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.SimulationClockPreventsBackwardsMovement
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.SimulationClockPreventsBackwardsMovement
+[       OK ] ExecutionEngineTest.SimulationClockPreventsBackwardsMovement (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.SimulationClockPreventsBackwardsMovement" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.SimulationClockPreventsBackwardsMovement" time elapsed: 00:00:00
+----------------------------------------------------------
+
+43/43 Testing: ExecutionEngineTest.IoCompletionMovesTaskToReady
+43/43 Test: ExecutionEngineTest.IoCompletionMovesTaskToReady
+Command: "C:/MAJOR/build/ExecutionEngineTest.exe" "--gtest_filter=ExecutionEngineTest.IoCompletionMovesTaskToReady" "--gtest_also_run_disabled_tests"
+Directory: C:/MAJOR/build
+"ExecutionEngineTest.IoCompletionMovesTaskToReady" start time: Aug 12 23:42 India Standard Time
+Output:
+----------------------------------------------------------
+Running main() from C:\MAJOR\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = ExecutionEngineTest.IoCompletionMovesTaskToReady
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from ExecutionEngineTest
+[ RUN      ] ExecutionEngineTest.IoCompletionMovesTaskToReady
+[       OK ] ExecutionEngineTest.IoCompletionMovesTaskToReady (0 ms)
+[----------] 1 test from ExecutionEngineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+<end of output>
+Test time =   0.07 sec
+----------------------------------------------------------
+Test Passed.
+"ExecutionEngineTest.IoCompletionMovesTaskToReady" end time: Aug 12 23:42 India Standard Time
+"ExecutionEngineTest.IoCompletionMovesTaskToReady" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Aug 12 23:42 India Standard Time

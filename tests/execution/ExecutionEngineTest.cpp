@@ -1,10 +1,36 @@
 #include <gtest/gtest.h>
+#include <memory>
 #include "src/core/Task.h"
 #include "src/execution/ExecutionEngine.h"
 #include "src/execution/SimulationClock.h"
+#include "src/scheduler/Scheduler.h"
 #include "src/workload/Workload.h"
 
 using namespace ahs;
+
+namespace {
+
+// Test-only scheduler that picks the READY task with the HIGHEST ID.
+// Used to prove the engine delegates dispatch decisions to its Scheduler
+// instead of hard-coding lowest-ID selection.
+class HighestTaskIdScheduler : public Scheduler {
+public:
+    std::string name() const override { return "HighestTaskId"; }
+    const Task* selectNextTask(const std::vector<const Task*>& eligibleTasks) const override {
+        const Task* selected = nullptr;
+        for (const Task* task : eligibleTasks) {
+            if (task == nullptr || task->getState() != TaskState::READY) {
+                continue;
+            }
+            if (selected == nullptr || task->getId() > selected->getId()) {
+                selected = task;
+            }
+        }
+        return selected;
+    }
+};
+
+} // namespace
 
 static Workload makeWorkload(std::initializer_list<Task> tasks) {
     Workload workload;
@@ -22,6 +48,10 @@ static Task makeTask(int id, int arrival, std::initializer_list<std::pair<PhaseT
     return task;
 }
 
+static ExecutionEngine makeEngine(const Workload& workload) {
+    return ExecutionEngine(workload, std::make_unique<LowestTaskIdScheduler>());
+}
+
 static const TraceEvent& findEvent(const ExecutionResult& result, EventType type) {
     for (const auto& event : result.trace()) {
         if (event.type == type) {
@@ -35,7 +65,7 @@ static const TraceEvent& findEvent(const ExecutionResult& result, EventType type
 
 TEST(ExecutionEngineTest, EmptyWorkload) {
     Workload workload;
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.taskCount(), 0u);
@@ -48,7 +78,7 @@ TEST(ExecutionEngineTest, EmptyWorkload) {
 
 TEST(ExecutionEngineTest, SingleCpuOnlyTask) {
     auto workload = makeWorkload({makeTask(1, 0, {{PhaseType::CPU, 5}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 5);
@@ -72,7 +102,7 @@ TEST(ExecutionEngineTest, SingleCpuOnlyTask) {
 
 TEST(ExecutionEngineTest, TaskDoesNotExecuteBeforeArrival) {
     auto workload = makeWorkload({makeTask(1, 3, {{PhaseType::CPU, 4}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 7);
@@ -90,7 +120,7 @@ TEST(ExecutionEngineTest, TaskDoesNotExecuteBeforeArrival) {
 
 TEST(ExecutionEngineTest, CpuIoTransition) {
     auto workload = makeWorkload({makeTask(1, 0, {{PhaseType::CPU, 4}, {PhaseType::IO, 2}, {PhaseType::CPU, 3}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 9);
@@ -116,7 +146,7 @@ TEST(ExecutionEngineTest, CpuIoTransition) {
 TEST(ExecutionEngineTest, MultipleCpuIoPhases) {
     auto workload = makeWorkload({makeTask(1, 0,
         {{PhaseType::CPU, 2}, {PhaseType::IO, 1}, {PhaseType::CPU, 3}, {PhaseType::IO, 2}, {PhaseType::CPU, 1}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 9);
@@ -128,7 +158,7 @@ TEST(ExecutionEngineTest, MultipleCpuIoPhases) {
 
 TEST(ExecutionEngineTest, ConsecutiveCpuPhasesDoNotReleaseCpu) {
     auto workload = makeWorkload({makeTask(1, 0, {{PhaseType::CPU, 2}, {PhaseType::CPU, 3}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 5);
@@ -153,7 +183,7 @@ TEST(ExecutionEngineTest, SameArrivalTime) {
         makeTask(1, 0, {{PhaseType::CPU, 4}}),
         makeTask(2, 0, {{PhaseType::CPU, 2}}),
     });
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 6);
@@ -168,7 +198,7 @@ TEST(ExecutionEngineTest, DifferentArrivalTimes) {
         makeTask(1, 0, {{PhaseType::CPU, 5}}),
         makeTask(2, 3, {{PhaseType::CPU, 2}}),
     });
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 7);
@@ -193,7 +223,7 @@ TEST(ExecutionEngineTest, DifferentArrivalTimes) {
 
 TEST(ExecutionEngineTest, IoDoesNotConsumeCpuTime) {
     auto workload = makeWorkload({makeTask(1, 0, {{PhaseType::CPU, 3}, {PhaseType::IO, 4}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.cpuBusyTime(), 3);
@@ -203,7 +233,7 @@ TEST(ExecutionEngineTest, IoDoesNotConsumeCpuTime) {
 
 TEST(ExecutionEngineTest, CpuIdlePeriod) {
     auto workload = makeWorkload({makeTask(1, 10, {{PhaseType::CPU, 3}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 13);
@@ -217,7 +247,7 @@ TEST(ExecutionEngineTest, CpuIdlePeriod) {
 
 TEST(ExecutionEngineTest, LeadingIoPhaseDoesNotUseCpu) {
     auto workload = makeWorkload({makeTask(5, 5, {{PhaseType::IO, 3}, {PhaseType::CPU, 2}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 10);
@@ -243,7 +273,7 @@ TEST(ExecutionEngineTest, SimultaneousCpuCompletionAndIoCompletion) {
         makeTask(1, 0, {{PhaseType::CPU, 2}, {PhaseType::IO, 4}, {PhaseType::CPU, 2}}),
         makeTask(2, 0, {{PhaseType::CPU, 2}, {PhaseType::IO, 4}, {PhaseType::CPU, 2}}),
     });
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 10);
@@ -271,7 +301,7 @@ TEST(ExecutionEngineTest, MultipleTasksFillIoGap) {
         makeTask(1, 0, {{PhaseType::CPU, 3}, {PhaseType::IO, 4}, {PhaseType::CPU, 3}}),
         makeTask(2, 0, {{PhaseType::CPU, 2}}),
     });
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 10);
@@ -286,7 +316,7 @@ TEST(ExecutionEngineTest, SimultaneousEventsAtSameTime) {
         makeTask(1, 0, {{PhaseType::CPU, 2}, {PhaseType::IO, 1}, {PhaseType::CPU, 3}}),
         makeTask(2, 3, {{PhaseType::CPU, 5}}),
     });
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     EXPECT_EQ(result.totalTime(), 11);
@@ -302,7 +332,7 @@ TEST(ExecutionEngineTest, DeterministicRepeatedExecution) {
         makeTask(2, 2, {{PhaseType::CPU, 5}}),
         makeTask(3, 5, {{PhaseType::CPU, 1}, {PhaseType::IO, 2}, {PhaseType::CPU, 2}}),
     });
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
 
     const auto first = engine.run();
     const auto second = engine.run();
@@ -329,7 +359,7 @@ TEST(ExecutionEngineTest, DeterministicRepeatedExecution) {
 
 TEST(ExecutionEngineTest, TraceStateForTaskEvents) {
     auto workload = makeWorkload({makeTask(1, 0, {{PhaseType::CPU, 2}, {PhaseType::IO, 1}})});
-    ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const auto result = engine.run();
 
     // 0 ARRIVED, 1 CPU_STARTED, 2 CPU_COMPLETED, 3 IO_STARTED, 4 CPU_IDLE, 5 IO_COMPLETED, 6 TASK_COMPLETED
@@ -347,7 +377,7 @@ TEST(ExecutionEngineTest, TraceStateForTaskEvents) {
 TEST(ExecutionEngineTest, InvalidWorkloadTaskWithoutPhases) {
     Workload workload;
     workload.addTask(Task(1, 0));
-    EXPECT_THROW(ExecutionEngine engine(workload), std::logic_error);
+    EXPECT_THROW(ExecutionEngine(workload, std::make_unique<LowestTaskIdScheduler>()), std::logic_error);
 }
 
 TEST(ExecutionEngineTest, InvalidWorkloadDuplicateTaskIds) {
@@ -359,7 +389,7 @@ TEST(ExecutionEngineTest, InvalidWorkloadDuplicateTaskIds) {
     Workload workload;
     workload.addTask(a);
     workload.addTask(b);
-    EXPECT_THROW(ExecutionEngine engine(workload), std::logic_error);
+    EXPECT_THROW(ExecutionEngine(workload, std::make_unique<LowestTaskIdScheduler>()), std::logic_error);
 }
 
 TEST(ExecutionEngineTest, SimulationClockPreventsBackwardsMovement) {
@@ -396,7 +426,7 @@ TEST(ExecutionEngineTest, IoCompletionMovesTaskToReady)
 
     workload.addTask(task);
 
-    ahs::ExecutionEngine engine(workload);
+    auto engine = makeEngine(workload);
     const ahs::ExecutionResult result = engine.run();
 
     bool foundIoCompletion = false;
@@ -414,4 +444,25 @@ TEST(ExecutionEngineTest, IoCompletionMovesTaskToReady)
     }
 
     EXPECT_TRUE(foundIoCompletion);
+}
+
+TEST(ExecutionEngineTest, UsesProvidedScheduler) {
+    auto workload = makeWorkload({
+        makeTask(1, 0, {{PhaseType::CPU, 2}}),
+        makeTask(2, 0, {{PhaseType::CPU, 2}}),
+        makeTask(3, 0, {{PhaseType::CPU, 2}}),
+    });
+
+    ExecutionEngine engine(workload, std::make_unique<HighestTaskIdScheduler>());
+    const auto result = engine.run();
+
+    // The HighestTaskIdScheduler must run task 3 first; this proves the
+    // engine delegated the dispatch decision instead of hard-coding
+    // lowest-ID selection.
+    EXPECT_EQ(result.completionTime(3), 2);
+    EXPECT_EQ(result.completionTime(2), 4);
+    EXPECT_EQ(result.completionTime(1), 6);
+    EXPECT_EQ(result.totalTime(), 6);
+    EXPECT_EQ(result.cpuBusyTime(), 6);
+    EXPECT_EQ(result.cpuIdleTime(), 0);
 }

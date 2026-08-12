@@ -1,0 +1,24 @@
+# Build output
+build/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+# Compiled binaries
+*.exe
+*.dll
+*.obj
+*.lib
+*.pdb
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# CTest
+Testing/

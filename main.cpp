@@ -1,6 +1,8 @@
 #include <iostream>
+#include <memory>
 #include "src/core/System.h"
 #include "src/execution/ExecutionEngine.h"
+#include "src/scheduler/Scheduler.h"
 #include "src/workload/WorkloadParser.h"
 
 static const char* eventName(ahs::EventType type) {
@@ -74,7 +76,12 @@ int main() {
     std::cout << "AHS-RTOS EXECUTION SIMULATION\n";
     std::cout << "==================================================\n";
 
-    ahs::ExecutionEngine engine(workload);
+    std::unique_ptr<ahs::Scheduler> scheduler =
+        std::make_unique<ahs::LowestTaskIdScheduler>();
+    std::cout << "Scheduler: " << scheduler->name()
+              << " (Phase 5 baseline)\n\n";
+
+    ahs::ExecutionEngine engine(workload, std::move(scheduler));
     const ahs::ExecutionResult result = engine.run();
 
     for (const auto& event : result.trace()) {

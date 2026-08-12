@@ -7,7 +7,18 @@
 
 namespace ahs {
 
-ExecutionEngine::ExecutionEngine(const Workload& workload) {
+ExecutionEngine::ExecutionEngine(
+    const Workload& workload,
+    std::unique_ptr<Scheduler> scheduler) {
+
+    if (!scheduler) {
+        throw std::invalid_argument(
+            "scheduler must not be null"
+        );
+    }
+
+    scheduler_ = std::move(scheduler);
+
     std::set<int> seen;
 
     for (const auto& task : workload) {
@@ -40,8 +51,7 @@ ExecutionResult ExecutionEngine::run() const {
         arrivals[task.getArrivalTime()].push_back(id);
     }
 
-    // Deterministic Phase-4 baseline ready queue.
-    // Phase 5 will replace this with the scheduler abstraction.
+    // READY task IDs that the Scheduler may choose from.
     std::set<int> ready;
 
     // Only one simulated CPU exists in Phase 4.
@@ -387,16 +397,39 @@ ExecutionResult ExecutionEngine::run() const {
             !ready.empty()) {
 
             /*
-             * Phase-4 deterministic baseline:
+             * Phase 5: the dispatch decision is delegated to the Scheduler.
              *
-             * Lowest task ID is selected.
-             *
-             * This is NOT the final AHS-RTOS scheduler.
-             * Phase 5 will replace this with the Scheduler abstraction.
+             * The engine builds the set of READY candidate tasks and asks
+             * the Scheduler which task should execute next. The engine
+             * then dispatches the returned task; it never applies a
+             * scheduling policy of its own.
              */
-            const int id = *ready.begin();
+            std::vector<const Task*> eligible;
+            eligible.reserve(ready.size());
 
-            ready.erase(ready.begin());
+            for (int id : ready) {
+                eligible.push_back(&tasks.at(id));
+            }
+
+            const Task* chosen =
+                scheduler_->selectNextTask(eligible);
+
+            if (chosen == nullptr) {
+                throw std::logic_error(
+                    "scheduler returned no task while READY tasks exist"
+                );
+            }
+
+            const int id = chosen->getId();
+
+            if (!ready.contains(id) ||
+                chosen->getState() != TaskState::READY) {
+                throw std::logic_error(
+                    "scheduler selected a task that is not READY"
+                );
+            }
+
+            ready.erase(id);
 
             Task& task = tasks.at(id);
 

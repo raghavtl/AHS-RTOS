@@ -1,8 +1,10 @@
 #pragma once
 
 #include <map>
+#include <memory>
 
 #include "../core/Task.h"
+#include "../scheduler/Scheduler.h"
 #include "../workload/Workload.h"
 #include "ExecutionResult.h"
 #include "SimulationClock.h"
@@ -12,7 +14,7 @@ namespace ahs {
 /*
  * ExecutionEngine
  *
- * Phase 4 responsibility:
+ * Responsibility:
  * - deterministic single-CPU execution simulation
  * - CPU phase execution
  * - I/O waiting and completion
@@ -21,26 +23,21 @@ namespace ahs {
  * - execution trace generation
  * - CPU busy/idle accounting
  *
- * IMPORTANT:
- * This class does not implement the final AHS-RTOS scheduler.
- *
- * Phase 4 uses a temporary deterministic baseline dispatch rule:
- * the READY task with the lowest task ID is selected whenever
- * the simulated CPU becomes available.
- *
- * Phase 5 will introduce the Scheduler abstraction and replace
- * this baseline dispatch decision with actual scheduling algorithms.
+ * The engine does NOT make scheduling decisions. Whenever the simulated
+ * CPU becomes free and tasks are READY, the engine asks its Scheduler
+ * which task should execute next and dispatches the returned task.
+ * Scheduler-specific logic never lives inside this class.
  *
  * Event ordering at the same simulation time:
  *
  * 1. CPU phase completion
  * 2. Task arrivals
  * 3. I/O completions
- * 4. Dispatch
+ * 4. Dispatch of the task selected by the Scheduler
  */
 class ExecutionEngine {
 public:
-    explicit ExecutionEngine(const Workload& workload);
+    ExecutionEngine(const Workload& workload, std::unique_ptr<Scheduler> scheduler);
 
     /*
      * Run a deterministic simulation from the beginning.
@@ -53,6 +50,8 @@ public:
 private:
     // Original task templates used to create fresh simulation state.
     std::map<int, Task> templates_;
+    // Scheduling policy; the engine only queries it for dispatch decisions.
+    std::unique_ptr<Scheduler> scheduler_;
 };
 
 } // namespace ahs

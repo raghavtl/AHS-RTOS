@@ -1,5 +1,0 @@
-if(EXISTS "C:/MAJOR/build/TaskTest_e3b0c442_tests.cmake")
-  include("C:/MAJOR/build/TaskTest_e3b0c442_tests.cmake")
-else()
-  add_test(TaskTest_NOT_BUILT TaskTest_NOT_BUILT)
-endif()

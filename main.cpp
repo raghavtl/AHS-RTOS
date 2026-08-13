@@ -1,4 +1,5 @@
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include "src/adaptive/AdaptiveScheduler.h"
@@ -60,6 +61,10 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  rm        - Rate Monotonic\n";
     out << "  all       - Run all schedulers\n";
     out << "  adaptive  - Classify workload and select a scheduler automatically\n";
+    out << "  multicore - Multi-core execution\n";
+    out << "              Usage: " << prog << " multicore <cores> [scheduler]\n";
+    out << "              <cores> must be 1..64; scheduler defaults to lowestid\n";
+    out << "              and may be any scheduler above or 'adaptive'\n";
     out << "Default: lowestid\n";
 }
 
@@ -83,6 +88,19 @@ static const char* schedulabilityLabel(const ahs::AnalysisResult& result) {
         case ahs::SchedulabilityStatus::INVALID_INPUT: return "INVALID";
     }
     return "UNKNOWN";
+}
+
+// Resolves a task in the workload by its ID. The deadline analysis reports
+// both the Task-model relative deadline and the absolute deadline
+// (arrival + relative deadline) that completion is compared against; both
+// values must always come from the Task object itself, never a copy.
+static const ahs::Task* findTask(const ahs::Workload& workload, int taskId) {
+    for (const auto& task : workload) {
+        if (task.getId() == taskId) {
+            return &task;
+        }
+    }
+    return nullptr;
 }
 
 static void runRealtimeAnalysis(
@@ -128,7 +146,8 @@ static void runRealtimeAnalysis(
         deadlineAnalyzer.analyze(workload, result);
 
     std::cout << "\nDeadline Analysis:\n";
-    for (const auto& taskResult : deadlines.taskResults) {
+    for (std::size_t i = 0; i < deadlines.taskResults.size(); ++i) {
+        const auto& taskResult = deadlines.taskResults[i];
         std::cout << "T" << taskResult.taskId << ":\n";
         std::cout << "Completion: ";
         if (taskResult.completionTime.has_value()) {
@@ -138,6 +157,11 @@ static void runRealtimeAnalysis(
         }
         std::cout << "\n";
         std::cout << "Deadline: " << taskResult.deadline << "\n";
+        if (const ahs::Task* task = findTask(workload, taskResult.taskId)) {
+            std::cout << "  (relative deadline " << task->getDeadline()
+                      << " + arrival " << task->getArrivalTime()
+                      << " = absolute deadline " << taskResult.deadline << ")\n";
+        }
         std::cout << "Status: "
                   << (taskResult.metDeadline ? "MET" : "MISSED") << "\n";
     }
@@ -146,6 +170,35 @@ static void runRealtimeAnalysis(
     std::cout << "All deadlines met: "
               << (deadlines.allDeadlinesMet ? "YES" : "NO") << "\n";
     std::cout << "Missed deadlines:  " << deadlines.missedCount << "\n";
+}
+
+static void printTraceEvent(const ahs::TraceEvent& event, bool showCores) {
+    if (event.type == ahs::EventType::CPU_IDLE) {
+        std::cout << "Time " << event.startTime << "-" << event.endTime
+                  << ": ";
+        if (showCores && event.coreId.has_value()) {
+            std::cout << "Core " << *event.coreId << " ";
+        }
+        std::cout << "CPU_IDLE\n";
+        return;
+    }
+
+    std::cout << "Time " << event.startTime << ": ";
+    if (showCores && event.coreId.has_value()) {
+        std::cout << "Core " << *event.coreId << " -> ";
+    }
+    std::cout << "T";
+    if (event.taskId.has_value()) {
+        std::cout << *event.taskId;
+    } else {
+        std::cout << "-";
+    }
+    std::cout << " " << eventName(event.type);
+    const char* state = stateName(event.state);
+    if (state[0] != '\0') {
+        std::cout << " [" << state << "]";
+    }
+    std::cout << "\n";
 }
 
 static void runWithScheduler(
@@ -167,23 +220,7 @@ static void runWithScheduler(
     const ahs::ExecutionResult result = engine.run();
 
     for (const auto& event : result.trace()) {
-        if (event.type == ahs::EventType::CPU_IDLE) {
-            std::cout << "Time " << event.startTime << "-" << event.endTime
-                      << ": CPU " << eventName(event.type) << "\n";
-            continue;
-        }
-        std::cout << "Time " << event.startTime << ": T";
-        if (event.taskId.has_value()) {
-            std::cout << *event.taskId;
-        } else {
-            std::cout << "-";
-        }
-        std::cout << " " << eventName(event.type);
-        const char* state = stateName(event.state);
-        if (state[0] != '\0') {
-            std::cout << " [" << state << "]";
-        }
-        std::cout << "\n";
+        printTraceEvent(event, false);
     }
 
     std::cout << "\n==================================================\n";
@@ -280,6 +317,145 @@ static void runAdaptive(const ahs::Workload& workload) {
     runWithScheduler(workload, ahs::makeScheduler(recommendation.scheduler));
 }
 
+// Parses a non-negative decimal integer that must consume the entire string.
+// Returns false for empty, non-numeric, negative, or overflowing input.
+static bool parseCoreCount(const char* text, std::size_t& out) {
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    std::size_t value = 0;
+    for (const char* p = text; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9') {
+            return false;
+        }
+        const std::size_t digit = static_cast<std::size_t>(*p - '0');
+        if (value > (std::numeric_limits<std::size_t>::max() - digit) / 10) {
+            return false;
+        }
+        value = value * 10 + digit;
+    }
+    out = value;
+    return true;
+}
+
+static void runMultiCore(
+    const ahs::Workload& workload,
+    std::size_t coreCount,
+    const std::string& schedulerName) {
+
+    std::cout << "\n==================================================\n";
+    std::cout << "MULTI-CORE EXECUTION\n";
+    std::cout << "==================================================\n";
+    std::cout << "CPU Cores: " << coreCount << "\n";
+
+    std::unique_ptr<ahs::Scheduler> scheduler;
+
+    if (schedulerName == "adaptive") {
+        const ahs::WorkloadClassifier classifier;
+        const ahs::WorkloadClassification classification =
+            classifier.classify(workload);
+
+        const ahs::SchedulabilityAnalyzer schedulability;
+        const ahs::AnalysisResult edfResult =
+            schedulability.analyze(workload, ahs::RealtimePolicy::EDF);
+        const ahs::AnalysisResult rmResult =
+            schedulability.analyze(workload, ahs::RealtimePolicy::RATE_MONOTONIC);
+
+        const ahs::AdaptiveScheduler adaptive;
+        const ahs::SchedulingRecommendation recommendation =
+            adaptive.recommend(classification, edfResult, rmResult);
+
+        std::cout << "Scheduler: " << recommendation.schedulerName()
+                  << " (adaptive)\n";
+        std::cout << "Reason: " << recommendation.reason << "\n";
+        std::cout << "Note: the adaptive recommendation is based on "
+                     "single-CPU schedulability analysis; it is not a "
+                     "multi-core schedulability guarantee.\n";
+
+        scheduler = ahs::makeScheduler(recommendation.scheduler);
+        if (!scheduler) {
+            std::cout << "No execution: no tasks to schedule.\n";
+            return;
+        }
+    } else {
+        scheduler = createScheduler(schedulerName);
+        std::cout << "Scheduler: " << scheduler->name() << "\n";
+    }
+
+    std::cout << "\n";
+
+    ahs::ExecutionEngine engine(workload, std::move(scheduler), coreCount);
+    const ahs::ExecutionResult result = engine.run();
+
+    for (const auto& event : result.trace()) {
+        printTraceEvent(event, coreCount > 1);
+    }
+
+    std::cout << "\n==================================================\n";
+    std::cout << "FINAL SUMMARY\n";
+    std::cout << "==================================================\n";
+    std::cout << "Total simulated time: " << result.totalTime() << "\n";
+    std::cout << "Total busy time (all cores): " << result.cpuBusyTime()
+              << "\n";
+    std::cout << "Total idle time (all cores): " << result.cpuIdleTime()
+              << "\n";
+
+    std::cout << "\nPer-core utilization = busy time / total simulation time:\n";
+    for (const auto& metrics : result.perCoreMetrics()) {
+        std::cout << "Core " << metrics.coreId << ":\n";
+        std::cout << "  Busy: " << metrics.busyTime << "\n";
+        std::cout << "  Idle: " << metrics.idleTime << "\n";
+        std::cout << "  Utilization: " << metrics.utilization << "\n";
+    }
+
+    std::cout << "\nOverall capacity utilization "
+                 "(total busy / (time * cores)): "
+              << result.overallCapacityUtilization() << "\n\n";
+
+    std::cout << "Task completion results:\n";
+    for (std::size_t i = 0; i < workload.taskCount(); ++i) {
+        const auto& task = workload[i];
+        const auto completion = result.completionTime(task.getId());
+        std::cout << "T" << task.getId() << " COMPLETED";
+        if (completion.has_value()) {
+            std::cout << " at time " << *completion;
+        } else {
+            std::cout << " (not completed)";
+        }
+        std::cout << "\n";
+    }
+
+    std::cout << "\nDeadline results (multi-core simulation):\n";
+    const ahs::DeadlineAnalyzer deadlineAnalyzer;
+    const ahs::OverallDeadlineResult deadlines =
+        deadlineAnalyzer.analyze(workload, result);
+    for (const auto& taskResult : deadlines.taskResults) {
+        std::cout << "T" << taskResult.taskId << ": completion=";
+        if (taskResult.completionTime.has_value()) {
+            std::cout << *taskResult.completionTime;
+        } else {
+            std::cout << "not completed";
+        }
+        if (const ahs::Task* task = findTask(workload, taskResult.taskId)) {
+            std::cout << ", relative deadline=" << task->getDeadline()
+                      << ", absolute deadline=" << taskResult.deadline
+                      << " (relative + arrival " << task->getArrivalTime()
+                      << ")";
+        } else {
+            std::cout << ", deadline=" << taskResult.deadline;
+        }
+        std::cout << ", "
+                  << (taskResult.metDeadline ? "MET" : "MISSED") << "\n";
+    }
+    std::cout << "All deadlines met: "
+              << (deadlines.allDeadlinesMet ? "YES" : "NO") << "\n";
+    std::cout << "Missed deadlines:  " << deadlines.missedCount << "\n";
+
+    std::cout << "\nNote: the EDF/RM formal schedulability tests model a single "
+                 "CPU. They are not applied to multi-core execution; the "
+                 "results above are multi-core simulation results.\n";
+}
+
 int main(int argc, char* argv[]) {
     // Handle help before any workload parsing, scheduler creation, or
     // execution: help must print usage and exit without touching the workload.
@@ -345,6 +521,39 @@ int main(int argc, char* argv[]) {
         }
     } else if (schedulerName == "adaptive") {
         runAdaptive(workload);
+    } else if (schedulerName == "multicore") {
+        if (argc < 3) {
+            std::cerr << "multicore requires a core count\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+
+        std::size_t coreCount = 0;
+        if (!parseCoreCount(argv[2], coreCount)) {
+            std::cerr << "invalid core count: " << argv[2] << "\n";
+            std::cerr << "core count must be a positive integer\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        if (coreCount < 1 || coreCount > ahs::kMaxSimulatedCores) {
+            std::cerr << "core count must be between 1 and "
+                      << ahs::kMaxSimulatedCores << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+
+        std::string multicoreScheduler = "lowestid";
+        if (argc >= 4) {
+            multicoreScheduler = argv[3];
+        }
+        if (multicoreScheduler != "adaptive" &&
+            createScheduler(multicoreScheduler) == nullptr) {
+            std::cerr << "Unknown scheduler: " << multicoreScheduler << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+
+        runMultiCore(workload, coreCount, multicoreScheduler);
     } else {
         auto scheduler = createScheduler(schedulerName);
         if (!scheduler) {

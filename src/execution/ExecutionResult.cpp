@@ -1,5 +1,7 @@
 #include "ExecutionResult.h"
 
+#include <stdexcept>
+
 namespace ahs {
 
 const std::vector<TraceEvent>& ExecutionResult::trace() const noexcept {
@@ -22,6 +24,37 @@ int ExecutionResult::cpuIdleTime() const noexcept {
     return cpuIdleTime_;
 }
 
+std::size_t ExecutionResult::coreCount() const noexcept {
+    return coreCount_;
+}
+
+std::vector<CoreExecutionMetrics> ExecutionResult::perCoreMetrics() const {
+    std::vector<CoreExecutionMetrics> metrics;
+    metrics.reserve(perCoreBusy_.size());
+    for (std::size_t i = 0; i < perCoreBusy_.size(); ++i) {
+        CoreExecutionMetrics metric;
+        metric.coreId = static_cast<int>(i);
+        metric.busyTime = perCoreBusy_[i];
+        metric.idleTime = perCoreIdle_[i];
+        metric.utilization =
+            totalTime_ > 0
+                ? static_cast<double>(perCoreBusy_[i]) /
+                      static_cast<double>(totalTime_)
+                : 0.0;
+        metrics.push_back(metric);
+    }
+    return metrics;
+}
+
+double ExecutionResult::overallCapacityUtilization() const noexcept {
+    if (totalTime_ <= 0 || coreCount_ == 0) {
+        return 0.0;
+    }
+    return static_cast<double>(cpuBusyTime_) /
+           (static_cast<double>(totalTime_) *
+            static_cast<double>(coreCount_));
+}
+
 std::optional<int> ExecutionResult::completionTime(int taskId) const noexcept {
     const auto it = completionTimes_.find(taskId);
     if (it == completionTimes_.end()) {
@@ -38,6 +71,12 @@ void ExecutionResult::setTaskCount(std::size_t count) {
     taskCount_ = count;
 }
 
+void ExecutionResult::setCoreCount(std::size_t count) {
+    coreCount_ = count;
+    perCoreBusy_.assign(count, 0);
+    perCoreIdle_.assign(count, 0);
+}
+
 void ExecutionResult::addTraceEvent(TraceEvent event) {
     trace_.push_back(event);
 }
@@ -52,6 +91,20 @@ void ExecutionResult::addCpuBusyTime(int time) {
 
 void ExecutionResult::addCpuIdleTime(int time) {
     cpuIdleTime_ += time;
+}
+
+void ExecutionResult::addCoreBusyTime(int coreId, int time) {
+    if (coreId < 0 || coreId >= static_cast<int>(perCoreBusy_.size())) {
+        throw std::logic_error("core id out of range");
+    }
+    perCoreBusy_[coreId] += time;
+}
+
+void ExecutionResult::addCoreIdleTime(int coreId, int time) {
+    if (coreId < 0 || coreId >= static_cast<int>(perCoreIdle_.size())) {
+        throw std::logic_error("core id out of range");
+    }
+    perCoreIdle_[coreId] += time;
 }
 
 void ExecutionResult::setCompletionTime(int taskId, int time) {

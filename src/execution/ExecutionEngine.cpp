@@ -9,7 +9,8 @@ namespace ahs {
 
 ExecutionEngine::ExecutionEngine(
     const Workload& workload,
-    std::unique_ptr<Scheduler> scheduler) {
+    std::unique_ptr<Scheduler> scheduler,
+    std::size_t coreCount) {
 
     if (!scheduler) {
         throw std::invalid_argument(
@@ -17,7 +18,14 @@ ExecutionEngine::ExecutionEngine(
         );
     }
 
+    if (coreCount == 0 || coreCount > kMaxSimulatedCores) {
+        throw std::invalid_argument(
+            "core count must be between 1 and kMaxSimulatedCores"
+        );
+    }
+
     scheduler_ = std::move(scheduler);
+    coreCount_ = coreCount;
 
     std::set<int> seen;
 
@@ -34,6 +42,10 @@ ExecutionEngine::ExecutionEngine(
     }
 }
 
+std::size_t ExecutionEngine::coreCount() const noexcept {
+    return coreCount_;
+}
+
 ExecutionResult ExecutionEngine::run() const {
     SimulationClock clock;
 
@@ -43,6 +55,7 @@ ExecutionResult ExecutionEngine::run() const {
 
     ExecutionResult result;
     result.setTaskCount(tasks.size());
+    result.setCoreCount(coreCount_);
 
     // Arrival time -> task IDs
     std::map<int, std::vector<int>> arrivals;
@@ -54,12 +67,12 @@ ExecutionResult ExecutionEngine::run() const {
     // READY task IDs that the Scheduler may choose from.
     std::set<int> ready;
 
-    // Only one simulated CPU exists in Phase 6.
-    std::optional<int> running;
-    std::optional<int> runningEnd;
-
-    // Phase 6: preemption support for Round-Robin and future preemptive schedulers.
-    std::optional<int> preemptionTime;
+    // One simulated CPU per configured core.
+    std::vector<Core> cores;
+    cores.reserve(coreCount_);
+    for (std::size_t i = 0; i < coreCount_; ++i) {
+        cores.emplace_back(static_cast<int>(i));
+    }
 
     // I/O completion time -> task ID
     std::multimap<int, int> ioCompletions;
@@ -77,12 +90,16 @@ ExecutionResult ExecutionEngine::run() const {
                 ? std::optional<int>{}
                 : std::optional<int>(ioCompletions.begin()->first);
 
-        // Determine the next meaningful simulation event.
-        std::optional<int> nextTime = runningEnd;
+        // Determine the next meaningful simulation event across all cores,
+        // arrivals, and I/O completions.
+        std::optional<int> nextTime;
 
-        if (preemptionTime.has_value() &&
-            (!nextTime.has_value() || *preemptionTime < *nextTime)) {
-            nextTime = preemptionTime;
+        for (const Core& core : cores) {
+            const std::optional<int> coreEvent = core.nextEventTime();
+            if (coreEvent.has_value() &&
+                (!nextTime.has_value() || *coreEvent < *nextTime)) {
+                nextTime = coreEvent;
+            }
         }
 
         if (nextArrival.has_value() &&
@@ -101,19 +118,28 @@ ExecutionResult ExecutionEngine::run() const {
 
         const int t = *nextTime;
 
-        // If no task is running, the CPU is idle until the next event.
-        if (t > lastEventTime && !running.has_value()) {
-            result.addCpuIdleTime(t - lastEventTime);
-
-            result.addTraceEvent(
-                TraceEvent{
-                    std::nullopt,
-                    EventType::CPU_IDLE,
-                    lastEventTime,
-                    t,
-                    std::nullopt
+        // Cores without an assigned task are idle for the whole gap
+        // [lastEventTime, t).
+        if (t > lastEventTime) {
+            for (Core& core : cores) {
+                if (core.isBusy()) {
+                    continue;
                 }
-            );
+                const int gap = t - lastEventTime;
+                core.recordIdle(gap);
+                result.addCpuIdleTime(gap);
+                result.addCoreIdleTime(core.id(), gap);
+                result.addTraceEvent(
+                    TraceEvent{
+                        std::nullopt,
+                        EventType::CPU_IDLE,
+                        lastEventTime,
+                        t,
+                        std::nullopt,
+                        core.id()
+                    }
+                );
+            }
         }
 
         clock.advanceTo(t);
@@ -121,28 +147,35 @@ ExecutionResult ExecutionEngine::run() const {
         /*
          * Event order at the same logical time:
          *
-         * 1. CPU completion
-         * 2. Preemption (quantum expired)
+         * 1. CPU completions (cores ascending)
+         * 2. Preemption / quantum expiry (cores ascending)
          * 3. Task arrivals
          * 4. I/O completion
          * 5. Dispatch
          */
 
         // ------------------------------------------------------------
-        // 1. CPU PHASE COMPLETION
+        // 1. CPU PHASE COMPLETIONS
         // ------------------------------------------------------------
-        if (running.has_value() &&
-            runningEnd.has_value() &&
-            *runningEnd == t) {
+        for (Core& core : cores) {
+            if (!core.isBusy()) {
+                continue;
+            }
+            if (!core.cpuCompletionTime().has_value() ||
+                *core.cpuCompletionTime() != t) {
+                continue;
+            }
 
-            const int id = *running;
+            const int id = *core.runningTask();
             Task& task = tasks.at(id);
 
             const int burst = task.getCurrentPhaseRemainingTime();
 
             task.execute(burst);
 
+            core.recordBusy(burst);
             result.addCpuBusyTime(burst);
+            result.addCoreBusyTime(core.id(), burst);
 
             result.addTraceEvent(
                 TraceEvent{
@@ -150,7 +183,8 @@ ExecutionResult ExecutionEngine::run() const {
                     EventType::CPU_COMPLETED,
                     t,
                     t,
-                    TaskState::RUNNING
+                    TaskState::RUNNING,
+                    core.id()
                 }
             );
 
@@ -165,15 +199,14 @@ ExecutionResult ExecutionEngine::run() const {
                         EventType::TASK_COMPLETED,
                         t,
                         t,
-                        TaskState::COMPLETED
+                        TaskState::COMPLETED,
+                        std::nullopt
                     }
                 );
 
                 result.setCompletionTime(id, t);
 
-                running.reset();
-                runningEnd.reset();
-                preemptionTime.reset();
+                core.release();
             }
 
             // Next phase is I/O.
@@ -187,7 +220,8 @@ ExecutionResult ExecutionEngine::run() const {
                         EventType::IO_STARTED,
                         t,
                         t,
-                        TaskState::WAITING_IO
+                        TaskState::WAITING_IO,
+                        std::nullopt
                     }
                 );
 
@@ -196,58 +230,67 @@ ExecutionResult ExecutionEngine::run() const {
 
                 ioCompletions.emplace(t + ioDuration, id);
 
-                running.reset();
-                runningEnd.reset();
-                preemptionTime.reset();
+                core.release();
             }
 
             // Next phase is another CPU phase.
             else {
 
-                // Consecutive CPU phases continue execution
-                // without releasing the simulated CPU.
+                // Consecutive CPU phases continue execution on the same
+                // core without releasing it.
                 result.addTraceEvent(
                     TraceEvent{
                         id,
                         EventType::CPU_STARTED,
                         t,
                         t,
-                        TaskState::RUNNING
+                        TaskState::RUNNING,
+                        core.id()
                     }
                 );
 
-                runningEnd =
-                    t + task.getCurrentPhaseRemainingTime();
-
-                // Recalculate preemption for the new CPU phase.
+                const int remaining =
+                    task.getCurrentPhaseRemainingTime();
                 const int quantum = scheduler_->getQuantum();
-                const int remaining = task.getCurrentPhaseRemainingTime();
-                if (quantum > 0 && quantum < remaining) {
-                    preemptionTime = t + quantum;
-                } else {
-                    preemptionTime.reset();
-                }
+
+                const std::optional<int> preempt =
+                    (quantum > 0 && quantum < remaining)
+                        ? std::optional<int>(t + quantum)
+                        : std::nullopt;
+
+                // Release then re-assign so the Core assignment invariant
+                // (at most one running task per core) is never violated.
+                core.release();
+                core.assign(id, t + remaining, preempt);
             }
         }
 
         // ------------------------------------------------------------
         // 2. PREEMPTION (quantum expired)
         // ------------------------------------------------------------
-        if (preemptionTime.has_value() &&
-            *preemptionTime == t &&
-            running.has_value()) {
+        for (Core& core : cores) {
+            if (!core.isBusy()) {
+                continue;
+            }
+            if (!core.preemptionTime().has_value() ||
+                *core.preemptionTime() != t) {
+                continue;
+            }
 
-            const int id = *running;
+            const int id = *core.runningTask();
             Task& task = tasks.at(id);
 
             const int quantum = scheduler_->getQuantum();
 
             // Execute the task for the quantum (it must be < remaining
-            // because runningEnd was computed from the full remaining time
-            // and preemptionTime was set only when quantum < remaining).
+            // because the burst end was computed from the full remaining
+            // time and the preemption time was set only when
+            // quantum < remaining).
             task.execute(quantum);
 
+            core.recordBusy(quantum);
             result.addCpuBusyTime(quantum);
+            result.addCoreBusyTime(core.id(), quantum);
 
             result.addTraceEvent(
                 TraceEvent{
@@ -255,7 +298,8 @@ ExecutionResult ExecutionEngine::run() const {
                     EventType::PREEMPTED,
                     t,
                     t,
-                    TaskState::RUNNING
+                    TaskState::RUNNING,
+                    core.id()
                 }
             );
 
@@ -267,7 +311,8 @@ ExecutionResult ExecutionEngine::run() const {
                     EventType::TASK_ARRIVED,
                     t,
                     t,
-                    TaskState::READY
+                    TaskState::READY,
+                    std::nullopt
                 }
             );
 
@@ -276,9 +321,7 @@ ExecutionResult ExecutionEngine::run() const {
             // Notify the scheduler so it can update internal ordering.
             scheduler_->onTaskPreempted(&task);
 
-            running.reset();
-            runningEnd.reset();
-            preemptionTime.reset();
+            core.release();
         }
 
         // ------------------------------------------------------------
@@ -299,7 +342,8 @@ ExecutionResult ExecutionEngine::run() const {
                         EventType::TASK_ARRIVED,
                         t,
                         t,
-                        TaskState::READY
+                        TaskState::READY,
+                        std::nullopt
                     }
                 );
 
@@ -322,7 +366,8 @@ ExecutionResult ExecutionEngine::run() const {
                             EventType::IO_STARTED,
                             t,
                             t,
-                            TaskState::WAITING_IO
+                            TaskState::WAITING_IO,
+                            std::nullopt
                         }
                     );
 
@@ -387,7 +432,8 @@ ExecutionResult ExecutionEngine::run() const {
                             EventType::IO_COMPLETED,
                             t,
                             t,
-                            TaskState::COMPLETED
+                            TaskState::COMPLETED,
+                            std::nullopt
                         }
                     );
 
@@ -397,7 +443,8 @@ ExecutionResult ExecutionEngine::run() const {
                             EventType::TASK_COMPLETED,
                             t,
                             t,
-                            TaskState::COMPLETED
+                            TaskState::COMPLETED,
+                            std::nullopt
                         }
                     );
 
@@ -415,7 +462,8 @@ ExecutionResult ExecutionEngine::run() const {
                             EventType::IO_COMPLETED,
                             t,
                             t,
-                            TaskState::WAITING_IO
+                            TaskState::WAITING_IO,
+                            std::nullopt
                         }
                     );
 
@@ -425,7 +473,8 @@ ExecutionResult ExecutionEngine::run() const {
                             EventType::IO_STARTED,
                             t,
                             t,
-                            TaskState::WAITING_IO
+                            TaskState::WAITING_IO,
+                            std::nullopt
                         }
                     );
 
@@ -450,7 +499,8 @@ ExecutionResult ExecutionEngine::run() const {
                             EventType::IO_COMPLETED,
                             t,
                             t,
-                            TaskState::READY
+                            TaskState::READY,
+                            std::nullopt
                         }
                     );
 
@@ -464,16 +514,23 @@ ExecutionResult ExecutionEngine::run() const {
         // ------------------------------------------------------------
         // 5. DISPATCH
         // ------------------------------------------------------------
-        if (!running.has_value() &&
-            !ready.empty()) {
+        for (Core& core : cores) {
+            if (core.isBusy()) {
+                continue;
+            }
+            if (ready.empty()) {
+                break;
+            }
 
             /*
-             * Phase 5: the dispatch decision is delegated to the Scheduler.
+             * The dispatch decision is delegated to the Scheduler.
              *
              * The engine builds the set of READY candidate tasks and asks
-             * the Scheduler which task should execute next. The engine
-             * then dispatches the returned task; it never applies a
-             * scheduling policy of its own.
+             * the Scheduler which task should execute next. Free cores are
+             * filled in ascending core-ID order; the Scheduler is asked
+             * once per core, and each chosen task is removed from the
+             * READY set before the next core is filled. The engine never
+             * applies a scheduling policy of its own.
              */
             std::vector<const Task*> eligible;
             eligible.reserve(ready.size());
@@ -506,10 +563,16 @@ ExecutionResult ExecutionEngine::run() const {
 
             task.setState(TaskState::RUNNING);
 
-            running = id;
+            const int remaining =
+                task.getCurrentPhaseRemainingTime();
+            const int quantum = scheduler_->getQuantum();
 
-            runningEnd =
-                t + task.getCurrentPhaseRemainingTime();
+            const std::optional<int> preempt =
+                (quantum > 0 && quantum < remaining)
+                    ? std::optional<int>(t + quantum)
+                    : std::nullopt;
+
+            core.assign(id, t + remaining, preempt);
 
             result.addTraceEvent(
                 TraceEvent{
@@ -517,16 +580,10 @@ ExecutionResult ExecutionEngine::run() const {
                     EventType::CPU_STARTED,
                     t,
                     t,
-                    TaskState::RUNNING
+                    TaskState::RUNNING,
+                    core.id()
                 }
             );
-
-            // Phase 6: schedule preemption if the scheduler uses a quantum.
-            const int quantum = scheduler_->getQuantum();
-            const int remaining = task.getCurrentPhaseRemainingTime();
-            if (quantum > 0 && quantum < remaining) {
-                preemptionTime = t + quantum;
-            }
         }
 
         lastEventTime = t;

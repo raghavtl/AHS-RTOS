@@ -101,3 +101,87 @@ TEST(CliHelpTest, NormalExecutionUnchanged) {
     EXPECT_NE(result.output.find("AHS-RTOS system started."),
               std::string::npos);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 9: multi-core CLI
+// ---------------------------------------------------------------------------
+
+TEST(CliHelpTest, HelpOutputDocumentsMulticoreMode) {
+    const auto result = runProgram("--help");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("multicore"), std::string::npos);
+    EXPECT_NE(result.output.find("Usage: "), std::string::npos);
+    EXPECT_NE(result.output.find("<cores>"), std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreSingleCoreRuns) {
+    const auto result = runProgram("multicore 1");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("MULTI-CORE EXECUTION"), std::string::npos);
+    EXPECT_NE(result.output.find("CPU Cores: 1"), std::string::npos);
+    EXPECT_NE(result.output.find("FINAL SUMMARY"), std::string::npos);
+    EXPECT_NE(result.output.find("Overall capacity utilization"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreTwoCoresRunSimultaneously) {
+    const auto result = runProgram("multicore 2");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("CPU Cores: 2"), std::string::npos);
+    // Tasks must dispatch to both cores at time 0.
+    EXPECT_NE(result.output.find("Core 0 -> T1 CPU"), std::string::npos);
+    EXPECT_NE(result.output.find("Core 1 -> T2"), std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreFourCoresUseCoreTwoForLateArrival) {
+    // With 4 cores available, the task arriving at t=5 must start on core 2
+    // while cores 0 and 1 run the earlier tasks.
+    const auto result = runProgram("multicore 4");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("CPU Cores: 4"), std::string::npos);
+    EXPECT_NE(result.output.find("Core 2 -> T2 CPU"), std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreExplicitScheduler) {
+    const auto result = runProgram("multicore 2 edf");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("CPU Cores: 2"), std::string::npos);
+    EXPECT_NE(result.output.find("EDF"), std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreAdaptiveScheduler) {
+    const auto result = runProgram("multicore 4 adaptive");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("MULTI-CORE EXECUTION"), std::string::npos);
+    EXPECT_NE(result.output.find("(adaptive)"), std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreMissingCoreCountRejected) {
+    const auto result = runProgram("multicore");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, MulticoreZeroCoresRejected) {
+    const auto result = runProgram("multicore 0");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, MulticoreNegativeCoresRejected) {
+    const auto result = runProgram("multicore -1");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, MulticoreNonNumericCoresRejected) {
+    const auto result = runProgram("multicore abc");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, MulticoreAboveLimitRejected) {
+    const auto result = runProgram("multicore 65");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, MulticoreUnknownSchedulerRejected) {
+    const auto result = runProgram("multicore 2 nosuch");
+    EXPECT_NE(result.exitCode, 0);
+}

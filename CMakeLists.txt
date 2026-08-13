@@ -13,6 +13,7 @@ add_executable(AHS-RTOS
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
     src/scheduler/SJFScheduler.cpp
@@ -60,6 +61,7 @@ add_executable(ExecutionEngineTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
     src/scheduler/SJFScheduler.cpp
@@ -157,6 +159,7 @@ add_executable(RealtimeIntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
     src/scheduler/SJFScheduler.cpp
@@ -232,6 +235,7 @@ add_executable(AdaptiveIntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
     src/scheduler/SJFScheduler.cpp
@@ -253,3 +257,47 @@ target_link_libraries(AdaptiveIntegrationTest PRIVATE gtest_main)
 gtest_discover_tests(WorkloadClassifierTest)
 gtest_discover_tests(AdaptiveSchedulerTest)
 gtest_discover_tests(AdaptiveIntegrationTest)
+
+add_executable(CoreTest
+    tests/execution/CoreTest.cpp
+    src/execution/Core.cpp
+)
+target_include_directories(CoreTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(CoreTest PRIVATE gtest_main)
+
+add_executable(MultiCoreExecutionTest
+    tests/execution/MultiCoreExecutionTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/Core.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+)
+target_include_directories(MultiCoreExecutionTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(MultiCoreExecutionTest PRIVATE gtest_main)
+
+add_executable(MultiCoreExecutionResultTest
+    tests/execution/MultiCoreExecutionResultTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/Core.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/Scheduler.cpp
+)
+target_include_directories(MultiCoreExecutionResultTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(MultiCoreExecutionResultTest PRIVATE gtest_main)
+
+gtest_discover_tests(CoreTest)
+gtest_discover_tests(MultiCoreExecutionTest)
+gtest_discover_tests(MultiCoreExecutionResultTest)

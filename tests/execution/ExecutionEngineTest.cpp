@@ -59,7 +59,7 @@ static const TraceEvent& findEvent(const ExecutionResult& result, EventType type
         }
     }
     ADD_FAILURE() << "event not found";
-    static const TraceEvent dummy{std::nullopt, type, 0, 0, std::nullopt};
+    static const TraceEvent dummy{std::nullopt, type, 0, 0, std::nullopt, std::nullopt};
     return dummy;
 }
 

@@ -1,6 +1,8 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include "src/adaptive/AdaptiveScheduler.h"
+#include "src/classification/WorkloadClassifier.h"
 #include "src/core/System.h"
 #include "src/execution/ExecutionEngine.h"
 #include "src/scheduler/Scheduler.h"
@@ -57,6 +59,7 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  edf       - Earliest Deadline First\n";
     out << "  rm        - Rate Monotonic\n";
     out << "  all       - Run all schedulers\n";
+    out << "  adaptive  - Classify workload and select a scheduler automatically\n";
     out << "Default: lowestid\n";
 }
 
@@ -205,6 +208,78 @@ static void runWithScheduler(
     runRealtimeAnalysis(workload, result, schedulerName);
 }
 
+static void runAdaptive(const ahs::Workload& workload) {
+    std::cout << "\n==================================================\n";
+    std::cout << "AHS-RTOS WORKLOAD ANALYSIS\n";
+    std::cout << "==================================================\n";
+
+    const ahs::WorkloadClassifier classifier;
+    const ahs::WorkloadClassification classification =
+        classifier.classify(workload);
+
+    if (!classification.valid) {
+        std::cout << "Classification failed: " << classification.reason << "\n";
+        return;
+    }
+
+    std::cout << "Tasks: " << classification.taskCount << "\n";
+    std::cout << "Workload Type: "
+              << ahs::workloadTypeName(classification.type) << "\n";
+    std::cout << "Compute Mix: "
+              << ahs::computeMixName(classification.computeMix) << "\n";
+    if (classification.cpuIoRatio.has_value()) {
+        std::cout << "CPU/I/O Ratio: " << *classification.cpuIoRatio << "\n";
+    } else {
+        std::cout << "CPU/I/O Ratio: N/A (no I/O work)\n";
+    }
+    std::cout << "CPU Execution: " << classification.totalCpuExecution << "\n";
+    std::cout << "I/O Execution: " << classification.totalIoExecution << "\n";
+    std::cout << "Real-Time: " << (classification.realTimePresent ? "YES" : "NO")
+              << "\n";
+    std::cout << "Periodic: " << (classification.periodicPresent ? "YES" : "NO")
+              << "\n";
+    std::cout << "Deadline-Sensitive: "
+              << (classification.realTimePresent ? "YES" : "NO") << "\n";
+    if (classification.hasUtilization) {
+        std::cout << "Utilization: " << classification.totalUtilization << "\n";
+    } else {
+        std::cout << "Utilization: N/A (non-periodic workload)\n";
+    }
+
+    const ahs::SchedulabilityAnalyzer schedulability;
+    const ahs::AnalysisResult edfResult =
+        schedulability.analyze(workload, ahs::RealtimePolicy::EDF);
+    const ahs::AnalysisResult rmResult =
+        schedulability.analyze(workload, ahs::RealtimePolicy::RATE_MONOTONIC);
+
+    const ahs::AdaptiveScheduler adaptive;
+    const ahs::SchedulingRecommendation recommendation =
+        adaptive.recommend(classification, edfResult, rmResult);
+
+    std::cout << "\n==================================================\n";
+    std::cout << "ADAPTIVE SCHEDULING DECISION\n";
+    std::cout << "==================================================\n";
+    std::cout << "Recommended Scheduler: " << recommendation.schedulerName()
+              << "\n";
+    std::cout << "Reason: " << recommendation.reason << "\n";
+    // Full schedulability reasons are printed by the REAL-TIME ANALYSIS
+    // section after execution; the decision section shows only the labels.
+    std::cout << "Schedulability (EDF): " << schedulabilityLabel(edfResult)
+              << "\n";
+    std::cout << "Schedulability (RM):  " << schedulabilityLabel(rmResult)
+              << "\n";
+
+    if (recommendation.scheduler == ahs::RecommendedScheduler::NONE) {
+        std::cout << "\nNo execution: no tasks to schedule.\n";
+        return;
+    }
+
+    std::cout << "\n==================================================\n";
+    std::cout << "EXECUTION\n";
+    std::cout << "==================================================\n";
+    runWithScheduler(workload, ahs::makeScheduler(recommendation.scheduler));
+}
+
 int main(int argc, char* argv[]) {
     // Handle help before any workload parsing, scheduler creation, or
     // execution: help must print usage and exit without touching the workload.
@@ -268,6 +343,8 @@ int main(int argc, char* argv[]) {
         for (const char* name : schedulers) {
             runWithScheduler(workload, createScheduler(name));
         }
+    } else if (schedulerName == "adaptive") {
+        runAdaptive(workload);
     } else {
         auto scheduler = createScheduler(schedulerName);
         if (!scheduler) {

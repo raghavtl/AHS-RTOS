@@ -25,6 +25,8 @@ add_executable(AHS-RTOS
     src/realtime/EDFAnalyzer.cpp
     src/realtime/SchedulabilityAnalyzer.cpp
     src/realtime/DeadlineAnalyzer.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/adaptive/AdaptiveScheduler.cpp
 )
 target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -192,3 +194,62 @@ gtest_discover_tests(RMSchedulerTest)
 gtest_discover_tests(RealtimeTest)
 gtest_discover_tests(RealtimeIntegrationTest)
 gtest_discover_tests(CliHelpTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+add_executable(WorkloadClassifierTest
+    tests/classification/WorkloadClassifierTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/classification/WorkloadClassifier.cpp
+)
+target_include_directories(WorkloadClassifierTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(WorkloadClassifierTest PRIVATE gtest_main)
+
+add_executable(AdaptiveSchedulerTest
+    tests/adaptive/AdaptiveSchedulerTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+)
+target_include_directories(AdaptiveSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(AdaptiveSchedulerTest PRIVATE gtest_main)
+
+add_executable(AdaptiveIntegrationTest
+    tests/adaptive/AdaptiveIntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+)
+target_include_directories(AdaptiveIntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(AdaptiveIntegrationTest PRIVATE gtest_main)
+
+gtest_discover_tests(WorkloadClassifierTest)
+gtest_discover_tests(AdaptiveSchedulerTest)
+gtest_discover_tests(AdaptiveIntegrationTest)

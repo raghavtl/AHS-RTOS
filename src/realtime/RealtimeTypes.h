@@ -50,6 +50,23 @@ constexpr double kSingleCpuCapacity = 1.0;
 }
 
 /*
+ * I/O execution requirement of a task: the sum of its I/O phase durations.
+ *
+ * Symmetric to cpuExecutionRequirement. I/O phases do not consume the
+ * simulated CPU; this quantity is used by workload classification to compute
+ * the CPU/I/O mix of a task.
+ */
+[[nodiscard]] inline long long ioExecutionRequirement(const Task& task) {
+    long long total = 0;
+    for (const Phase& phase : task.getPhases()) {
+        if (phase.type == PhaseType::IO) {
+            total += phase.duration;
+        }
+    }
+    return total;
+}
+
+/*
  * Absolute deadline of a task: release (arrival) time plus relative deadline.
  * long long arithmetic avoids integer overflow on large inputs.
  */

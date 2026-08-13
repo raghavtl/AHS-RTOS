@@ -10,6 +10,11 @@
 #include "src/scheduler/RoundRobinScheduler.h"
 #include "src/scheduler/EDFScheduler.h"
 #include "src/scheduler/RMScheduler.h"
+#include "src/realtime/DeadlineAnalyzer.h"
+#include "src/realtime/EDFAnalyzer.h"
+#include "src/realtime/RMAnalyzer.h"
+#include "src/realtime/SchedulabilityAnalyzer.h"
+#include "src/realtime/UtilizationAnalyzer.h"
 #include "src/workload/WorkloadParser.h"
 
 static const char* eventName(ahs::EventType type) {
@@ -40,19 +45,19 @@ static const char* stateName(std::optional<ahs::TaskState> state) {
     return "";
 }
 
-static void printUsage(const char* prog) {
-    std::cerr << "Usage: " << prog << " [scheduler]\n";
-    std::cerr << "Available schedulers:\n";
-    std::cerr << "  lowestid  - LowestTaskId (Phase 5 baseline)\n";
-    std::cerr << "  fcfs      - First-Come, First-Served\n";
-    std::cerr << "  sjf       - Shortest Job First\n";
-    std::cerr << "  priority  - Priority (higher numeric = higher priority)\n";
-    std::cerr << "  rr        - Round Robin (quantum=2)\n";
-    std::cerr << "  rr4       - Round Robin (quantum=4)\n";
-    std::cerr << "  edf       - Earliest Deadline First\n";
-    std::cerr << "  rm        - Rate Monotonic\n";
-    std::cerr << "  all       - Run all schedulers\n";
-    std::cerr << "Default: lowestid\n";
+static void printUsage(const char* prog, std::ostream& out) {
+    out << "Usage: " << prog << " [scheduler]\n";
+    out << "Available schedulers:\n";
+    out << "  lowestid  - LowestTaskId (Phase 5 baseline)\n";
+    out << "  fcfs      - First-Come, First-Served\n";
+    out << "  sjf       - Shortest Job First\n";
+    out << "  priority  - Priority (higher numeric = higher priority)\n";
+    out << "  rr        - Round Robin (quantum=2)\n";
+    out << "  rr4       - Round Robin (quantum=4)\n";
+    out << "  edf       - Earliest Deadline First\n";
+    out << "  rm        - Rate Monotonic\n";
+    out << "  all       - Run all schedulers\n";
+    out << "Default: lowestid\n";
 }
 
 static std::unique_ptr<ahs::Scheduler> createScheduler(const std::string& name) {
@@ -67,14 +72,89 @@ static std::unique_ptr<ahs::Scheduler> createScheduler(const std::string& name) 
     return nullptr;
 }
 
+static const char* schedulabilityLabel(const ahs::AnalysisResult& result) {
+    switch (result.status) {
+        case ahs::SchedulabilityStatus::SCHEDULABLE: return "PASS";
+        case ahs::SchedulabilityStatus::NOT_SCHEDULABLE: return "FAIL";
+        case ahs::SchedulabilityStatus::NOT_PROVEN: return "INCONCLUSIVE";
+        case ahs::SchedulabilityStatus::INVALID_INPUT: return "INVALID";
+    }
+    return "UNKNOWN";
+}
+
+static void runRealtimeAnalysis(
+    const ahs::Workload& workload,
+    const ahs::ExecutionResult& result,
+    const std::string& schedulerName) {
+
+    std::cout << "\n==================================================\n";
+    std::cout << "REAL-TIME ANALYSIS\n";
+    std::cout << "==================================================\n";
+    std::cout << "Scheduler: " << schedulerName << "\n\n";
+
+    const ahs::UtilizationAnalyzer utilizationAnalyzer;
+    const ahs::UtilizationResult utilization =
+        utilizationAnalyzer.analyze(workload);
+
+    std::cout << "CPU Utilization: ";
+    if (utilization.valid) {
+        std::cout << utilization.totalUtilization << " ("
+                  << utilization.taskCount << " task(s), capacity "
+                  << utilization.capacity << ")\n";
+        std::cout << "Capacity exceeded: "
+                  << (utilization.exceedsCapacity ? "YES" : "NO") << "\n";
+    } else {
+        std::cout << "N/A (" << utilization.reason << ")\n";
+    }
+
+    const ahs::SchedulabilityAnalyzer schedulability;
+    const ahs::AnalysisResult edfResult =
+        schedulability.analyze(workload, ahs::RealtimePolicy::EDF);
+    const ahs::AnalysisResult rmResult =
+        schedulability.analyze(workload, ahs::RealtimePolicy::RATE_MONOTONIC);
+
+    std::cout << "Schedulability (" << ahs::realtimePolicyName(ahs::RealtimePolicy::EDF)
+              << "): " << schedulabilityLabel(edfResult) << "\n";
+    std::cout << "  " << edfResult.reason << "\n";
+    std::cout << "Schedulability (" << ahs::realtimePolicyName(ahs::RealtimePolicy::RATE_MONOTONIC)
+              << "):  " << schedulabilityLabel(rmResult) << "\n";
+    std::cout << "  " << rmResult.reason << "\n";
+
+    const ahs::DeadlineAnalyzer deadlineAnalyzer;
+    const ahs::OverallDeadlineResult deadlines =
+        deadlineAnalyzer.analyze(workload, result);
+
+    std::cout << "\nDeadline Analysis:\n";
+    for (const auto& taskResult : deadlines.taskResults) {
+        std::cout << "T" << taskResult.taskId << ":\n";
+        std::cout << "Completion: ";
+        if (taskResult.completionTime.has_value()) {
+            std::cout << *taskResult.completionTime;
+        } else {
+            std::cout << "not completed";
+        }
+        std::cout << "\n";
+        std::cout << "Deadline: " << taskResult.deadline << "\n";
+        std::cout << "Status: "
+                  << (taskResult.metDeadline ? "MET" : "MISSED") << "\n";
+    }
+
+    std::cout << "\nOverall:\n";
+    std::cout << "All deadlines met: "
+              << (deadlines.allDeadlinesMet ? "YES" : "NO") << "\n";
+    std::cout << "Missed deadlines:  " << deadlines.missedCount << "\n";
+}
+
 static void runWithScheduler(
     const ahs::Workload& workload,
     std::unique_ptr<ahs::Scheduler> scheduler) {
 
+    const std::string schedulerName = scheduler->name();
+
     std::cout << "==================================================\n";
     std::cout << "AHS-RTOS EXECUTION SIMULATION\n";
     std::cout << "==================================================\n";
-    std::cout << "Scheduler: " << scheduler->name() << "\n";
+    std::cout << "Scheduler: " << schedulerName << "\n";
     if (scheduler->getQuantum() > 0) {
         std::cout << "Quantum:   " << scheduler->getQuantum() << "\n";
     }
@@ -121,9 +201,21 @@ static void runWithScheduler(
         std::cout << "\n";
     }
     std::cout << "\n";
+
+    runRealtimeAnalysis(workload, result, schedulerName);
 }
 
 int main(int argc, char* argv[]) {
+    // Handle help before any workload parsing, scheduler creation, or
+    // execution: help must print usage and exit without touching the workload.
+    if (argc >= 2) {
+        const std::string arg = argv[1];
+        if (arg == "--help" || arg == "-h" || arg == "help") {
+            printUsage(argv[0], std::cout);
+            return 0;
+        }
+    }
+
     ahs::WorkloadParser parser("examples/workloads/basic_workload.txt");
     const auto workload = parser.parse();
     if (!parser.succeeded()) {
@@ -176,14 +268,11 @@ int main(int argc, char* argv[]) {
         for (const char* name : schedulers) {
             runWithScheduler(workload, createScheduler(name));
         }
-    } else if (schedulerName == "help" || schedulerName == "-h" || schedulerName == "--help") {
-        printUsage(argv[0]);
-        return 0;
     } else {
         auto scheduler = createScheduler(schedulerName);
         if (!scheduler) {
             std::cerr << "Unknown scheduler: " << schedulerName << "\n\n";
-            printUsage(argv[0]);
+            printUsage(argv[0], std::cerr);
             return 1;
         }
         runWithScheduler(workload, std::move(scheduler));

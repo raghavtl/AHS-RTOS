@@ -20,6 +20,11 @@ add_executable(AHS-RTOS
     src/scheduler/RoundRobinScheduler.cpp
     src/scheduler/EDFScheduler.cpp
     src/scheduler/RMScheduler.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
 )
 target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -126,6 +131,52 @@ add_executable(RMSchedulerTest
 target_include_directories(RMSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(RMSchedulerTest PRIVATE gtest_main)
 
+add_executable(RealtimeTest
+    tests/realtime/RealtimeTypesTest.cpp
+    tests/realtime/UtilizationAnalyzerTest.cpp
+    tests/realtime/RMAnalyzerTest.cpp
+    tests/realtime/EDFAnalyzerTest.cpp
+    tests/realtime/SchedulabilityAnalyzerTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+)
+target_include_directories(RealtimeTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(RealtimeTest PRIVATE gtest_main)
+
+add_executable(RealtimeIntegrationTest
+    tests/realtime/DeadlineAnalyzerTest.cpp
+    tests/realtime/RealtimeIntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+)
+target_include_directories(RealtimeIntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(RealtimeIntegrationTest PRIVATE gtest_main)
+
+add_executable(CliHelpTest tests/cli/CliHelpTest.cpp)
+target_include_directories(CliHelpTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(CliHelpTest PRIVATE gtest_main)
+target_compile_definitions(CliHelpTest PRIVATE AHS_RTOS_BINARY="$<TARGET_FILE:AHS-RTOS>")
+add_dependencies(CliHelpTest AHS-RTOS)
+
 include(GoogleTest)
 gtest_discover_tests(SystemTest)
 gtest_discover_tests(TaskTest)
@@ -138,3 +189,6 @@ gtest_discover_tests(PrioritySchedulerTest)
 gtest_discover_tests(RoundRobinSchedulerTest)
 gtest_discover_tests(EDFSchedulerTest)
 gtest_discover_tests(RMSchedulerTest)
+gtest_discover_tests(RealtimeTest)
+gtest_discover_tests(RealtimeIntegrationTest)
+gtest_discover_tests(CliHelpTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

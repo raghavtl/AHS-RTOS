@@ -22,12 +22,16 @@ const Task* RMScheduler::selectNextTask(
             selected = task;
             continue;
         }
-        // Shorter period = higher priority.
+        // Shorter period = higher fixed priority.
         if (task->getPeriod() < selected->getPeriod()) {
             selected = task;
         } else if (task->getPeriod() == selected->getPeriod()) {
-            // Tie-break: lowest task ID.
-            if (task->getId() < selected->getId()) {
+            // Equal periods share the same RMS priority; resolve the tie
+            // with the project convention: earliest arrival, then lowest
+            // task ID.
+            if (task->getArrivalTime() < selected->getArrivalTime() ||
+                (task->getArrivalTime() == selected->getArrivalTime() &&
+                 task->getId() < selected->getId())) {
                 selected = task;
             }
         }

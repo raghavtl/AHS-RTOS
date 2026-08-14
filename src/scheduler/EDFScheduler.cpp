@@ -22,12 +22,25 @@ const Task* EDFScheduler::selectNextTask(
             selected = task;
             continue;
         }
-        // Earliest deadline first.
-        if (task->getDeadline() < selected->getDeadline()) {
+        // Earliest absolute deadline first. The relevant EDF key is the
+        // absolute deadline = arrival/release time + relative deadline, so
+        // a later arrival never wins merely because its relative deadline is
+        // smaller. The sum is computed in wide arithmetic so extreme values
+        // cannot overflow.
+        const long long deadline =
+            static_cast<long long>(task->getArrivalTime()) +
+            static_cast<long long>(task->getDeadline());
+        const long long selectedDeadline =
+            static_cast<long long>(selected->getArrivalTime()) +
+            static_cast<long long>(selected->getDeadline());
+        if (deadline < selectedDeadline) {
             selected = task;
-        } else if (task->getDeadline() == selected->getDeadline()) {
-            // Tie-break: lowest task ID.
-            if (task->getId() < selected->getId()) {
+        } else if (deadline == selectedDeadline) {
+            // Tie-break (project convention): earliest arrival, then
+            // lowest task ID.
+            if (task->getArrivalTime() < selected->getArrivalTime() ||
+                (task->getArrivalTime() == selected->getArrivalTime() &&
+                 task->getId() < selected->getId())) {
                 selected = task;
             }
         }

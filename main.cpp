@@ -57,8 +57,8 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  priority  - Priority (higher numeric = higher priority)\n";
     out << "  rr        - Round Robin (quantum=2)\n";
     out << "  rr4       - Round Robin (quantum=4)\n";
-    out << "  edf       - Earliest Deadline First\n";
-    out << "  rm        - Rate Monotonic\n";
+    out << "  edf       - Earliest Deadline First (absolute deadline = arrival + relative deadline)\n";
+    out << "  rm        - Rate Monotonic (shorter period = higher fixed priority)\n";
     out << "  all       - Run all schedulers\n";
     out << "  adaptive  - Classify workload and select a scheduler automatically\n";
     out << "  multicore - Multi-core execution\n";

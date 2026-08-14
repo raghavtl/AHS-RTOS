@@ -331,3 +331,37 @@ target_link_libraries(MultiCoreExecutionResultTest PRIVATE gtest_main)
 gtest_discover_tests(CoreTest)
 gtest_discover_tests(MultiCoreExecutionTest)
 gtest_discover_tests(MultiCoreExecutionResultTest)
+
+add_executable(Phase11SchedulerTest
+    tests/scheduler/Phase11EDFTest.cpp
+    tests/scheduler/Phase11RMSchedulerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+)
+target_include_directories(Phase11SchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(Phase11SchedulerTest PRIVATE gtest_main)
+
+add_executable(Phase11IntegrationTest
+    tests/realtime/Phase11IntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+)
+target_include_directories(Phase11IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(Phase11IntegrationTest PRIVATE gtest_main)
+
+gtest_discover_tests(Phase11SchedulerTest)
+gtest_discover_tests(Phase11IntegrationTest)

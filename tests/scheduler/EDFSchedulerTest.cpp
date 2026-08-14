@@ -6,16 +6,6 @@ using namespace ahs;
 
 namespace {
 
-Task makeTaskWithDeadline(int id, int deadline, int arrival = 0) {
-    Task task(id, arrival);
-    task.addPhase(PhaseType::CPU, 5);
-    task.setPriority(0);
-    // We need to set deadline via constructor.
-    // Task constructor: Task(id, arrival, priority=0, deadline=0, period=0, wcet=0)
-    // Let's rebuild with correct params.
-    return task;
-}
-
 Task makeTaskFull(int id, int arrival, int deadline, int period = 0) {
     Task task(id, arrival, 0, deadline, period, 0);
     task.addPhase(PhaseType::CPU, 5);
@@ -151,7 +141,9 @@ TEST(EDFSchedulerTest, DifferentArrivalTimes) {
     EDFScheduler s;
     const Task* r = s.selectNextTask({&t1, &t2, &t3});
     ASSERT_NE(r, nullptr);
-    EXPECT_EQ(r->getId(), 2);  // deadline=10 regardless of arrival
+    // Absolute deadlines: t1 = 0+30 = 30, t2 = 5+10 = 15, t3 = 2+20 = 22.
+    // t2 has the earliest absolute deadline.
+    EXPECT_EQ(r->getId(), 2);
 }
 
 TEST(EDFSchedulerTest, NonSequentialIds) {

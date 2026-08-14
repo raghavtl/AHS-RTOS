@@ -141,6 +141,52 @@ static void runRealtimeAnalysis(
               << "):  " << schedulabilityLabel(rmResult) << "\n";
     std::cout << "  " << rmResult.reason << "\n";
 
+    std::cout << "\n==================================================\n";
+    std::cout << "REAL-TIME RESPONSE-TIME ANALYSIS\n";
+    std::cout << "==================================================\n";
+    std::cout << "Scheduler/Policy: RM (rate-monotonic fixed priority)\n\n";
+
+    const ahs::RMAnalyzer rmAnalyzer;
+    const ahs::ResponseTimeResult responseTimes =
+        rmAnalyzer.analyzeResponseTimes(workload);
+
+    if (!responseTimes.valid) {
+        std::cout << "Analysis failed: " << responseTimes.reason << "\n";
+    } else if (responseTimes.tasks.empty()) {
+        std::cout << "No tasks to analyze.\n";
+        std::cout << "Overall:\n";
+        std::cout << "Schedulable: YES\n";
+    } else {
+        for (const auto& taskResult : responseTimes.tasks) {
+            std::cout << "Task: " << taskResult.taskId << "\n";
+            std::cout << "Execution: " << taskResult.executionRequirement
+                      << "\n";
+            std::cout << "Period: " << taskResult.period << "\n";
+            std::cout << "Deadline: " << taskResult.deadline << "\n";
+            if (taskResult.schedulable) {
+                std::cout << "Response Time: " << taskResult.responseTime
+                          << "\n";
+                std::cout << "Status: SCHEDULABLE\n";
+            } else {
+                std::cout << "Response Time: exceeds deadline (no finite "
+                             "bound)\n";
+                std::cout << "Status: NOT SCHEDULABLE (" << taskResult.reason
+                          << ")\n";
+            }
+            std::cout << "\n";
+        }
+        std::cout << "Overall:\n";
+        std::cout << "Schedulable: "
+                  << (responseTimes.schedulable() ? "YES" : "NO") << "\n";
+        std::cout << "Note: the response time is a formal worst-case bound "
+                     "for a single CPU under\n";
+        std::cout << "RM with synchronous periodic release (first job at "
+                     "t=0) and CPU execution\n";
+        std::cout << "only; it is not the simulated completion time and is "
+                     "not a multi-core\n";
+        std::cout << "guarantee.\n";
+    }
+
     const ahs::DeadlineAnalyzer deadlineAnalyzer;
     const ahs::OverallDeadlineResult deadlines =
         deadlineAnalyzer.analyze(workload, result);

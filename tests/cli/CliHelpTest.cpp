@@ -185,3 +185,60 @@ TEST(CliHelpTest, MulticoreUnknownSchedulerRejected) {
     const auto result = runProgram("multicore 2 nosuch");
     EXPECT_NE(result.exitCode, 0);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 10: real-time response-time analysis CLI
+// ---------------------------------------------------------------------------
+
+TEST(CliHelpTest, DefaultRunShowsResponseTimeAnalysis) {
+    const auto result = runProgram("");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("REAL-TIME RESPONSE-TIME ANALYSIS"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Scheduler/Policy: RM"), std::string::npos);
+    EXPECT_NE(result.output.find("Response Time:"), std::string::npos);
+    EXPECT_NE(result.output.find("Status: SCHEDULABLE"), std::string::npos);
+    EXPECT_NE(result.output.find("Overall:"), std::string::npos);
+    EXPECT_NE(result.output.find("Schedulable:"), std::string::npos);
+}
+
+TEST(CliHelpTest, ResponseTimeAnalysisUsesHandComputedValues) {
+    // Cross-check the executable's output against the independent manual
+    // calculation for the sample workload (RM order T2, T1, T3):
+    //   T2: C=5                         -> R2 = 5   <= 15  schedulable
+    //   T1: C=11, hp={T2}               -> R1(0) = 21  >  20  miss
+    //   T3: C=12, hp={T2,T1}            -> R3(0) = 28  >  25  miss
+    // Unschedulable tasks are reported without a bound (the worst-case
+    // response time is unbounded), with their failure reason instead.
+    const auto result = runProgram("");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Response Time: 5"), std::string::npos);
+    EXPECT_NE(result.output.find("Status: NOT SCHEDULABLE"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Schedulable: NO"), std::string::npos);
+}
+
+TEST(CliHelpTest, ResponseTimeAnalysisIsDeterministic) {
+    const auto first = runProgram("rm");
+    const auto second = runProgram("rm");
+    ASSERT_EQ(first.exitCode, 0);
+    ASSERT_EQ(second.exitCode, 0);
+    EXPECT_EQ(first.output, second.output);
+}
+
+TEST(CliHelpTest, RmSchedulerShowsResponseTimeAnalysis) {
+    const auto result = runProgram("rm");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("REAL-TIME RESPONSE-TIME ANALYSIS"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Schedulable: NO"), std::string::npos);
+}
+
+TEST(CliHelpTest, MulticoreModeKeepsSingleCpuResponseTimeScope) {
+    // The formal response-time analysis is single-CPU; the multi-core path
+    // must not present it as a multi-core guarantee.
+    const auto result = runProgram("multicore 2");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.output.find("REAL-TIME RESPONSE-TIME ANALYSIS"),
+              std::string::npos);
+}

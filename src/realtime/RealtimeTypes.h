@@ -156,6 +156,54 @@ struct AnalysisResult {
     }
 };
 
+// ---------------------------------------------------------------------------
+// Response-time analysis result types (Phase 10)
+// ---------------------------------------------------------------------------
+
+/*
+ * Per-task outcome of fixed-priority response-time analysis.
+ *
+ * responseTime is the worst-case response-time bound derived from the busy
+ * window of the task; it is meaningful only when schedulable is true. For a
+ * task proven unschedulable the bound is unbounded (infinite), so
+ * responseTime is reported as 0 and the failure is described by reason.
+ *
+ * converged reports whether the iterative busy-window computation reached a
+ * definite verdict. It is false only when the deterministic analysis guard
+ * aborted an adversarial workload; such a task is conservatively reported as
+ * unschedulable.
+ */
+struct ResponseTimeTaskResult {
+    int taskId = 0;
+    // CPU execution requirement of the task (sum of CPU phase durations).
+    long long executionRequirement = 0;
+    long long period = 0;
+    long long deadline = 0;
+    // Worst-case response-time bound; valid when schedulable, otherwise 0.
+    long long responseTime = 0;
+    bool schedulable = false;
+    bool converged = true;
+    std::string reason;
+};
+
+/*
+ * Overall result of fixed-priority response-time analysis.
+ *
+ * tasks holds one entry per task in rate-monotonic priority order (highest
+ * priority first), which is the order the busy-window analysis processes.
+ */
+struct ResponseTimeResult {
+    bool valid = false;
+    bool allSchedulable = false;
+    std::vector<ResponseTimeTaskResult> tasks;
+    // Reason for an invalid input; empty when the analysis was performed.
+    std::string reason;
+
+    [[nodiscard]] bool schedulable() const noexcept {
+        return valid && allSchedulable;
+    }
+};
+
 struct TaskUtilization {
     int taskId = 0;
     double utilization = 0.0;

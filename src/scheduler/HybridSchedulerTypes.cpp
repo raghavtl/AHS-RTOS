@@ -20,12 +20,19 @@
 #include "../scheduler/RMScheduler.h"
 #include "../scheduler/RoundRobinScheduler.h"
 #include "../scheduler/SJFScheduler.h"
+#include "../scheduler/HybridScheduler.h"
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <limits>
+#include <memory>
+#include <sstream>
+#include "../scheduler/HybridScheduler.h"
 
 namespace ahs {
-
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 // WorkloadProfile construction
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 
 WorkloadProfile buildWorkloadProfile(
     const WorkloadClassification& classification,
@@ -48,6 +55,14 @@ WorkloadProfile buildWorkloadProfile(
     profile.hasExplicitPriorities = classification.hasExplicitPriorities;
     profile.prioritiesDistinct = classification.prioritiesDistinct;
     profile.coreCount = coreCount;
+
+    // Phase 13: initialize per-core distribution vectors for multi-core mode
+    if (coreCount > 1) {
+        profile.perCoreTaskCount.assign(coreCount, 0);
+        profile.perCoreCpuExecution.assign(coreCount, 0);
+        profile.perCoreIoExecution.assign(coreCount, 0);
+        profile.perCorePolicy.assign(coreCount, HybridPolicy::FCFS);
+    }
 
     // Deadline pressure: compute min/max absolute deadline and average pressure
     long long minAbsDl = std::numeric_limits<long long>::max();
@@ -90,18 +105,145 @@ WorkloadProfile buildWorkloadProfile(
     profile.edfProven = (edfAnalysis.status == SchedulabilityStatus::SCHEDULABLE);
     profile.rmProven = (rmAnalysis.status == SchedulabilityStatus::SCHEDULABLE);
 
+    // Phase 13: distribute task characteristics across cores
+    // when multi-core mode is requested (coreCount > 1).
+    if (coreCount > 1 && profile.taskCount > 0) {
+        // Build per-task characterization for distribution
+        struct TaskCharacteristics {
+            std::size_t taskIdx;        // index in the workload
+            long long cpuExecution;
+            long long ioExecution;
+            bool hasDeadline;
+            bool hasPeriod;
+            double utilization; // if periodic
+            int priority;
+        };
+
+        std::vector<TaskCharacteristics> taskChars;
+        taskChars.reserve(workload.taskCount());
+
+        // We need a way to iterate tasks by index; Workload has operator[]
+        for (std::size_t i = 0; i < workload.taskCount(); ++i) {
+            const auto& task = workload[i];
+            TaskCharacteristics tc;
+            tc.taskIdx = i;
+            tc.cpuExecution = cpuExecutionRequirement(task);
+            tc.ioExecution = ioExecutionRequirement(task);
+            tc.hasDeadline = task.getDeadline() > 0;
+            tc.hasPeriod = task.getPeriod() > 0;
+            if (tc.hasPeriod) {
+                tc.utilization = taskUtilization(task);
+            } else {
+                tc.utilization = 0.0;
+            }
+            tc.priority = task.getPriority();
+            taskChars.push_back(std::move(tc));
+        }
+
+        // Sort tasks by characteristic group for round-robin distribution:
+        // primary: has period (periodic RT) first (group periodic together)
+        // secondary: higher utilization first
+        // tertiary: higher deadline pressure
+        std::sort(taskChars.begin(), taskChars.end(),
+            [](const TaskCharacteristics& a, const TaskCharacteristics& b) {
+                bool aHasPeriod = a.hasPeriod;
+                bool bHasPeriod = b.hasPeriod;
+                if (aHasPeriod != bHasPeriod) return aHasPeriod > bHasPeriod;
+                if (a.utilization != b.utilization) return a.utilization > b.utilization;
+                // tertiary: higher deadline pressure (execution / deadline)
+                double aPressure = a.hasDeadline ? a.cpuExecution / static_cast<double>(a.hasDeadline ? abs(a.cpuExecution) + 1 : 1) : 0;
+                double bPressure = b.hasDeadline ? b.cpuExecution / static_cast<double>(b.hasDeadline ? abs(b.cpuExecution) + 1 : 1) : 0;
+                return aPressure > bPressure;
+            });
+
+        // Distribute tasks across cores round-robin
+        // This groups similar-task types together on the same core
+        for (std::size_t i = 0; i < taskChars.size(); ++i) {
+            std::size_t core = i % coreCount;
+            profile.perCoreTaskCount[core]++;
+            profile.perCoreCpuExecution[core] += taskChars[i].cpuExecution;
+            profile.perCoreIoExecution[core] += taskChars[i].ioExecution;
+
+            // Assign per-core policy based on the dominant characteristic
+            // of this core's task subset
+            bool hasPeriodicRT = taskChars[i].hasPeriod;
+            bool hasRealTime = taskChars[i].hasDeadline;
+            bool hasIO = taskChars[i].ioExecution > 0;
+            double util = taskChars[i].utilization;
+            int pri = taskChars[i].priority;
+
+            HybridPolicy policy = HybridPolicy::FCFS; // default
+
+            if (hasPeriodicRT && !hasRealTime) {
+                // Periodic, no hard deadline -> RM candidate
+                policy = HybridPolicy::RATE_MONOTONIC;
+            } else if (hasRealTime && !hasPeriodicRT) {
+                // Aperiodic real-time -> EDF
+                policy = HybridPolicy::EDF;
+            } else if (hasIO) {
+                // I/O-bound -> SJF
+                policy = HybridPolicy::SJF;
+            } else if (util > 1.0) {
+                // CPU-bound -> FCFS
+                policy = HybridPolicy::FCFS;
+            } else {
+                // Mixed -> Round Robin
+                policy = HybridPolicy::ROUND_ROBIN;
+            }
+
+            profile.perCorePolicy[core] = policy; // last word, but per-core avg
+        }
+
+        // Compute load balance metric: std-dev of per-core utilization
+        // First compute per-core utilization
+        std::vector<double> coreUtils(coreCount, 0.0);
+        for (std::size_t core = 0; core < coreCount; ++core) {
+            long long total = profile.perCoreCpuExecution[core] + profile.perCoreIoExecution[core];
+            if (total > 0) {
+                // Utilization proxy: CPU / (CPU+IO) gives CPU-bound fraction
+                coreUtils[core] = static_cast<double>(profile.perCoreCpuExecution[core]) / static_cast<double>(total);
+            } else {
+                coreUtils[core] = 0.5; // neutral
+            }
+        }
+
+        // Compute population standard deviation as load imbalance
+        double sum = 0.0;
+        for (double u : coreUtils) sum += u;
+        double avg = sum / static_cast<double>(coreCount);
+
+        double sqDiffSum = 0.0;
+        for (double u : coreUtils) {
+            sqDiffSum += (u - avg) * (u - avg);
+        }
+        double stddev = std::sqrt(sqDiffSum / static_cast<double>(coreCount));
+
+        // Normalize to 0.0-1.0 range: a std-dev of 0.5 = moderate imbalance
+        // std-dev of 0.0 = perfectly balanced
+        // std-dev of 1.0 = extreme imbalance
+        profile.loadBalance = std::min(1.0, std::max(0.0, stddev));
+    } else {
+        // Single-core mode: default values
+        profile.perCoreTaskCount = { profile.taskCount };
+        profile.perCoreCpuExecution = { profile.totalCpuExecution };
+        profile.perCoreIoExecution = { profile.totalIoExecution };
+        profile.perCorePolicy = { HybridPolicy::FCFS };
+        profile.loadBalance = 0.0; // perfectly balanced with 1 core
+    }
+
     return profile;
 }
 
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 // Hybrid decision logic
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 
 namespace {
 
 // Helper: compute a score for each policy based on the profile.
 // Returns a vector of (policy, score) pairs, higher is better.
 // This replaces a giant if/else chain with a transparent scoring system.
+// Phase 13: extended with multi-core-aware scoring.
 std::vector<std::pair<HybridPolicy, double>> scorePolicies(const WorkloadProfile& profile) {
     std::vector<std::pair<HybridPolicy, double>> scores;
 
@@ -127,9 +269,9 @@ std::vector<std::pair<HybridPolicy, double>> scorePolicies(const WorkloadProfile
         if (!profile.allPeriodicRealTime) {
             edfScore += 10.0;
         }
-        // Multi-core: EDF is more adaptable
+        // Multi-core: EDF is more adaptable across cores
         if (profile.coreCount > 1) {
-            edfScore += 5.0;
+            edfScore += 8.0;  // increased from 5.0 for multi-core awareness
         }
         scores.emplace_back(HybridPolicy::EDF, edfScore);
 
@@ -148,12 +290,20 @@ std::vector<std::pair<HybridPolicy, double>> scorePolicies(const WorkloadProfile
         if (profile.taskCount > 10) {
             rmScore += 5.0;
         }
+        // Multi-core: RM scales well with many cores for periodic workloads
+        if (profile.coreCount > 1 && profile.allPeriodicRealTime) {
+            rmScore += 6.0;
+        }
         scores.emplace_back(HybridPolicy::RATE_MONOTONIC, rmScore);
 
         // Priority scheduler as fallback for real-time with explicit priorities
         if (profile.hasExplicitPriorities && profile.prioritiesDistinct) {
             double priScore = 20.0;
             priScore += profile.taskCount * 2.0;
+            // Multi-core: priority works well when each core has distinct priority sets
+            if (profile.coreCount >= profile.taskCount) {
+                priScore += 5.0; // cores exceed tasks, good fit
+            }
             scores.emplace_back(HybridPolicy::PRIORITY, priScore);
         }
 
@@ -161,6 +311,10 @@ std::vector<std::pair<HybridPolicy, double>> scorePolicies(const WorkloadProfile
         if (profile.totalIoExecution > 0) {
             double rrScore = 10.0;
             rrScore += (profile.totalIoExecution / static_cast<double>(profile.totalCpuExecution + 1)) * 10.0;
+            // Multi-core: RR is good for mixed workloads across cores
+            if (profile.coreCount > 1) {
+                rrScore += 3.0;
+            }
             scores.emplace_back(HybridPolicy::ROUND_ROBIN, rrScore);
         }
     }
@@ -211,7 +365,6 @@ std::vector<std::pair<HybridPolicy, double>> scorePolicies(const WorkloadProfile
     // ============================================================
     for (auto& s : scores) {
         // Deterministic: smaller policy enum value wins ties
-        // (This ensures deterministic behavior without relying on iteration order)
         s.second += (1.0 - static_cast<int>(s.first) * 0.001);
     }
 
@@ -301,9 +454,9 @@ SchedulingRecommendation HybridDecision::toSchedulingRecommendation() const {
     return rec;
 }
 
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 // Scheduler factory
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 
 std::unique_ptr<Scheduler> makeHybridScheduler(HybridPolicy policy) {
     switch (policy) {
@@ -323,6 +476,160 @@ std::unique_ptr<Scheduler> makeHybridScheduler(HybridPolicy policy) {
             return nullptr;
     }
     return nullptr;
+}
+
+// ----------------------------------------------------------------------------
+// Phase 13: explain core policy assignment
+// ----------------------------------------------------------------------------
+
+std::string explainCorePolicyAssignment(const WorkloadProfile& profile, std::size_t coreCount) {
+    std::ostringstream s;
+
+    s << "Core policy assignment (" << coreCount << " cores):\n";
+
+    for (std::size_t core = 0; core < coreCount; ++core) {
+        HybridPolicy policy = (core < profile.perCorePolicy.size()) ? profile.perCorePolicy[core] : HybridPolicy::FCFS;
+        s << "  Core " << core << ": " << hybridPolicyName(policy);
+
+        // Add justification based on per-core profile
+        bool overloaded = profile.hasUtilization && profile.totalUtilization > 1.0;
+
+        if (policy == HybridPolicy::FCFS) {
+            s << ": FCFS, simple low-overhead";
+            if (overloaded) { s << " (overload mode)"; }
+        } else if (policy == HybridPolicy::SJF) {
+            s << ": SJF, minimizes I/O-bound wait";
+            if (profile.perCoreIoExecution.size() > core && profile.perCoreCpuExecution.size() > core) {
+                long long cpu = profile.perCoreCpuExecution[core];
+                long long io = profile.perCoreIoExecution[core];
+                if (io > 0 && io > cpu) {
+                    double ratio = static_cast<double>(io) / static_cast<double>(cpu + 1);
+                    s << ": I/O-dominant ratio=" << std::fixed << std::setprecision(2) << ratio;
+                }
+            }
+        } else if (policy == HybridPolicy::PRIORITY) {
+            s << ": Priority, explicit distinct priorities";
+            if (profile.hasExplicitPriorities) {
+                s << ": " << profile.taskCount << " tasks with priorities";
+            }
+        } else if (policy == HybridPolicy::ROUND_ROBIN) {
+            s << ": Round Robin, fair time-sharing";
+            if (profile.perCoreIoExecution.size() > core && profile.perCoreCpuExecution.size() > core) {
+                long long cpu = profile.perCoreCpuExecution[core];
+                long long io = profile.perCoreIoExecution[core];
+                if (io > 0 && cpu > 0) {
+                    double ratio = static_cast<double>(io) / static_cast<double>(cpu + 1);
+                    s << ": mixed ratio=" << std::fixed << std::setprecision(2) << ratio;
+                }
+            }
+        } else if (policy == HybridPolicy::EDF) {
+            s << ": EDF, deadline-sensitive";
+            if (profile.edfProven) {
+                s << ": proved schedulable";
+            } else if (profile.edfSchedulable) {
+                s << ": inconclusive, deadline pressure present";
+            }
+            if (profile.avgDeadlinePressure > 0) {
+                s << ": pressure=" << std::fixed << std::setprecision(3) << profile.avgDeadlinePressure;
+            }
+        } else if (policy == HybridPolicy::RATE_MONOTONIC) {
+            s << ": RM, periodic implicit-deadline";
+            if (profile.rmProven) {
+                s << ": proved schedulable";
+            } else if (profile.rmSchedulable) {
+                s << ": inconclusive, periodic tasks";
+            }
+            if (profile.allPeriodicRealTime) {
+                s << ": all periodic real-time";
+            }
+            if (!overloaded) {
+                s << ": U<1 RM bound";
+            }
+        } else if (policy == HybridPolicy::NONE) {
+            s << ": None, empty workload";
+        }
+
+        s << "\n";
+    }
+
+    return s.str();
+}
+
+std::string policyJustification(HybridPolicy policy, const WorkloadProfile& profile) {
+    std::ostringstream s;
+
+    bool overloaded = profile.hasUtilization && profile.totalUtilization > 1.0;
+
+    switch (policy) {
+        case HybridPolicy::FCFS: {
+            s << "FCFS: simple, low overhead";
+            if (overloaded) { s << " (overload mode)"; }
+            break;
+        }
+        case HybridPolicy::SJF: {
+            s << "SJF: minimizes wait time for I/O-bound work";
+            if (profile.totalIoExecution > profile.totalCpuExecution) {
+                double ratio = static_cast<double>(profile.totalIoExecution) / static_cast<double>(profile.totalCpuExecution + 1);
+                s << ": I/O-bound dominant (ratio=";
+                s << std::fixed << std::setprecision(2) << ratio << ")";
+            }
+            break;
+        }
+        case HybridPolicy::PRIORITY: {
+            s << "Priority: explicit distinct priorities present";
+            if (profile.hasExplicitPriorities && profile.prioritiesDistinct) {
+                s << ": " << profile.taskCount << " tasks with distinct priorities";
+            }
+            break;
+        }
+        case HybridPolicy::ROUND_ROBIN: {
+            s << "Round Robin: fair time-sharing for mixed workloads";
+            if (profile.totalIoExecution > 0 && profile.totalCpuExecution > 0) {
+                double ratio = static_cast<double>(profile.totalIoExecution) / static_cast<double>(profile.totalCpuExecution + profile.totalIoExecution + 1);
+                s << ": mixed CPU/IO ratio=";
+                s << std::fixed << std::setprecision(2) << ratio;
+            }
+            break;
+        }
+        case HybridPolicy::EDF: {
+            s << "EDF: deadline-sensitive work";
+            if (profile.edfProven) {
+                s << ": EDF proved schedulable";
+            } else if (profile.edfSchedulable) {
+                s << ": inconclusive but EDF preferred for deadline pressure";
+            }
+            if (profile.avgDeadlinePressure > 0) {
+                s << ": avg deadline pressure=";
+                s << std::fixed << std::setprecision(3) << profile.avgDeadlinePressure;
+            }
+            break;
+        }
+        case HybridPolicy::RATE_MONOTONIC: {
+            s << "Rate Monotonic: proven periodic implicit-deadline real-time";
+            if (profile.rmProven) {
+                s << ": RM proved schedulable";
+            } else if (profile.rmSchedulable) {
+                s << ": inconclusive but RM preferred for periodic tasks";
+            }
+            if (profile.allPeriodicRealTime) {
+                s << ": all tasks periodic real-time";
+            }
+            if (!overloaded) {
+                s << ": not overloaded (U<1 for RM bound)";
+            }
+            break;
+        }
+        case HybridPolicy::NONE: {
+            s << "NONE: empty workload or no policy matched";
+            break;
+        }
+        default: {
+            s << "Unknown policy";
+            break;
+        }
+    }
+
+    return s.str();
 }
 
 } // namespace ahs

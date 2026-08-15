@@ -540,7 +540,7 @@ ExecutionResult ExecutionEngine::run() const {
             }
 
             const Task* chosen =
-                scheduler_->selectNextTask(eligible);
+                scheduler_->selectNextTaskForCore(eligible, core.id());
 
             if (chosen == nullptr) {
                 throw std::logic_error(

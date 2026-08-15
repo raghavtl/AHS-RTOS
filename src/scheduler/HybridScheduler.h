@@ -30,7 +30,14 @@ namespace ahs {
  *
  * The decision is made once at construction time (per-workload) and cached,
  * ensuring deterministic behavior across all dispatch calls.
+ *
+ * Phase 13 extensions:
+ *   - Supports multi-core execution with per-core policy assignment
+ *   - Load balancing awareness across cores
+ *   - Work stealing infrastructure
+ *   - Per-core metrics collection
  */
+
 class HybridScheduler : public Scheduler {
 public:
     /*
@@ -41,9 +48,13 @@ public:
      *
      * Parameters:
      *   workload - The workload to schedule
-     *   coreCount - Number of cores (affects multi-core policy preferences)
+     *   coreCount - Number of cores (1 = single-core, >1 = multi-core mode)
      *   cpuBoundRatio - Threshold for CPU-bound classification
      *   ioBoundRatio - Threshold for I/O-bound classification
+     *
+     * When coreCount > 1, the scheduler enters multi-core mode where
+     * tasks are distributed across cores with per-core policy assignment.
+     * When coreCount == 1, behavior is identical to the original single-core mode.
      */
     explicit HybridScheduler(
         const Workload& workload,
@@ -58,11 +69,17 @@ public:
     [[nodiscard]] std::string name() const override;
     [[nodiscard]] const Task* selectNextTask(
         const std::vector<const Task*>& eligibleTasks) const override;
+    [[nodiscard]] const Task* selectNextTaskForCore(
+        const std::vector<const Task*>& eligibleTasks,
+        std::size_t coreId) const override;
 
     // Hybrid-specific query methods
     [[nodiscard]] const HybridDecision& getDecision() const;
     [[nodiscard]] const WorkloadProfile& getProfile() const;
     [[nodiscard]] bool isValid() const;
+
+    // Phase 13: multi-core query methods (delegated to MultiCoreScheduler when applicable)
+    [[nodiscard]] std::size_t effectiveCoreCount() const;
 
 private:
     mutable std::unique_ptr<Scheduler> selectedScheduler_;
@@ -70,5 +87,13 @@ private:
     WorkloadProfile profile_;
     bool valid_ = false;
 };
+
+// ============================================================================
+// Factory: create a HybridScheduler for the given workload and core count.
+// ============================================================================
+
+std::unique_ptr<Scheduler> makeHybridScheduler(
+    const Workload& workload,
+    std::size_t coreCount = 1);
 
 } // namespace ahs

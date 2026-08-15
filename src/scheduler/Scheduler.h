@@ -46,6 +46,20 @@ public:
     [[nodiscard]] virtual const Task* selectNextTask(const std::vector<const Task*>& eligibleTasks) const = 0;
 
     /*
+     * Core-aware task selection (Phase 13).
+     *
+     * Select the next task for a specific core. The default implementation
+     * ignores coreId and delegates to selectNextTask(), preserving backward
+     * compatibility for single-core schedulers.  MultiCoreScheduler overrides
+     * this to dispatch using the per-core policy assigned to coreId.
+     */
+    [[nodiscard]] virtual const Task* selectNextTaskForCore(
+        const std::vector<const Task*>& eligibleTasks,
+        std::size_t coreId) const {
+        return selectNextTask(eligibleTasks);
+    }
+
+    /*
      * Time quantum for Round-Robin style preemption.
      *
      * Returns 0 (no preemption) by default. Override in preemptive

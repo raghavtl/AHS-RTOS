@@ -21,6 +21,8 @@ add_executable(AHS-RTOS
     src/scheduler/RoundRobinScheduler.cpp
     src/scheduler/EDFScheduler.cpp
     src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
     src/realtime/UtilizationAnalyzer.cpp
     src/realtime/RMAnalyzer.cpp
     src/realtime/EDFAnalyzer.cpp
@@ -365,3 +367,58 @@ target_link_libraries(Phase11IntegrationTest PRIVATE gtest_main)
 
 gtest_discover_tests(Phase11SchedulerTest)
 gtest_discover_tests(Phase11IntegrationTest)
+
+add_executable(Phase12HybridTest
+    tests/scheduler/HybridSchedulerTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/ExecutionResult.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+)
+target_include_directories(Phase12HybridTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(Phase12HybridTest PRIVATE gtest_main)
+
+add_executable(Phase12IntegrationTest
+    tests/integration/HybridIntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+)
+target_include_directories(Phase12IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(Phase12IntegrationTest PRIVATE gtest_main)
+
+gtest_discover_tests(Phase12HybridTest)
+gtest_discover_tests(Phase12IntegrationTest)

@@ -13,6 +13,7 @@
 #include "src/scheduler/RoundRobinScheduler.h"
 #include "src/scheduler/EDFScheduler.h"
 #include "src/scheduler/RMScheduler.h"
+#include "src/scheduler/HybridScheduler.h"
 #include "src/realtime/DeadlineAnalyzer.h"
 #include "src/realtime/EDFAnalyzer.h"
 #include "src/realtime/RMAnalyzer.h"
@@ -61,6 +62,7 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  rm        - Rate Monotonic (shorter period = higher fixed priority)\n";
     out << "  all       - Run all schedulers\n";
     out << "  adaptive  - Classify workload and select a scheduler automatically\n";
+    out << "  hybrid    - Hybrid adaptive multi-core scheduling (Phase 12)\n";
     out << "  multicore - Multi-core execution\n";
     out << "              Usage: " << prog << " multicore <cores> [scheduler]\n";
     out << "              <cores> must be 1..64; scheduler defaults to lowestid\n";
@@ -88,6 +90,81 @@ static const char* schedulabilityLabel(const ahs::AnalysisResult& result) {
         case ahs::SchedulabilityStatus::INVALID_INPUT: return "INVALID";
     }
     return "UNKNOWN";
+}
+
+// Forward declarations
+static void runWithScheduler(const ahs::Workload& workload, std::unique_ptr<ahs::Scheduler> scheduler);
+static void runWithHybrid(const ahs::Workload& workload, std::size_t coreCount = 1);
+
+// Hybrid scheduler creation
+static std::unique_ptr<ahs::Scheduler> createHybridScheduler(const ahs::Workload& workload, std::size_t coreCount) {
+    return std::make_unique<ahs::HybridScheduler>(workload, coreCount);
+}
+
+static void runWithHybrid(const ahs::Workload& workload, std::size_t coreCount) {
+    std::cout << "==================================================\n";
+    std::cout << "AHS-RTOS HYBRID ADAPTIVE SCHEDULING\n";
+    std::cout << "==================================================\n";
+
+    ahs::HybridScheduler scheduler(workload, coreCount);
+
+    if (!scheduler.isValid()) {
+        std::cout << "Hybrid decision failed: " << scheduler.getDecision().reason << "\n";
+        return;
+    }
+
+    const auto& decision = scheduler.getDecision();
+    const auto& profile = scheduler.getProfile();
+
+    std::cout << "WORKLOAD ANALYSIS\n";
+    std::cout << "-----------------\n";
+    std::cout << "Tasks: " << profile.taskCount << "\n";
+    std::cout << "Total CPU Execution: " << profile.totalCpuExecution << "\n";
+    std::cout << "Total I/O Execution: " << profile.totalIoExecution << "\n";
+    if (profile.cpuIoRatio.has_value()) {
+        std::cout << "CPU/I/O Ratio: " << *profile.cpuIoRatio << "\n";
+    }
+    std::cout << "Real-Time Present: " << (profile.realTimePresent ? "YES" : "NO") << "\n";
+    std::cout << "Periodic Present: " << (profile.periodicPresent ? "YES" : "NO") << "\n";
+    std::cout << "All Periodic Real-Time: " << (profile.allPeriodicRealTime ? "YES" : "NO") << "\n";
+    if (profile.hasUtilization) {
+        std::cout << "Total Utilization: " << profile.totalUtilization << "\n";
+    }
+    std::cout << "Deadline Pressure (avg): " << profile.avgDeadlinePressure << "\n";
+    std::cout << "Simultaneous Arrivals: " << (profile.simultaneousArrivals ? "YES" : "NO") << "\n";
+    std::cout << "Core Count: " << profile.coreCount << "\n";
+    std::cout << "\n";
+
+    std::cout << "HYBRID DECISION\n";
+    std::cout << "---------------\n";
+    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
+    std::cout << "Reason: " << decision.reason << "\n";
+    std::cout << "\n";
+
+    std::cout << "DECISION FACTORS\n";
+    std::cout << "----------------\n";
+    for (const auto& factor : decision.factors) {
+        std::cout << "  " << factor.name << " = " << factor.value << "  (" << factor.description << ")\n";
+    }
+    std::cout << "\n";
+
+    std::cout << "SCHEDULABILITY ANALYSIS\n";
+    std::cout << "-----------------------\n";
+
+    ahs::SchedulabilityAnalyzer schedulability;
+    const auto edfResult = schedulability.analyze(workload, ahs::RealtimePolicy::EDF);
+    const auto rmResult = schedulability.analyze(workload, ahs::RealtimePolicy::RATE_MONOTONIC);
+
+    std::cout << "EDF Analysis: " << schedulabilityLabel(edfResult) << " (" << edfResult.reason << ")\n";
+    std::cout << "RM Analysis:  " << schedulabilityLabel(rmResult) << " (" << rmResult.reason << ")\n";
+    std::cout << "\n";
+
+    std::cout << "==================================================\n";
+    std::cout << "EXECUTION\n";
+    std::cout << "==================================================\n";
+
+    runWithScheduler(workload, std::make_unique<ahs::HybridScheduler>(workload, coreCount));
 }
 
 // Resolves a task in the workload by its ID. The deadline analysis reports
@@ -567,6 +644,8 @@ int main(int argc, char* argv[]) {
         }
     } else if (schedulerName == "adaptive") {
         runAdaptive(workload);
+    } else if (schedulerName == "hybrid") {
+        runWithHybrid(workload, 1);
     } else if (schedulerName == "multicore") {
         if (argc < 3) {
             std::cerr << "multicore requires a core count\n\n";
@@ -592,14 +671,18 @@ int main(int argc, char* argv[]) {
         if (argc >= 4) {
             multicoreScheduler = argv[3];
         }
-        if (multicoreScheduler != "adaptive" &&
+        if (multicoreScheduler != "adaptive" && multicoreScheduler != "hybrid" &&
             createScheduler(multicoreScheduler) == nullptr) {
             std::cerr << "Unknown scheduler: " << multicoreScheduler << "\n\n";
             printUsage(argv[0], std::cerr);
             return 1;
         }
 
-        runMultiCore(workload, coreCount, multicoreScheduler);
+        if (multicoreScheduler == "hybrid") {
+            runWithHybrid(workload, coreCount);
+        } else {
+            runMultiCore(workload, coreCount, multicoreScheduler);
+        }
     } else {
         auto scheduler = createScheduler(schedulerName);
         if (!scheduler) {

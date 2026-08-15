@@ -1,0 +1,328 @@
+#include "HybridSchedulerTypes.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <sstream>
+
+#include "../adaptive/AdaptiveScheduler.h"
+#include "../adaptive/SchedulingRecommendation.h"
+#include "../classification/WorkloadClassifier.h"
+#include "../realtime/DeadlineAnalyzer.h"
+#include "../realtime/EDFAnalyzer.h"
+#include "../realtime/RMAnalyzer.h"
+#include "../realtime/SchedulabilityAnalyzer.h"
+#include "../realtime/UtilizationAnalyzer.h"
+#include "../scheduler/EDFScheduler.h"
+#include "../scheduler/FCFSScheduler.h"
+#include "../scheduler/PriorityScheduler.h"
+#include "../scheduler/RMScheduler.h"
+#include "../scheduler/RoundRobinScheduler.h"
+#include "../scheduler/SJFScheduler.h"
+
+namespace ahs {
+
+// ---------------------------------------------------------------------------
+// WorkloadProfile construction
+// ---------------------------------------------------------------------------
+
+WorkloadProfile buildWorkloadProfile(
+    const WorkloadClassification& classification,
+    const AnalysisResult& edfAnalysis,
+    const AnalysisResult& rmAnalysis,
+    const Workload& workload,
+    std::size_t coreCount) {
+
+    WorkloadProfile profile;
+    profile.taskCount = classification.taskCount;
+    profile.totalCpuExecution = classification.totalCpuExecution;
+    profile.totalIoExecution = classification.totalIoExecution;
+    profile.cpuIoRatio = classification.cpuIoRatio;
+    profile.computeMix = classification.computeMix;
+    profile.realTimePresent = classification.realTimePresent;
+    profile.periodicPresent = classification.periodicPresent;
+    profile.allPeriodicRealTime = classification.allPeriodicRealTime;
+    profile.totalUtilization = classification.totalUtilization;
+    profile.hasUtilization = classification.hasUtilization;
+    profile.hasExplicitPriorities = classification.hasExplicitPriorities;
+    profile.prioritiesDistinct = classification.prioritiesDistinct;
+    profile.coreCount = coreCount;
+
+    // Deadline pressure: compute min/max absolute deadline and average pressure
+    long long minAbsDl = std::numeric_limits<long long>::max();
+    long long maxAbsDl = 0;
+    double totalPressure = 0.0;
+    std::size_t pressureCount = 0;
+
+    long long earliestArr = std::numeric_limits<long long>::max();
+    long long latestArr = 0;
+
+    for (const auto& task : workload) {
+        long long absDl = absoluteDeadline(task);
+        long long arr = task.getArrivalTime();
+
+        minAbsDl = std::min(minAbsDl, absDl);
+        maxAbsDl = std::max(maxAbsDl, absDl);
+        earliestArr = std::min(earliestArr, arr);
+        latestArr = std::max(latestArr, arr);
+
+        long long exec = cpuExecutionRequirement(task);
+        if (task.getDeadline() > 0 && exec > 0) {
+            totalPressure += static_cast<double>(exec) / static_cast<double>(task.getDeadline());
+            ++pressureCount;
+        }
+    }
+
+    if (minAbsDl == std::numeric_limits<long long>::max()) {
+        minAbsDl = 0;
+    }
+    profile.minAbsoluteDeadline = minAbsDl;
+    profile.maxAbsoluteDeadline = maxAbsDl;
+    profile.avgDeadlinePressure = (pressureCount > 0) ? totalPressure / pressureCount : 0.0;
+    profile.earliestArrival = earliestArr;
+    profile.latestArrival = latestArr;
+    profile.simultaneousArrivals = (earliestArr == latestArr && workload.taskCount() > 1);
+
+    // Schedulability results
+    profile.edfSchedulable = edfAnalysis.schedulable();
+    profile.rmSchedulable = rmAnalysis.schedulable();
+    profile.edfProven = (edfAnalysis.status == SchedulabilityStatus::SCHEDULABLE);
+    profile.rmProven = (rmAnalysis.status == SchedulabilityStatus::SCHEDULABLE);
+
+    return profile;
+}
+
+// ---------------------------------------------------------------------------
+// Hybrid decision logic
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Helper: compute a score for each policy based on the profile.
+// Returns a vector of (policy, score) pairs, higher is better.
+// This replaces a giant if/else chain with a transparent scoring system.
+std::vector<std::pair<HybridPolicy, double>> scorePolicies(const WorkloadProfile& profile) {
+    std::vector<std::pair<HybridPolicy, double>> scores;
+
+    // ============================================================
+    // REAL-TIME WORKLOADS
+    // ============================================================
+    if (profile.realTimePresent) {
+        // Check for overload condition
+        bool overloaded = profile.hasUtilization && profile.totalUtilization > 1.0;
+
+        // EDF score: favors EDF for deadline-sensitive work
+        double edfScore = 0.0;
+        if (profile.edfProven) {
+            edfScore += 100.0;  // Proven schedulable
+        } else if (profile.edfSchedulable) {
+            edfScore += 50.0;   // Inconclusive but not proven unschedulable
+        } else if (overloaded) {
+            edfScore += 40.0;   // EDF preferred for overloaded real-time
+        }
+        // Prefer EDF for high deadline pressure
+        edfScore += profile.avgDeadlinePressure * 20.0;
+        // Prefer EDF for aperiodic or non-implicit deadline real-time workloads
+        if (!profile.allPeriodicRealTime) {
+            edfScore += 10.0;
+        }
+        // Multi-core: EDF is more adaptable
+        if (profile.coreCount > 1) {
+            edfScore += 5.0;
+        }
+        scores.emplace_back(HybridPolicy::EDF, edfScore);
+
+        // RM score: prefers RM for proven periodic implicit-deadline workloads
+        double rmScore = 0.0;
+        if (profile.rmProven) {
+            rmScore += 100.0;  // Proven schedulable
+        } else if (profile.rmSchedulable) {
+            rmScore += 30.0;
+        }
+        // RM shines with implicit deadlines and periodic tasks (but not when overloaded or non-implicit)
+        if (profile.allPeriodicRealTime && !overloaded && profile.rmProven) {
+            rmScore += 15.0;
+        }
+        // Lower overhead for many tasks with fixed priorities
+        if (profile.taskCount > 10) {
+            rmScore += 5.0;
+        }
+        scores.emplace_back(HybridPolicy::RATE_MONOTONIC, rmScore);
+
+        // Priority scheduler as fallback for real-time with explicit priorities
+        if (profile.hasExplicitPriorities && profile.prioritiesDistinct) {
+            double priScore = 20.0;
+            priScore += profile.taskCount * 2.0;
+            scores.emplace_back(HybridPolicy::PRIORITY, priScore);
+        }
+
+        // Round Robin for real-time overload / mixed with I/O
+        if (profile.totalIoExecution > 0) {
+            double rrScore = 10.0;
+            rrScore += (profile.totalIoExecution / static_cast<double>(profile.totalCpuExecution + 1)) * 10.0;
+            scores.emplace_back(HybridPolicy::ROUND_ROBIN, rrScore);
+        }
+    }
+    // ============================================================
+    // NON-REAL-TIME WORKLOADS
+    // ============================================================
+    else {
+        // Explicit priorities
+        if (profile.hasExplicitPriorities && profile.prioritiesDistinct) {
+            scores.emplace_back(HybridPolicy::PRIORITY, 100.0);
+        }
+
+        // Compute-mix based selection (matching AdaptiveScheduler logic)
+        // Use the classification's computeMix directly instead of recalculating from ratio
+        switch (profile.computeMix) {
+            case ComputeMix::CPU_BOUND:
+                scores.emplace_back(HybridPolicy::FCFS, 80.0);
+                break;
+            case ComputeMix::IO_BOUND:
+                scores.emplace_back(HybridPolicy::SJF, 80.0);
+                break;
+            case ComputeMix::MIXED:
+                scores.emplace_back(HybridPolicy::ROUND_ROBIN, 80.0);
+                break;
+            case ComputeMix::NONE:
+            default:
+                // NONE means no CPU or I/O work at all; default to FCFS
+                scores.emplace_back(HybridPolicy::FCFS, 80.0);
+                break;
+        }
+
+        // FCFS as general default
+        scores.emplace_back(HybridPolicy::FCFS, 50.0);
+
+        // Overload consideration for non-real-time
+        if (profile.hasUtilization && profile.totalUtilization > 1.0) {
+            // For overload, RR gives fair progress
+            for (auto& s : scores) {
+                if (s.first == HybridPolicy::ROUND_ROBIN) {
+                    s.second += 20.0;
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // TIE-BREAKING: deterministic secondary factors
+    // ============================================================
+    for (auto& s : scores) {
+        // Deterministic: smaller policy enum value wins ties
+        // (This ensures deterministic behavior without relying on iteration order)
+        s.second += (1.0 - static_cast<int>(s.first) * 0.001);
+    }
+
+    // Sort by score descending (deterministic stable_sort preserves policy enum order for ties)
+    std::stable_sort(scores.begin(), scores.end(),
+        [](const auto& a, const auto& b) { return a.second > b.second; });
+
+    return scores;
+}
+
+} // anonymous namespace
+
+HybridDecision makeHybridDecision(const WorkloadProfile& profile) {
+    HybridDecision decision;
+
+    if (profile.taskCount == 0) {
+        decision.selectedPolicy = HybridPolicy::NONE;
+        decision.reason = "empty workload: no tasks to schedule";
+        return decision;
+    }
+
+    auto scores = scorePolicies(profile);
+
+    if (scores.empty()) {
+        decision.selectedPolicy = HybridPolicy::FCFS;
+        decision.reason = "no policy matched; defaulting to FCFS";
+        return decision;
+    }
+
+    decision.selectedPolicy = scores[0].first;
+
+    // Build explanation
+    std::ostringstream reason;
+    reason << "Selected " << hybridPolicyName(decision.selectedPolicy) << " based on: ";
+
+    bool first = true;
+    for (const auto& s : scores) {
+        if (s.second > 0) {
+            if (!first) reason << "; ";
+            first = false;
+            reason << hybridPolicyName(s.first) << " score=" << s.second;
+        }
+    }
+    decision.reason = reason.str();
+
+    // Decision factors for explainability
+    decision.factors.push_back({"task_count", std::to_string(profile.taskCount), "Number of tasks in workload"});
+    decision.factors.push_back({"real_time_present", profile.realTimePresent ? "true" : "false", "Any task has a deadline"});
+    decision.factors.push_back({"periodic_present", profile.periodicPresent ? "true" : "false", "Any task has a period"});
+    decision.factors.push_back({"all_periodic_real_time", profile.allPeriodicRealTime ? "true" : "false", "All tasks are periodic real-time"});
+    decision.factors.push_back({"total_utilization", std::to_string(profile.totalUtilization), "Sum of C/T for periodic tasks"});
+    decision.factors.push_back({"cpu_io_ratio", profile.cpuIoRatio ? std::to_string(*profile.cpuIoRatio) : "N/A", "CPU vs I/O execution ratio"});
+    decision.factors.push_back({"deadline_pressure", std::to_string(profile.avgDeadlinePressure), "Average execution/deadline ratio"});
+    decision.factors.push_back({"edf_proven", profile.edfProven ? "true" : "false", "EDF analysis proved schedulable"});
+    decision.factors.push_back({"rm_proven", profile.rmProven ? "true" : "false", "RM analysis proved schedulable"});
+    decision.factors.push_back({"core_count", std::to_string(profile.coreCount), "Number of simulated cores"});
+    decision.factors.push_back({"selected_policy", hybridPolicyName(decision.selectedPolicy), "Final policy selection"});
+
+    // Real-time safety: only true if the selected real-time policy was PROVEN schedulable
+    if (isRealTimePolicy(decision.selectedPolicy)) {
+        if (decision.selectedPolicy == HybridPolicy::EDF) {
+            decision.realTimeSafe = profile.edfProven;
+        } else if (decision.selectedPolicy == HybridPolicy::RATE_MONOTONIC) {
+            decision.realTimeSafe = profile.rmProven;
+        }
+    } else {
+        // Non-real-time policies: "safe" in the sense of no deadlines to miss
+        decision.realTimeSafe = true;
+    }
+
+    return decision;
+}
+
+SchedulingRecommendation HybridDecision::toSchedulingRecommendation() const {
+    SchedulingRecommendation rec;
+    switch (selectedPolicy) {
+        case HybridPolicy::FCFS: rec.scheduler = RecommendedScheduler::FCFS; break;
+        case HybridPolicy::SJF: rec.scheduler = RecommendedScheduler::SJF; break;
+        case HybridPolicy::PRIORITY: rec.scheduler = RecommendedScheduler::PRIORITY; break;
+        case HybridPolicy::ROUND_ROBIN: rec.scheduler = RecommendedScheduler::ROUND_ROBIN; break;
+        case HybridPolicy::EDF: rec.scheduler = RecommendedScheduler::EDF; break;
+        case HybridPolicy::RATE_MONOTONIC: rec.scheduler = RecommendedScheduler::RATE_MONOTONIC; break;
+        case HybridPolicy::NONE: rec.scheduler = RecommendedScheduler::NONE; break;
+    }
+    rec.realTimeSafe = realTimeSafe;
+    rec.reason = reason;
+    return rec;
+}
+
+// ---------------------------------------------------------------------------
+// Scheduler factory
+// ---------------------------------------------------------------------------
+
+std::unique_ptr<Scheduler> makeHybridScheduler(HybridPolicy policy) {
+    switch (policy) {
+        case HybridPolicy::FCFS:
+            return std::make_unique<FCFSScheduler>();
+        case HybridPolicy::SJF:
+            return std::make_unique<SJFScheduler>();
+        case HybridPolicy::PRIORITY:
+            return std::make_unique<PriorityScheduler>();
+        case HybridPolicy::ROUND_ROBIN:
+            return std::make_unique<RoundRobinScheduler>(2);
+        case HybridPolicy::EDF:
+            return std::make_unique<EDFScheduler>();
+        case HybridPolicy::RATE_MONOTONIC:
+            return std::make_unique<RMScheduler>();
+        case HybridPolicy::NONE:
+            return nullptr;
+    }
+    return nullptr;
+}
+
+} // namespace ahs

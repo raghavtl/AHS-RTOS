@@ -1,8 +1,12 @@
 #include <set>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <string>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "src/adaptive/AdaptiveScheduler.h"
 #include "src/classification/WorkloadClassifier.h"
 #include "src/core/System.h"
@@ -25,6 +29,7 @@
 #include "src/realtime/SchedulabilityAnalyzer.h"
 #include "src/realtime/UtilizationAnalyzer.h"
 #include "src/workload/WorkloadParser.h"
+#include "src/experiment/JsonResultWriter.h"
 
 static const char* eventName(ahs::EventType type) {
     switch (type) {
@@ -90,6 +95,10 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "              <cores> must be 1..64; scheduler defaults to lowestid\n";
     out << "              and may be any scheduler above or 'adaptive'\n";
     out << "Default: lowestid\n";
+    out << "\n";
+    out << "Append --json to any mode to emit the deterministic machine-readable\n";
+    out << "experiment document (Phase 18) on stdout instead of the human text.\n";
+    out << "Example: " << prog << " phase17 2 examples/workloads/rt_workload.txt --json\n";
 }
 
 static std::unique_ptr<ahs::Scheduler> createScheduler(const std::string& name) {
@@ -1803,6 +1812,417 @@ static void runMultiCore(
                  "results above are multi-core simulation results.\n";
 }
 
+// Phase 17 feasibility verdict text, identical to the human CLI wording.
+static const char* feasibilityVerdict(
+    const ahs::AnalysisResult& analysis,
+    const ahs::OverallDeadlineResult& deadlines) {
+    if (analysis.status == ahs::SchedulabilityStatus::SCHEDULABLE) {
+        return deadlines.allDeadlinesMet ? "VERIFIED" : "DISCREPANCY";
+    }
+    if (analysis.status == ahs::SchedulabilityStatus::NOT_SCHEDULABLE) {
+        return deadlines.allDeadlinesMet ? "CONSISTENT" : "VERIFIED";
+    }
+    if (analysis.status == ahs::SchedulabilityStatus::NOT_PROVEN) {
+        return "CONSISTENT";
+    }
+    return "NOT_APPLICABLE";
+}
+
+// Feasibility text for the adaptive layer's NONE recommendation.
+static void markHybridSkipped(ahs::experiment::JsonExperimentData& data) {
+    data.executionSkipped = true;
+    data.executionSkipReason = "hybrid decision invalid";
+}
+
+// Phase 18: runs the mode's REAL engine configuration and writes one JSON
+static std::string resolveWorkloadPath(const std::string& path);
+
+// Phase 18 --json driver: emits one fully self-describing JSON
+// experiment document per run to stdout (NDJSON for the "all" mode).
+// Everything here re-executes the existing engine with the same
+// configuration as the text modes; the JSON layer never computes decisions.
+static int runJsonDispatch(const ahs::Workload& defaultWorkload,
+                           int argc,
+                           char* argv[],
+                           const std::string& defaultSource) {
+    // Locate the mode token (the first non-"--json" argument) and resolve
+    // positional arguments relative to it, so the flag may appear anywhere.
+    int modeIndex = -1;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) != "--json") {
+            modeIndex = i;
+            break;
+        }
+    }
+    const std::string mode =
+        (modeIndex >= 0) ? argv[modeIndex] : "lowestid";
+    const auto argAt = [argc, argv, modeIndex](int offset) -> const char* {
+        if (modeIndex < 0) {
+            return nullptr;
+        }
+        const int index = modeIndex + offset;
+        if (index >= argc || std::string(argv[index]) == "--json") {
+            return nullptr;
+        }
+        return argv[index];
+    };
+    // Core-count validation mirrors the text CLI exactly: phase15/16/17 and
+    // multicore REQUIRE a core count; phase13/14 default to 1 when absent.
+    const bool coresRequired =
+        (mode == "phase15" || mode == "phase16" || mode == "phase17" ||
+         mode == "multicore");
+    // Positional argument layout depends on the mode: core-requiring modes
+    // bind <cores> [workloadFile]; multicore binds <cores> <scheduler>;
+    // phase13/14 bind an optional <cores>; every other execution mode binds
+    // an optional [workloadFile].
+    const char* coreText = nullptr;
+    const char* fileText = nullptr;
+    if (coresRequired) {
+        coreText = argAt(1);
+        if (mode != "multicore") {
+            fileText = argAt(2);
+        }
+    } else if (mode == "phase13" || mode == "phase14") {
+        coreText = argAt(1);
+    } else {
+        fileText = argAt(1);
+    }
+    std::size_t coreCount = 1;
+    if (coresRequired && coreText == nullptr) {
+        std::cerr << mode << " requires a core count\n\n";
+        printUsage(argv[0], std::cerr);
+        return 1;
+    }
+    if (coreText != nullptr) {
+        std::size_t parsed = 0;
+        if (!parseCoreCount(coreText, parsed)) {
+            std::cerr << "invalid core count: " << coreText << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        if (parsed < 1 || parsed > ahs::kMaxSimulatedCores) {
+            std::cerr << "core count must be between 1 and "
+                      << ahs::kMaxSimulatedCores << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        coreCount = parsed;
+    }
+
+    // Every execution mode accepts an optional workload file (the argument
+    // right after the mode / core count) that replaces the default workload
+    // exactly like the text modes. "all" and "multicore" have fixed
+    // positional layouts and keep their defaults.
+    const bool fileAcceptingMode =
+        (mode == "lowestid" || mode == "fcfs" || mode == "sjf" ||
+         mode == "priority" || mode == "rr" || mode == "rr4" ||
+         mode == "edf" || mode == "rm" || mode == "adaptive" ||
+         mode == "hybrid" || mode == "phase15" || mode == "phase16" ||
+         mode == "phase17");
+    ahs::Workload workload = defaultWorkload;
+    std::string workloadSource = defaultSource;
+    if (fileAcceptingMode && fileText != nullptr) {
+        ahs::WorkloadParser fileParser(resolveWorkloadPath(fileText));
+        workload = fileParser.parse();
+        if (!fileParser.succeeded()) {
+            const auto error = fileParser.error();
+            std::cerr << "Workload parse error";
+            if (error.line != 0) {
+                std::cerr << " at line " << error.line;
+            }
+            if (error.taskId != 0) {
+                std::cerr << " for task " << error.taskId;
+            }
+            std::cerr << ": " << error.message << std::endl;
+            return 1;
+        }
+        workloadSource = fileText;
+    }
+
+    const ahs::SchedulabilityAnalyzer schedulability;
+    const ahs::AnalysisResult edfResult =
+        schedulability.analyze(workload, ahs::RealtimePolicy::EDF);
+    const ahs::AnalysisResult rmResult =
+        schedulability.analyze(workload, ahs::RealtimePolicy::RATE_MONOTONIC);
+
+    ahs::experiment::JsonExperimentData data;
+    data.run.coreCount = coreCount;
+    data.workloadSource = workloadSource;
+    data.edfAnalysis = edfResult;
+    data.rmAnalysis = rmResult;
+
+    if (mode == "all") {
+        const char* schedulers[] = {
+            "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm"
+        };
+        for (const char* name : schedulers) {
+            ahs::experiment::JsonExperimentData allData = data;
+            allData.run.mode = name;
+            allData.run.scheduler = name;
+            std::unique_ptr<ahs::Scheduler> scheduler = createScheduler(name);
+            allData.run.quantum = scheduler ? scheduler->getQuantum() : 0;
+            ahs::ExecutionEngine engine(workload, std::move(scheduler));
+            const ahs::ExecutionResult result = engine.run();
+            ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                                 allData);
+        }
+        return 0;
+    }
+
+    if (mode == "lowestid" || mode == "fcfs" || mode == "sjf" ||
+        mode == "priority" || mode == "rr" || mode == "rr4" || mode == "edf" ||
+        mode == "rm") {
+        data.run.mode = mode;
+        data.run.scheduler = mode;
+        std::unique_ptr<ahs::Scheduler> scheduler = createScheduler(mode);
+        data.run.quantum = scheduler ? scheduler->getQuantum() : 0;
+        ahs::ExecutionEngine engine(workload, std::move(scheduler));
+        const ahs::ExecutionResult result = engine.run();
+        ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                             data);
+        return 0;
+    }
+
+    if (mode == "adaptive") {
+        data.run.mode = "adaptive";
+        const ahs::WorkloadClassifier classifier;
+        data.classification = classifier.classify(workload);
+        if (!data.classification->valid) {
+            data.classification.reset();
+            data.executionSkipped = true;
+            data.executionSkipReason = "workload classification failed";
+            ahs::experiment::writeExperimentJson(
+                std::cout, workload, ahs::ExecutionResult{}, data);
+            return 0;
+        }
+        const ahs::AdaptiveScheduler adaptive;
+        data.recommendation =
+            adaptive.recommend(*data.classification, edfResult, rmResult);
+        if (data.recommendation->scheduler ==
+            ahs::RecommendedScheduler::NONE) {
+            data.executionSkipped = true;
+            data.executionSkipReason = "no tasks to schedule";
+            ahs::experiment::writeExperimentJson(
+                std::cout, workload, ahs::ExecutionResult{}, data);
+            return 0;
+        }
+        data.run.scheduler = data.recommendation->schedulerKey();
+        std::unique_ptr<ahs::Scheduler> scheduler =
+            ahs::makeScheduler(data.recommendation->scheduler);
+        data.run.quantum = scheduler ? scheduler->getQuantum() : 0;
+        ahs::ExecutionEngine engine(workload, std::move(scheduler));
+        const ahs::ExecutionResult result = engine.run();
+        ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                             data);
+        return 0;
+    }
+
+    // hybrid / phase13 / phase14 / phase15 / multicore-hybrid use the real
+    // HybridScheduler decision and execution.
+    if (mode == "hybrid" || mode == "phase13" || mode == "phase14" ||
+        mode == "phase15" || mode == "multicore-hybrid") {
+        data.run.mode = mode;
+        data.run.scheduler = "hybrid";
+        ahs::HybridScheduler scheduler(workload, coreCount);
+        if (!scheduler.isValid()) {
+            data.hybridError = scheduler.getDecision().reason;
+            markHybridSkipped(data);
+            ahs::experiment::writeExperimentJson(
+                std::cout, workload, ahs::ExecutionResult{}, data);
+            return 0;
+        }
+        data.hybridValid = true;
+        data.profile = scheduler.getProfile();
+        data.decision = scheduler.getDecision();
+        if (data.decision->selectedPolicy == ahs::HybridPolicy::NONE) {
+            data.executionSkipped = true;
+            data.executionSkipReason = "hybrid selected no execution policy";
+            ahs::experiment::writeExperimentJson(
+                std::cout, workload, ahs::ExecutionResult{}, data);
+            return 0;
+        }
+        ahs::ExecutionEngine engine(
+            workload, std::make_unique<ahs::HybridScheduler>(workload, coreCount),
+            coreCount,
+            /* enableAdaptiveBalancing = */ mode == "phase15");
+        const ahs::ExecutionResult result = engine.run();
+        ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                             data);
+        return 0;
+    }
+
+    if (mode == "phase16" || mode == "phase17") {
+        data.run.mode = mode;
+        data.run.scheduler = "gedf";
+        if (mode == "phase17") {
+            const ahs::GlobalSchedulabilityAnalyzer globalAnalyzer;
+            const ahs::AnalysisResult gedfResult =
+                globalAnalyzer.analyze(workload, coreCount);
+            data.gedfAnalysis = gedfResult;
+            const ahs::UtilizationAnalyzer utilizationAnalyzer(
+                static_cast<double>(coreCount));
+            const ahs::UtilizationResult utilization =
+                utilizationAnalyzer.analyze(workload);
+            if (utilization.valid) {
+                double maxUtilization = 0.0;
+                for (const auto& entry : utilization.perTask) {
+                    maxUtilization =
+                        std::max(maxUtilization, entry.utilization);
+                }
+                data.gedfMaxUtilization = maxUtilization;
+            }
+        }
+        ahs::ExecutionEngine engine(
+            workload, std::make_unique<ahs::EDFScheduler>(), coreCount,
+            /* enableAdaptiveBalancing = */ false,
+            /* imbalanceThreshold = */ 0.25,
+            /* enableGlobalScheduling = */ true);
+        const ahs::ExecutionResult result = engine.run();
+        if (mode == "phase17") {
+            const ahs::DeadlineAnalyzer deadlineAnalyzer;
+            const ahs::OverallDeadlineResult deadlines =
+                deadlineAnalyzer.analyze(workload, result);
+            if (data.gedfAnalysis.has_value()) {
+                data.feasibilityResult =
+                    feasibilityVerdict(*data.gedfAnalysis, deadlines);
+            }
+        }
+        ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                             data);
+        return 0;
+    }
+
+    if (mode == "multicore") {
+        data.run.mode = "multicore";
+        std::string multicoreScheduler = "lowestid";
+        const char* schedulerText = argAt(2);
+        if (schedulerText != nullptr) {
+            multicoreScheduler = schedulerText;
+        }
+        if (multicoreScheduler == "hybrid") {
+            data.run.mode = "multicore-hybrid";
+            data.run.scheduler = "hybrid";
+            ahs::HybridScheduler scheduler(workload, coreCount);
+            if (!scheduler.isValid()) {
+                data.hybridError = scheduler.getDecision().reason;
+                markHybridSkipped(data);
+                ahs::experiment::writeExperimentJson(
+                    std::cout, workload, ahs::ExecutionResult{}, data);
+                return 0;
+            }
+            data.hybridValid = true;
+            data.profile = scheduler.getProfile();
+            data.decision = scheduler.getDecision();
+            if (data.decision->selectedPolicy == ahs::HybridPolicy::NONE) {
+                data.executionSkipped = true;
+                data.executionSkipReason =
+                    "hybrid selected no execution policy";
+                ahs::experiment::writeExperimentJson(
+                    std::cout, workload, ahs::ExecutionResult{}, data);
+                return 0;
+            }
+            ahs::ExecutionEngine engine(
+                workload,
+                std::make_unique<ahs::HybridScheduler>(workload, coreCount),
+                coreCount);
+            const ahs::ExecutionResult result = engine.run();
+            ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                                 data);
+            return 0;
+        }
+        if (multicoreScheduler != "adaptive" &&
+            createScheduler(multicoreScheduler) == nullptr) {
+            std::cerr << "Unknown scheduler: " << multicoreScheduler << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        std::unique_ptr<ahs::Scheduler> scheduler;
+        if (multicoreScheduler == "adaptive") {
+            const ahs::WorkloadClassifier classifier;
+            data.classification = classifier.classify(workload);
+            if (!data.classification->valid) {
+                data.classification.reset();
+                data.executionSkipped = true;
+                data.executionSkipReason = "workload classification failed";
+                ahs::experiment::writeExperimentJson(
+                    std::cout, workload, ahs::ExecutionResult{}, data);
+                return 0;
+            }
+            const ahs::AdaptiveScheduler adaptive;
+            data.recommendation = adaptive.recommend(
+                *data.classification, edfResult, rmResult);
+            if (data.recommendation->scheduler ==
+                ahs::RecommendedScheduler::NONE) {
+                data.executionSkipped = true;
+                data.executionSkipReason = "no tasks to schedule";
+                ahs::experiment::writeExperimentJson(
+                    std::cout, workload, ahs::ExecutionResult{}, data);
+                return 0;
+            }
+            data.run.scheduler = data.recommendation->schedulerKey();
+            scheduler =
+                ahs::makeScheduler(data.recommendation->scheduler);
+        } else {
+            data.run.scheduler = multicoreScheduler;
+            scheduler = createScheduler(multicoreScheduler);
+        }
+        data.run.quantum = scheduler ? scheduler->getQuantum() : 0;
+        ahs::ExecutionEngine engine(workload, std::move(scheduler), coreCount);
+        const ahs::ExecutionResult result = engine.run();
+        ahs::experiment::writeExperimentJson(std::cout, workload, result,
+                                             data);
+        return 0;
+    }
+
+    // Unknown mode: mirror the text CLI behavior without touching the JSON
+    // contract (an unknown mode is a usage error reported on stderr).
+    std::cerr << "Unknown scheduler: " << mode << "\n";
+    return 1;
+}
+
+// Resolve a possibly-relative workload path against the executable's
+// directory when it does not exist relative to the current directory, so
+// the binary behaves identically regardless of the caller's cwd.
+static std::string resolveWorkloadPath(const std::string& path) {
+    {
+        std::ifstream probe(path);
+        if (probe.good()) {
+            return path;
+        }
+    }
+    if (path.empty() || path[0] == '/' || path[0] == '\\' ||
+        (path.size() >= 3 && path[1] == ':')) {
+        return path;  // absolute or drive-qualified: let the parser report it
+    }
+#ifdef _WIN32
+    char modulePath[MAX_PATH];
+    const DWORD length = GetModuleFileNameA(NULL, modulePath, MAX_PATH);
+    if (length > 0) {
+        std::string directory(modulePath, length);
+        const std::size_t slash = directory.find_last_of("\\/");
+        if (slash != std::string::npos) {
+            directory = directory.substr(0, slash);
+        }
+        const std::string candidate = directory + "\\" + path;
+        std::ifstream probe(candidate);
+        if (probe.good()) {
+            return candidate;
+        }
+    }
+#endif
+#ifdef AHS_RTOS_SOURCE_DIR
+    {
+        const std::string candidate =
+            std::string(AHS_RTOS_SOURCE_DIR) + "/" + path;
+        std::ifstream probe(candidate);
+        if (probe.good()) {
+            return candidate;
+        }
+    }
+#endif
+    return path;
+}
+
 int main(int argc, char* argv[]) {
     // Handle help before any workload parsing, scheduler creation, or
     // execution: help must print usage and exit without touching the workload.
@@ -1814,7 +2234,8 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    ahs::WorkloadParser parser("examples/workloads/basic_workload.txt");
+    ahs::WorkloadParser parser(resolveWorkloadPath(
+        "examples/workloads/basic_workload.txt"));
     const auto workload = parser.parse();
     if (!parser.succeeded()) {
         const auto error = parser.error();
@@ -1827,6 +2248,21 @@ int main(int argc, char* argv[]) {
         }
         std::cerr << ": " << error.message << std::endl;
         return 1;
+    }
+
+    // Phase 18: --json anywhere on the command line switches to the
+    // deterministic machine-readable experiment protocol (exactly one JSON
+    // document per run on stdout, NDJSON for the "all" mode).
+    bool jsonMode = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--json") {
+            jsonMode = true;
+            break;
+        }
+    }
+    if (jsonMode) {
+        return runJsonDispatch(workload, argc, argv,
+                               "examples/workloads/basic_workload.txt");
     }
 
     std::cout << "==================================================\n";
@@ -1928,7 +2364,7 @@ int main(int argc, char* argv[]) {
 
         ahs::Workload phase15Workload = workload;
         if (argc >= 4) {
-            ahs::WorkloadParser phase15Parser(argv[3]);
+            ahs::WorkloadParser phase15Parser(resolveWorkloadPath(argv[3]));
             phase15Workload = phase15Parser.parse();
             if (!phase15Parser.succeeded()) {
                 const auto error = phase15Parser.error();
@@ -1967,7 +2403,7 @@ int main(int argc, char* argv[]) {
 
         ahs::Workload phase16Workload = workload;
         if (argc >= 4) {
-            ahs::WorkloadParser phase16Parser(argv[3]);
+            ahs::WorkloadParser phase16Parser(resolveWorkloadPath(argv[3]));
             phase16Workload = phase16Parser.parse();
             if (!phase16Parser.succeeded()) {
                 const auto error = phase16Parser.error();
@@ -2006,7 +2442,7 @@ int main(int argc, char* argv[]) {
 
         ahs::Workload phase17Workload = workload;
         if (argc >= 4) {
-            ahs::WorkloadParser phase17Parser(argv[3]);
+            ahs::WorkloadParser phase17Parser(resolveWorkloadPath(argv[3]));
             phase17Workload = phase17Parser.parse();
             if (!phase17Parser.succeeded()) {
                 const auto error = phase17Parser.error();

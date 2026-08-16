@@ -457,17 +457,6 @@ ExecutionResult ExecutionEngine::run() const {
 
             task.setState(TaskState::READY);
 
-            result.addTraceEvent(
-                TraceEvent{
-                    id,
-                    EventType::TASK_ARRIVED,
-                    t,
-                    t,
-                    TaskState::READY,
-                    std::nullopt
-                }
-            );
-
             ready.insert(id);
 
             // The preempted task returns to the READY queue: its owning

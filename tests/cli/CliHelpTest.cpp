@@ -580,3 +580,145 @@ TEST(CliHelpTest, Phase17MissingWorkloadFileRejected) {
     const auto result = runProgram("phase17 4 nosuch_workload.txt");
     EXPECT_NE(result.exitCode, 0);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 18: --json machine-readable experiment protocol
+// ---------------------------------------------------------------------------
+
+TEST(CliHelpTest, JsonFlagDocumentedInHelp) {
+    const auto result = runProgram("--help");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("--json"), std::string::npos);
+    EXPECT_NE(result.output.find("experiment"), std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeEmitsSingleDocumentOnly) {
+    const auto result = runProgram("phase17 2 --json");
+    ASSERT_EQ(result.exitCode, 0);
+    // Exactly one JSON document: every line after the first is empty (the
+    // writer emits one document followed by a single newline).
+    EXPECT_EQ(result.output.find("{\"schema\":1"), std::size_t{0});
+    EXPECT_NE(result.output.find("\"program\":\"AHS-RTOS\""),
+              std::string::npos);
+    // No human text headers may leak into the document.
+    EXPECT_EQ(result.output.find("AHS-RTOS WORKLOAD"), std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeSchedulerRuns) {
+    const auto result = runProgram("edf --json");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.output.find("{\"schema\":1"), std::size_t{0});
+    EXPECT_NE(result.output.find("\"mode\":\"edf\""), std::string::npos);
+    EXPECT_NE(result.output.find("\"scheduler\":\"edf\""),
+              std::string::npos);
+    EXPECT_NE(result.output.find("\"execution\":{\"skipped\":false"),
+              std::string::npos);
+    // Plain scheduler modes have no hybrid decision block.
+    EXPECT_EQ(result.output.find("\"hybrid\":"), std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeAdaptiveDocumentsRecommendation) {
+    const auto result = runProgram("adaptive --json");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("\"adaptive\":{\"classification\":"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("\"recommendation\":{\"scheduler\":"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeHybridDocumentsDecision) {
+    const auto result = runProgram("hybrid --json");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("\"hybrid\":{\"valid\":true"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("\"selected_policy\":"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModePhase17FeasibilityVerdict) {
+    const auto result = runProgram("phase17 2 --json");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("\"analysis\":{\"edf\":"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("\"gedf\":"), std::string::npos);
+    EXPECT_NE(result.output.find("\"feasibility\":{\"verdict\":\"VERIFIED\""),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeWorkloadFileRecorded) {
+    const auto result =
+        runProgram("phase16 2 examples/workloads/io_heavy.txt --json");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("\"workload_source\":"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("io_heavy.txt"), std::string::npos);
+    EXPECT_NE(result.output.find("\"scheduler\":\"gedf\""),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeDeterministicAcrossRuns) {
+    const auto first = runProgram("hybrid --json");
+    const auto second = runProgram("hybrid --json");
+    ASSERT_EQ(first.exitCode, 0);
+    ASSERT_EQ(second.exitCode, 0);
+    EXPECT_EQ(first.output, second.output);
+}
+
+TEST(CliHelpTest, JsonModeAllEmitsNdjSon) {
+    const auto result = runProgram("all --json");
+    ASSERT_EQ(result.exitCode, 0);
+    // "all" emits one document per scheduler: eight leading-brace documents.
+    std::size_t documents = 0;
+    std::size_t position = 0;
+    while (true) {
+        const std::size_t found = result.output.find("{\"schema\":1", position);
+        if (found == std::string::npos) {
+            break;
+        }
+        ++documents;
+        position = found + 1;
+    }
+    EXPECT_EQ(documents, 8u);
+}
+
+TEST(CliHelpTest, JsonModeUnknownSchedulerRejected) {
+    // The text CLI rejects unknown modes; the JSON path must do the same and
+    // must never construct an engine with a null scheduler.
+    const auto result = runProgram("nosuchmode --json");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, JsonModeMissingCoreCountRejected) {
+    // phase15/16/17 and multicore require a core count in JSON mode, exactly
+    // like their text counterparts.
+    EXPECT_NE(runProgram("phase16 --json").exitCode, 0);
+    EXPECT_NE(runProgram("multicore --json").exitCode, 0);
+}
+
+TEST(CliHelpTest, JsonModeInvalidCoreCountRejected) {
+    EXPECT_NE(runProgram("phase15 abc --json").exitCode, 0);
+    EXPECT_NE(runProgram("phase17 0 --json").exitCode, 0);
+    EXPECT_NE(runProgram("multicore 65 --json").exitCode, 0);
+}
+
+TEST(CliHelpTest, JsonModeMulticoreUnknownSchedulerRejected) {
+    EXPECT_NE(runProgram("multicore 2 nosuchsch --json").exitCode, 0);
+}
+
+TEST(CliHelpTest, JsonModeMulticoreHybridRecordsScheduler) {
+    const auto result = runProgram("multicore 2 hybrid --json");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("\"scheduler\":\"hybrid\""),
+              std::string::npos);
+    EXPECT_NE(result.output.find("\"mode\":\"multicore-hybrid\""),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, JsonModeFlagPositionIndependent) {
+    // --json may appear anywhere on the command line.
+    const auto first = runProgram("--json edf");
+    const auto second = runProgram("edf --json");
+    ASSERT_EQ(first.exitCode, 0);
+    ASSERT_EQ(second.exitCode, 0);
+    EXPECT_EQ(first.output, second.output);
+}

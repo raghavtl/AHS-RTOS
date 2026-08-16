@@ -34,8 +34,11 @@ add_executable(AHS-RTOS
     src/realtime/GlobalSchedulabilityAnalyzer.cpp
     src/classification/WorkloadClassifier.cpp
     src/adaptive/AdaptiveScheduler.cpp
+    src/experiment/JsonResultWriter.cpp
 )
 target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(AHS-RTOS PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 include(FetchContent)
 FetchContent_Declare(

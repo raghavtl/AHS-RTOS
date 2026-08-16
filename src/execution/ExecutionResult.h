@@ -79,6 +79,18 @@ public:
     // executed, in chronological order.
     [[nodiscard]] const std::vector<std::string>& balancingDecisions() const noexcept;
 
+    // Phase 16: human-readable log of every global scheduling decision
+    // (per-free-core G-EDF dispatch and any real cross-core migration),
+    // in chronological order.
+    [[nodiscard]] const std::vector<std::string>& globalDecisions() const noexcept;
+
+    // Phase 16: global ready queue statistics. Max simultaneous length of
+    // the single shared READY queue (0 when global scheduling was not
+    // enabled) and the total number of successful enqueues (arrivals,
+    // preemptions, I/O completions) that actually entered the queue.
+    [[nodiscard]] int globalQueueMaxLength() const noexcept;
+    [[nodiscard]] int globalQueueTotalEnqueues() const noexcept;
+
 private:
     friend class ExecutionEngine;
 
@@ -94,6 +106,8 @@ private:
     void addCoreMigration(std::size_t coreId);
     void addCoreSteal(std::size_t coreId);
     void addBalancingDecision(std::string decision);
+    void addGlobalDecision(std::string decision);
+    void setGlobalQueueStats(int maxLength, int totalEnqueues);
 
     std::vector<TraceEvent> trace_;
     std::size_t taskCount_ = 0;
@@ -109,6 +123,9 @@ private:
     int totalMigrations_ = 0;
     int totalSteals_ = 0;
     std::vector<std::string> balancingDecisions_;
+    std::vector<std::string> globalDecisions_;
+    int globalQueueMaxLength_ = 0;
+    int globalQueueTotalEnqueues_ = 0;
 };
 
 } // namespace ahs

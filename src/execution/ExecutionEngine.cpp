@@ -12,7 +12,8 @@ ExecutionEngine::ExecutionEngine(
     std::unique_ptr<Scheduler> scheduler,
     std::size_t coreCount,
     bool enableAdaptiveBalancing,
-    double imbalanceThreshold) {
+    double imbalanceThreshold,
+    bool enableGlobalScheduling) {
 
     if (!scheduler) {
         throw std::invalid_argument(
@@ -26,12 +27,19 @@ ExecutionEngine::ExecutionEngine(
         );
     }
 
+    if (enableAdaptiveBalancing && enableGlobalScheduling) {
+        throw std::invalid_argument(
+            "adaptive balancing and global scheduling are mutually exclusive"
+        );
+    }
+
     scheduler_ = std::move(scheduler);
     coreCount_ = coreCount;
     adaptiveBalancing_ = enableAdaptiveBalancing;
     if (adaptiveBalancing_) {
         loadBalancer_ = std::make_unique<LoadBalancer>(imbalanceThreshold);
     }
+    globalScheduling_ = enableGlobalScheduling;
 
     std::set<int> seen;
 
@@ -54,6 +62,10 @@ std::size_t ExecutionEngine::coreCount() const noexcept {
 
 bool ExecutionEngine::adaptiveBalancingEnabled() const noexcept {
     return adaptiveBalancing_;
+}
+
+bool ExecutionEngine::globalSchedulingEnabled() const noexcept {
+    return globalScheduling_;
 }
 
 ExecutionResult ExecutionEngine::run() const {
@@ -96,6 +108,21 @@ ExecutionResult ExecutionEngine::run() const {
         // round-robin idiom used by MultiCoreScheduler's task distribution).
         for (const auto& [id, task] : tasks) {
             owners[id] = static_cast<int>(id) % static_cast<int>(coreCount_);
+        }
+    }
+
+    // Phase 16 global scheduling state. When enabled, ALL READY tasks are
+    // placed into ONE shared global queue and every free core draws its next
+    // task from it. Global semantics apply even for a single core (the
+    // decision log and queue stats remain meaningful).
+    const bool global = globalScheduling_;
+    std::map<int, int> lastCore;
+    int globalQueueMaxLength = 0;
+    int globalQueueTotalEnqueues = 0;
+    if (global) {
+        globalQueue_.clear();
+        for (const auto& [id, task] : tasks) {
+            lastCore[id] = -1;
         }
     }
 
@@ -155,6 +182,28 @@ ExecutionResult ExecutionEngine::run() const {
             }
             const std::size_t owner = static_cast<std::size_t>(owners.at(id));
             readyQueues_[owner].enqueue(&tasks.at(id));
+        };
+
+        // Phase 16 global mode: EVERY task that becomes READY enters the
+        // single shared global queue instead of a per-core queue. Called
+        // for arrivals, quantum preemptions, and I/O completions alike.
+        // Queue statistics count only successful insertions (READY state,
+        // not already present), matching real queue contents.
+        auto enqueueReady = [&](int id) {
+            if (!global) {
+                enqueueOnOwner(id);
+                return;
+            }
+            const std::size_t before = globalQueue_.size();
+            globalQueue_.enqueue(&tasks.at(id));
+            if (globalQueue_.size() == before + 1) {
+                ++globalQueueTotalEnqueues;
+                if (globalQueue_.size() >
+                    static_cast<std::size_t>(globalQueueMaxLength)) {
+                    globalQueueMaxLength =
+                        static_cast<int>(globalQueue_.size());
+                }
+            }
         };
 
         // Measure the instantaneous per-core load from the real queues:
@@ -421,9 +470,10 @@ ExecutionResult ExecutionEngine::run() const {
 
             ready.insert(id);
 
-            // The preempted task returns to its owning core's queue
-            // (Phase 15 adaptive mode).
-            enqueueOnOwner(id);
+            // The preempted task returns to the READY queue: its owning
+            // core's queue (Phase 15 adaptive mode) or the shared global
+            // queue (Phase 16 global mode).
+            enqueueReady(id);
 
             // Notify the scheduler so it can update internal ordering.
             scheduler_->onTaskPreempted(&task);
@@ -459,7 +509,7 @@ ExecutionResult ExecutionEngine::run() const {
                 if (task.getCurrentPhase().type == PhaseType::CPU) {
 
                     ready.insert(id);
-                    enqueueOnOwner(id);
+                    enqueueReady(id);
                 }
 
                 // Defensive support for a workload beginning with I/O.
@@ -613,7 +663,7 @@ ExecutionResult ExecutionEngine::run() const {
                     );
 
                     ready.insert(id);
-                    enqueueOnOwner(id);
+                    enqueueReady(id);
                 }
             }
 
@@ -653,12 +703,125 @@ ExecutionResult ExecutionEngine::run() const {
                 break;
             }
 
+            const std::size_t cid = static_cast<std::size_t>(core.id());
+
+            // ------------------------------------------------------------
+            // Phase 16 GLOBAL DISPATCH (G-EDF)
+            //
+            // Every free core draws from the single shared global READY
+            // queue. The first free core that finds the global queue empty
+            // leaves the remaining free cores idle (there is nothing left
+            // to run on this event step). A selected task is removed from
+            // the global queue before the next core is filled, so no two
+            // cores can ever be dispatched the same task.
+            // ------------------------------------------------------------
+            if (global) {
+                if (globalQueue_.empty()) {
+                    break;
+                }
+
+                std::vector<const Task*> eligible;
+                eligible.reserve(globalQueue_.size());
+                for (const Task* queued : globalQueue_.tasks()) {
+                    eligible.push_back(queued);
+                }
+
+                const Task* chosen =
+                    scheduler_->selectNextTaskForCore(eligible, cid);
+
+                if (chosen == nullptr) {
+                    throw std::logic_error(
+                        "scheduler returned no task while the global queue "
+                        "is non-empty");
+                }
+
+                const int id = chosen->getId();
+
+                if (!ready.contains(id) ||
+                    chosen->getState() != TaskState::READY) {
+                    throw std::logic_error(
+                        "scheduler selected a task that is not READY");
+                }
+
+                if (globalQueue_.removeByTaskId(id) == nullptr) {
+                    throw std::logic_error(
+                        "scheduler selected a task not present in the "
+                        "global queue");
+                }
+
+                // A task resuming on a core different from the one it last
+                // ran on is a REAL cross-core migration: trace event,
+                // per-core counter, and an explainable decision line.
+                const int previousCore = lastCore[id];
+                if (previousCore != -1 &&
+                    previousCore != static_cast<int>(cid)) {
+                    result.addTraceEvent(
+                        TraceEvent{
+                            id,
+                            EventType::TASK_MIGRATED,
+                            t,
+                            t,
+                            TaskState::READY,
+                            previousCore,
+                            static_cast<int>(cid)
+                        }
+                    );
+                    result.addCoreMigration(cid);
+                    result.addGlobalDecision(
+                        "T" + std::to_string(id) +
+                        " migrated Core " +
+                        std::to_string(previousCore) +
+                        " -> Core " + std::to_string(cid) +
+                        " (G-EDF global ready queue)");
+                }
+                lastCore[id] = static_cast<int>(cid);
+
+                ready.erase(id);
+
+                Task& task = tasks.at(id);
+
+                task.setState(TaskState::RUNNING);
+
+                const int remaining =
+                    task.getCurrentPhaseRemainingTime();
+                const int quantum = scheduler_->getQuantum();
+
+                const std::optional<int> preempt =
+                    (quantum > 0 && quantum < remaining)
+                        ? std::optional<int>(t + quantum)
+                        : std::nullopt;
+
+                core.assign(id, t + remaining, preempt);
+
+                result.addTraceEvent(
+                    TraceEvent{
+                        id,
+                        EventType::CPU_STARTED,
+                        t,
+                        t,
+                        TaskState::RUNNING,
+                        core.id()
+                    }
+                );
+
+                result.addGlobalDecision(
+                    "Core " + std::to_string(cid) +
+                    " -> T" + std::to_string(id) +
+                    " (G-EDF: absolute deadline " +
+                    std::to_string(
+                        static_cast<long long>(task.getArrivalTime()) +
+                        static_cast<long long>(task.getDeadline())) +
+                    ", selected from " +
+                    std::to_string(eligible.size()) +
+                    " globally READY task(s))");
+                continue;
+            }
+
             // Phase 15 adaptive mode: dispatch exclusively from the core's
             // own ready queue. A free core with an empty queue first tries
             // to steal a queued READY task from the most loaded non-empty
             // core (a real queue transfer, not a report).
             if (adaptive) {
-                const std::size_t cid = static_cast<std::size_t>(core.id());
 
                 if (readyQueues_[cid].empty()) {
                     const auto samples = computeSamples();
@@ -798,6 +961,12 @@ ExecutionResult ExecutionEngine::run() const {
         }
 
         lastEventTime = t;
+    }
+
+    if (global) {
+        result.setGlobalQueueStats(
+            globalQueueMaxLength,
+            globalQueueTotalEnqueues);
     }
 
     result.setTotalTime(clock.now());

@@ -1,0 +1,15 @@
+TASK 1
+arrival=0
+priority=1
+deadline=20
+period=20
+wcet=5
+phases=CPU:5
+
+TASK 2
+arrival=0
+priority=1
+deadline=20
+period=20
+wcet=5
+phases=CPU:5

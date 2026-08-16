@@ -347,3 +347,119 @@ TEST(CliHelpTest, Phase15MissingWorkloadFileRejected) {
     const auto result = runProgram("phase15 4 nosuch_workload.txt");
     EXPECT_NE(result.exitCode, 0);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 16: global G-EDF multiprocessor scheduling CLI
+// ---------------------------------------------------------------------------
+
+TEST(CliHelpTest, HelpOutputDocumentsPhase16Mode) {
+    const auto result = runProgram("--help");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("phase16"), std::string::npos);
+    EXPECT_NE(result.output.find("global G-EDF multiprocessor scheduling"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("phase16 <cores> [workloadFile]"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16SingleCoreRunsGlobalPath) {
+    // Global semantics apply with one core too: full G-EDF execution,
+    // decision log, and queue statistics are produced.
+    const auto result = runProgram("phase16 1");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find(
+                  "PHASE 16 GLOBAL MULTIPROCESSOR SCHEDULING (G-EDF)"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Core Count: 1"), std::string::npos);
+    EXPECT_NE(result.output.find("GLOBAL SCHEDULING DECISIONS"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("total migrations: 0"), std::string::npos);
+    EXPECT_NE(result.output.find("max simultaneous READY tasks:"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("total tasks enqueued:"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16TwoCoresDispatchDifferentTasks) {
+    // basic_workload: T1 (d20) runs on core 0 at t=0; T3 (d25) arrives at
+    // t=2 and runs on core 1 while T1 is still executing.
+    const auto result = runProgram("phase16 2");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Core Count: 2"), std::string::npos);
+    EXPECT_NE(result.output.find("Core 0 -> T1 CPU"), std::string::npos);
+    EXPECT_NE(result.output.find("Core 1 -> T3 CPU"), std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16FourCoresLeaveIdleCoresIdle) {
+    // basic_workload has 3 tasks but 4 cores: at most 3 cores ever run; the
+    // remaining cores record CPU_IDLE gaps instead of misbehaving.
+    const auto result = runProgram("phase16 4");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Core Count: 4"), std::string::npos);
+    EXPECT_NE(result.output.find("CPU_IDLE"), std::string::npos);
+    EXPECT_NE(result.output.find("All deadlines met"), std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16GlobalDeadlineOrderDocumented) {
+    // equal_deadlines.txt: all relative deadlines 20 but distinct arrivals,
+    // so G-EDF runs T1 (abs 20), T3 (abs 21), T2 (abs 22) in that order.
+    const auto result = runProgram(
+        "phase16 1 examples/workloads/equal_deadlines.txt");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("G-EDF: absolute deadline 20"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("All deadlines met: YES"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16ComparisonShowsBothEngines) {
+    const auto result = runProgram("phase16 2");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find(
+                  "COMPARISON: PHASE 15 (PARTITIONED + STEALING) vs PHASE 16 "
+                  "(GLOBAL G-EDF)"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Partitioned + stealing:"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Global G-EDF:"), std::string::npos);
+    EXPECT_NE(result.output.find("all completed: YES"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16DeterministicAcrossRuns) {
+    const auto first =
+        runProgram("phase16 2 examples/workloads/equal_deadlines.txt");
+    const auto second =
+        runProgram("phase16 2 examples/workloads/equal_deadlines.txt");
+    ASSERT_EQ(first.exitCode, 0);
+    ASSERT_EQ(second.exitCode, 0);
+    EXPECT_EQ(first.output, second.output);
+}
+
+TEST(CliHelpTest, Phase16MissingCoreCountRejected) {
+    const auto result = runProgram("phase16");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase16ZeroCoresRejected) {
+    // 2>&1 so the stderr validation message is captured by _popen.
+    const auto result = runProgram("phase16 0 2>&1");
+    EXPECT_NE(result.exitCode, 0);
+    EXPECT_NE(result.output.find("core count must be between 1 and 64"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase16NonNumericCoresRejected) {
+    const auto result = runProgram("phase16 abc");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase16AboveLimitRejected) {
+    const auto result = runProgram("phase16 65");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase16MissingWorkloadFileRejected) {
+    const auto result = runProgram("phase16 4 nosuch_workload.txt");
+    EXPECT_NE(result.exitCode, 0);
+}

@@ -153,4 +153,25 @@ void ExecutionResult::addBalancingDecision(std::string decision) {
     balancingDecisions_.push_back(std::move(decision));
 }
 
+const std::vector<std::string>& ExecutionResult::globalDecisions() const noexcept {
+    return globalDecisions_;
+}
+
+int ExecutionResult::globalQueueMaxLength() const noexcept {
+    return globalQueueMaxLength_;
+}
+
+int ExecutionResult::globalQueueTotalEnqueues() const noexcept {
+    return globalQueueTotalEnqueues_;
+}
+
+void ExecutionResult::addGlobalDecision(std::string decision) {
+    globalDecisions_.push_back(std::move(decision));
+}
+
+void ExecutionResult::setGlobalQueueStats(int maxLength, int totalEnqueues) {
+    globalQueueMaxLength_ = maxLength;
+    globalQueueTotalEnqueues_ = totalEnqueues;
+}
+
 } // namespace ahs

@@ -68,6 +68,7 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  adaptive  - Classify workload and select a scheduler automatically\n";
     out << "  hybrid    - Hybrid adaptive multi-core scheduling (Phase 12)\n";
     out << "  phase13   - Multi-core adaptive scheduling (Phase 13)\n";
+    out << "  phase14   - Phase 14 per-core scheduling queue\n";
     out << "  multicore - Multi-core execution\n";
     out << "              Usage: " << prog << " multicore <cores> [scheduler]\n";
     out << "              <cores> must be 1..64; scheduler defaults to lowestid\n";
@@ -376,6 +377,207 @@ static void runWithPhase13(const ahs::Workload& workload, std::size_t coreCount)
         std::cout << phase13Metrics.summary();
     } else {
         std::cout << "No execution scheduler available.\n";
+    }
+}
+
+// Phase 14: per-core scheduling queue
+static void runWithPhase14(const ahs::Workload& workload, std::size_t coreCount) {
+    std::cout << "==================================================\n";
+    std::cout << "AHS-RTOS PHASE 14 PER-CORE SCHEDULING QUEUE\n";
+    std::cout << "==================================================\n";
+
+    ahs::HybridScheduler scheduler(workload, coreCount);
+
+    if (!scheduler.isValid()) {
+        std::cout << "Phase 14 decision failed: " << scheduler.getDecision().reason << "\n";
+        return;
+    }
+
+    const auto& decision = scheduler.getDecision();
+    const auto& profile = scheduler.getProfile();
+
+    std::cout << "AHS-RTOS WORKLOAD\n";
+    std::cout << "==================================================\n";
+    std::cout << "Tasks: " << profile.taskCount << "\n";
+    std::cout << "Total CPU Execution: " << profile.totalCpuExecution << "\n";
+    std::cout << "Total I/O Execution: " << profile.totalIoExecution << "\n";
+    if (profile.cpuIoRatio.has_value()) {
+        std::cout << "CPU/I/O Ratio: " << *profile.cpuIoRatio << "\n";
+    }
+    std::cout << "Real-Time Present: " << (profile.realTimePresent ? "YES" : "NO") << "\n";
+    std::cout << "Periodic Present: " << (profile.periodicPresent ? "YES" : "NO") << "\n";
+    std::cout << "All Periodic Real-Time: " << (profile.allPeriodicRealTime ? "YES" : "NO") << "\n";
+    if (profile.hasUtilization) {
+        std::cout << "Total Utilization: " << profile.totalUtilization << "\n";
+    }
+    std::cout << "Deadline Pressure (avg): " << profile.avgDeadlinePressure << "\n";
+    std::cout << "Simultaneous Arrivals: " << (profile.simultaneousArrivals ? "YES" : "NO") << "\n";
+    std::cout << "Core Count: " << profile.coreCount << "\n";
+    std::cout << "\n";
+
+    std::cout << "PHASE 14 DECISION\n";
+    std::cout << "-----------------\n";
+    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
+    std::cout << "Reason: " << decision.reason << "\n";
+    std::cout << "\n";
+
+    std::cout << "PER-CORE POLICY ASSIGNMENT\n";
+    std::cout << "-------------------------\n";
+    std::cout << ahs::explainCorePolicyAssignment(profile, profile.coreCount);
+    std::cout << "\n";
+
+    std::cout << "DECISION FACTORS\n";
+    std::cout << "----------------\n";
+    for (const auto& factor : decision.factors) {
+        std::cout << "  " << factor.name << " = " << factor.value << "  (" << factor.description << ")\n";
+    }
+    std::cout << "\n";
+
+    std::cout << "SCHEDULABILITY ANALYSIS\n";
+    std::cout << "-----------------------\n";
+
+    ahs::SchedulabilityAnalyzer schedulability;
+    const auto edfResult = schedulability.analyze(workload, ahs::RealtimePolicy::EDF);
+    const auto rmResult = schedulability.analyze(workload, ahs::RealtimePolicy::RATE_MONOTONIC);
+
+    std::cout << "EDF Analysis: " << schedulabilityLabel(edfResult) << " (" << edfResult.reason << ")\n";
+    std::cout << "RM Analysis:  " << schedulabilityLabel(rmResult) << " (" << rmResult.reason << ")\n";
+    std::cout << "\n";
+
+    std::cout << "==================================================\n";
+    std::cout << "EXECUTION\n";
+    std::cout << "==================================================\n";
+
+    // Use the HybridScheduler which now has per-core queue support via MultiCoreScheduler
+    auto execScheduler = std::make_unique<ahs::HybridScheduler>(workload, coreCount);
+    if (execScheduler->isValid()) {
+        ahs::ExecutionEngine engine(workload, std::move(execScheduler), coreCount);
+        const ahs::ExecutionResult result = engine.run();
+
+        for (const auto& event : result.trace()) {
+            if (event.type == ahs::EventType::CPU_IDLE) {
+                std::cout << "Time " << event.startTime << "-" << event.endTime;
+                if (event.coreId.has_value()) {
+                    std::cout << " Core " << *event.coreId;
+                }
+                std::cout << " CPU_IDLE\n";
+                continue;
+            }
+            std::cout << "Time " << event.startTime << ": ";
+            if (event.coreId.has_value()) {
+                std::cout << "Core " << *event.coreId << " -> ";
+            }
+            std::cout << "T";
+            if (event.taskId.has_value()) {
+                std::cout << *event.taskId;
+            }
+            std::cout << " " << static_cast<int>(event.type);
+            std::cout << "\n";
+        }
+
+        std::cout << "\n==================================================\n";
+        std::cout << "PHASE 14 EXECUTION SUMMARY\n";
+        std::cout << "==================================================\n";
+        std::cout << "Total simulated time: " << result.totalTime() << "\n";
+        std::cout << "CPU busy time:        " << result.cpuBusyTime() << "\n";
+        std::cout << "CPU idle time:        " << result.cpuIdleTime() << "\n";
+
+        const auto& metrics = result.perCoreMetrics();
+        std::cout << "Per-core utilization:\n";
+        for (std::size_t i = 0; i < metrics.size(); ++i) {
+            std::cout << "  Core " << i << ": busy=" << metrics[i].busyTime
+                      << " idle=" << metrics[i].idleTime
+                      << " util=" << metrics[i].utilization << "\n";
+        }
+
+        std::cout << "\nOverall capacity utilization "
+                  << "(total busy / (time * cores)): "
+                  << result.overallCapacityUtilization() << "\n\n";
+
+        std::cout << "Task completion results:\n";
+        for (std::size_t i = 0; i < workload.taskCount(); ++i) {
+            const auto& task = workload[i];
+            const auto completion = result.completionTime(task.getId());
+            std::cout << "T" << task.getId() << " COMPLETED";
+            if (completion.has_value()) {
+                std::cout << " at time " << *completion;
+            } else {
+                std::cout << " (not completed)";
+            }
+            std::cout << "\n";
+        }
+
+        std::cout << "\nDeadline results:\n";
+        const ahs::DeadlineAnalyzer deadlineAnalyzer;
+        const ahs::OverallDeadlineResult deadlines =
+            deadlineAnalyzer.analyze(workload, result);
+
+        for (std::size_t i = 0; i < deadlines.taskResults.size(); ++i) {
+            const auto& taskResult = deadlines.taskResults[i];
+            std::cout << "T" << taskResult.taskId << ": completion=";
+            if (taskResult.completionTime.has_value()) {
+                std::cout << *taskResult.completionTime;
+            } else {
+                std::cout << "not completed";
+            }
+            std::cout << ", " << (taskResult.metDeadline ? "MET" : "MISSED") << "\n";
+        }
+        std::cout << "All deadlines met: " << (deadlines.allDeadlinesMet ? "YES" : "NO") << "\n";
+        std::cout << "Missed deadlines:  " << deadlines.missedCount << "\n\n";
+
+        // Phase 14 metrics summary
+        std::cout << "Phase 14 Metrics Summary:\n";
+        ahs::MultiCoreMetrics phase14Metrics;
+        phase14Metrics.setTotalTaskCount(static_cast<int>(workload.taskCount()));
+        phase14Metrics.setTotalBusyTime(result.cpuBusyTime());
+        phase14Metrics.setTotalIdleTime(result.cpuIdleTime());
+
+        // Count per-core metrics from the actual execution trace:
+        //   taskCount  - distinct tasks dispatched on the core (first CPU_STARTED)
+        //   contextSwitches - CPU dispatch events on the core
+        //   quantumExpirations - preemption events on the core
+        std::vector<int> tasksPerCore(result.coreCount(), 0);
+        std::vector<int> contextSwitchesPerCore(result.coreCount(), 0);
+        std::vector<int> quantumExpirationsPerCore(result.coreCount(), 0);
+        std::vector<std::set<int>> seenTasksPerCore(result.coreCount());
+        for (const auto& event : result.trace()) {
+            if (!event.coreId.has_value()) {
+                continue;
+            }
+            const std::size_t cid = static_cast<std::size_t>(*event.coreId);
+            if (cid >= result.coreCount()) {
+                continue;
+            }
+            if (event.type == ahs::EventType::CPU_STARTED) {
+                contextSwitchesPerCore[cid]++;
+                if (event.taskId.has_value()) {
+                    const int taskId = *event.taskId;
+                    if (seenTasksPerCore[cid].insert(taskId).second) {
+                        tasksPerCore[cid]++;
+                    }
+                }
+            } else if (event.type == ahs::EventType::PREEMPTED) {
+                quantumExpirationsPerCore[cid]++;
+            }
+        }
+
+        // Add per-core metrics from the execution result
+        const auto& perCore = result.perCoreMetrics();
+        for (std::size_t i = 0; i < perCore.size() && i < static_cast<std::size_t>(coreCount); ++i) {
+            ahs::PerCoreMetrics pc;
+            pc.coreId = i;
+            pc.busyTime = perCore[i].busyTime;
+            pc.idleTime = perCore[i].idleTime;
+            pc.utilization = perCore[i].utilization;
+            pc.taskCount = tasksPerCore[i];
+            pc.quantumExpirations = quantumExpirationsPerCore[i];
+            pc.contextSwitches = contextSwitchesPerCore[i];
+            phase14Metrics.addCore(pc);
+        }
+        std::cout << phase14Metrics.summary();
+    } else {
+        std::cout << "Phase 14 execution failed: " << execScheduler->getDecision().reason << "\n";
     }
 }
 
@@ -720,6 +922,14 @@ static void runMultiCore(
             return;
         }
         std::cout << "Scheduler: Hybrid-MC (" << coreCount << " cores)\n";
+    } else if (schedulerName == "phase14") {
+        // Phase 14 per-core scheduling queue
+        scheduler = ahs::makeHybridScheduler(workload, coreCount);
+        if (!scheduler) {
+            std::cout << "No execution: no tasks to schedule.\n";
+            return;
+        }
+        std::cout << "Scheduler: Per-Core Queue (" << coreCount << " cores)\n";
     } else if (schedulerName == "adaptive") {
         const ahs::WorkloadClassifier classifier;
         const ahs::WorkloadClassification classification =
@@ -911,6 +1121,23 @@ int main(int argc, char* argv[]) {
             }
         }
         runWithPhase13(workload, coreCount);
+    } else if (schedulerName == "phase14") {
+        // Phase 14 per-core scheduling queue
+        // Usage: AHS-RTOS phase14 [coreCount]
+        std::size_t coreCount = 1;
+        if (argc >= 3) {
+            if (!parseCoreCount(argv[2], coreCount)) {
+                std::cerr << "invalid core count: " << argv[2] << "\n\n";
+                printUsage(argv[0], std::cerr);
+                return 1;
+            }
+            if (coreCount < 1 || coreCount > ahs::kMaxSimulatedCores) {
+                std::cerr << "core count must be between 1 and "
+                          << ahs::kMaxSimulatedCores << "\n\n";
+                return 1;
+            }
+        }
+        runWithPhase14(workload, coreCount);
     } else if (schedulerName == "multicore") {
         if (argc < 3) {
             std::cerr << "multicore requires a core count\n\n";

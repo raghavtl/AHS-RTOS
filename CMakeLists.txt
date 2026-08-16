@@ -492,3 +492,36 @@ target_link_libraries(Phase13IntegrationTest PRIVATE gtest_main)
 
 gtest_discover_tests(Phase13HybridTest)
 gtest_discover_tests(Phase13IntegrationTest)
+
+add_executable(Phase14IntegrationTest
+    tests/integration/Phase14IntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+)
+target_include_directories(Phase14IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_link_libraries(Phase14IntegrationTest PRIVATE gtest_main)
+
+gtest_discover_tests(Phase14IntegrationTest)

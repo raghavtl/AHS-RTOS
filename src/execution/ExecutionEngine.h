@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include "../core/Task.h"
 #include "../scheduler/Scheduler.h"
@@ -10,6 +11,7 @@
 #include "ExecutionResult.h"
 #include "SimulationClock.h"
 #include "Core.h"
+#include "../scheduler/PerCoreReadyQueue.h"
 
 namespace ahs {
 
@@ -77,6 +79,8 @@ private:
     std::unique_ptr<Scheduler> scheduler_;
     // Number of simulated CPU cores.
     std::size_t coreCount_ = 1;
+    // Per-core ready queues.  readyQueues_[i] is the ready queue for core i.
+    mutable std::vector<PerCoreReadyQueue> readyQueues_;
 };
 
 } // namespace ahs

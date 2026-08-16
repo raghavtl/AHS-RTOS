@@ -20,6 +20,7 @@
 #include "src/scheduler/HybridScheduler.h"
 #include "src/realtime/DeadlineAnalyzer.h"
 #include "src/realtime/EDFAnalyzer.h"
+#include "src/realtime/GlobalSchedulabilityAnalyzer.h"
 #include "src/realtime/RMAnalyzer.h"
 #include "src/realtime/SchedulabilityAnalyzer.h"
 #include "src/realtime/UtilizationAnalyzer.h"
@@ -77,6 +78,11 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "              (default: examples/workloads/basic_workload.txt)\n";
     out << "  phase16   - Phase 16 global G-EDF multiprocessor scheduling\n";
     out << "              Usage: " << prog << " phase16 <cores> [workloadFile]\n";
+    out << "              <cores> must be 1..64; workloadFile is optional\n";
+    out << "              (default: examples/workloads/basic_workload.txt)\n";
+    out << "  phase17   - Phase 17 global G-EDF schedulability analysis +\n";
+    out << "              feasibility verification\n";
+    out << "              Usage: " << prog << " phase17 <cores> [workloadFile]\n";
     out << "              <cores> must be 1..64; workloadFile is optional\n";
     out << "              (default: examples/workloads/basic_workload.txt)\n";
     out << "  multicore - Multi-core execution\n";
@@ -1067,6 +1073,278 @@ static void runWithPhase16(const ahs::Workload& workload, std::size_t coreCount)
               << "    all completed: " << (result.allCompleted() ? "YES" : "NO") << "\n";
 }
 
+static void runWithPhase17(const ahs::Workload& workload, std::size_t coreCount) {
+    std::cout << "==================================================\n";
+    std::cout << "AHS-RTOS PHASE 17 GLOBAL G-EDF SCHEDULABILITY ANALYSIS\n";
+    std::cout << "AND FEASIBILITY VERIFICATION\n";
+    std::cout << "==================================================\n";
+
+    ahs::HybridScheduler scheduler(workload, coreCount);
+
+    if (!scheduler.isValid()) {
+        std::cout << "Phase 17 decision failed: " << scheduler.getDecision().reason << "\n";
+        return;
+    }
+
+    const auto& profile = scheduler.getProfile();
+
+    std::cout << "AHS-RTOS WORKLOAD\n";
+    std::cout << "==================================================\n";
+    std::cout << "Tasks: " << profile.taskCount << "\n";
+    std::cout << "Total CPU Execution: " << profile.totalCpuExecution << "\n";
+    std::cout << "Total I/O Execution: " << profile.totalIoExecution << "\n";
+    if (profile.cpuIoRatio.has_value()) {
+        std::cout << "CPU/I/O Ratio: " << *profile.cpuIoRatio << "\n";
+    }
+    std::cout << "Real-Time Present: " << (profile.realTimePresent ? "YES" : "NO") << "\n";
+    if (profile.hasUtilization) {
+        std::cout << "Total Utilization: " << profile.totalUtilization << "\n";
+    }
+    std::cout << "Core Count: " << profile.coreCount << "\n";
+    std::cout << "\n";
+
+    std::cout << "PHASE 17 SCHEDULABILITY ANALYSIS (G-EDF on " << coreCount
+              << " processors)\n";
+    std::cout << "--------------------------------------------------------\n";
+
+    const ahs::UtilizationAnalyzer utilizationAnalyzer(
+        static_cast<double>(coreCount));
+    const ahs::UtilizationResult utilization =
+        utilizationAnalyzer.analyze(workload);
+    if (utilization.valid) {
+        double maxUtilization = 0.0;
+        std::cout << "Per-task utilization (u = CPU requirement / period):\n";
+        for (const auto& entry : utilization.perTask) {
+            std::cout << "  T" << entry.taskId << ": u=" << entry.utilization << "\n";
+            maxUtilization = std::max(maxUtilization, entry.utilization);
+        }
+        std::cout << "Total utilization U: " << utilization.totalUtilization << "\n";
+        std::cout << "Processor count m: " << coreCount << "\n";
+        std::cout << "Maximum task utilization u_max: " << maxUtilization << "\n";
+        if (utilization.exceedsCapacity) {
+            std::cout << "Necessary condition: U > m (" << utilization.totalUtilization
+                      << " > " << utilization.capacity << ") - VIOLATED\n";
+        } else {
+            std::cout << "Necessary condition: U <= m (" << utilization.totalUtilization
+                      << " <= " << utilization.capacity << ") - SATISFIED\n";
+        }
+    } else {
+        std::cout << "Utilization analysis unavailable: " << utilization.reason << "\n";
+    }
+
+    const ahs::GlobalSchedulabilityAnalyzer globalAnalyzer;
+    const ahs::AnalysisResult analysis =
+        globalAnalyzer.analyze(workload, coreCount);
+
+    std::cout << "G-EDF capacity bound (m - (m-1)*u_max): " << analysis.bound << "\n";
+    std::cout << "Verdict: " << schedulabilityLabel(analysis) << " - "
+              << analysis.reason << "\n";
+
+    const ahs::EDFAnalyzer edfAnalyzer;
+    const ahs::AnalysisResult edfReference = edfAnalyzer.analyze(workload);
+    std::cout << "Single-CPU EDF reference: " << schedulabilityLabel(edfReference)
+              << " - " << edfReference.reason
+              << " (G-EDF on one processor is exactly EDF)\n";
+    std::cout << "\n";
+
+    std::cout << "==================================================\n";
+    std::cout << "EXECUTION (G-EDF on " << coreCount << " processors)\n";
+    std::cout << "==================================================\n";
+
+    auto execScheduler = std::make_unique<ahs::EDFScheduler>();
+    ahs::ExecutionEngine engine(
+        workload, std::move(execScheduler), coreCount,
+        /* enableAdaptiveBalancing = */ false,
+        /* imbalanceThreshold = */ 0.25,
+        /* enableGlobalScheduling = */ true);
+    const ahs::ExecutionResult result = engine.run();
+
+    for (const auto& event : result.trace()) {
+        if (event.type == ahs::EventType::CPU_IDLE) {
+            std::cout << "Time " << event.startTime << "-" << event.endTime;
+            if (event.coreId.has_value()) {
+                std::cout << " Core " << *event.coreId;
+            }
+            std::cout << " CPU_IDLE\n";
+            continue;
+        }
+
+        std::cout << "Time " << event.startTime << ": ";
+        if (event.coreId.has_value()) {
+            std::cout << "Core " << *event.coreId << " -> ";
+        }
+        std::cout << "T";
+        if (event.taskId.has_value()) {
+            std::cout << *event.taskId;
+        }
+        std::cout << " " << eventName(event.type);
+        if (event.targetCoreId.has_value()) {
+            std::cout << " -> Core " << *event.targetCoreId;
+        }
+        std::cout << "\n";
+    }
+
+    std::cout << "\n==================================================\n";
+    std::cout << "PHASE 17 EXECUTION SUMMARY\n";
+    std::cout << "==================================================\n";
+    std::cout << "Total simulated time: " << result.totalTime() << "\n";
+    std::cout << "CPU busy time:        " << result.cpuBusyTime() << "\n";
+    std::cout << "CPU idle time:        " << result.cpuIdleTime() << "\n";
+
+    const auto& metrics = result.perCoreMetrics();
+    std::cout << "Per-core utilization:\n";
+    for (std::size_t i = 0; i < metrics.size(); ++i) {
+        std::cout << "  Core " << i << ": busy=" << metrics[i].busyTime
+                  << " idle=" << metrics[i].idleTime
+                  << " util=" << metrics[i].utilization << "\n";
+    }
+
+    std::cout << "\nOverall capacity utilization "
+              << "(total busy / (time * cores)): "
+              << result.overallCapacityUtilization() << "\n";
+
+    std::cout << "Global ready queue statistics:\n";
+    std::cout << "  max simultaneous READY tasks:  "
+              << result.globalQueueMaxLength() << "\n";
+    std::cout << "  total tasks enqueued:          "
+              << result.globalQueueTotalEnqueues() << "\n\n";
+
+    std::cout << "Task completion results:\n";
+    for (std::size_t i = 0; i < workload.taskCount(); ++i) {
+        const auto& task = workload[i];
+        const auto completion = result.completionTime(task.getId());
+        std::cout << "T" << task.getId() << " COMPLETED";
+        if (completion.has_value()) {
+            std::cout << " at time " << *completion;
+        } else {
+            std::cout << " (not completed)";
+        }
+        std::cout << "\n";
+    }
+
+    std::cout << "\nDeadline results:\n";
+    const ahs::DeadlineAnalyzer deadlineAnalyzer;
+    const ahs::OverallDeadlineResult deadlines =
+        deadlineAnalyzer.analyze(workload, result);
+
+    for (std::size_t i = 0; i < deadlines.taskResults.size(); ++i) {
+        const auto& taskResult = deadlines.taskResults[i];
+        std::cout << "T" << taskResult.taskId << ": completion=";
+        if (taskResult.completionTime.has_value()) {
+            std::cout << *taskResult.completionTime;
+        } else {
+            std::cout << "not completed";
+        }
+        std::cout << ", " << (taskResult.metDeadline ? "MET" : "MISSED") << "\n";
+    }
+    std::cout << "All deadlines met: " << (deadlines.allDeadlinesMet ? "YES" : "NO") << "\n";
+    std::cout << "Missed deadlines:  " << deadlines.missedCount << "\n\n";
+
+    std::cout << "Phase 17 Metrics Summary:\n";
+    ahs::MultiCoreMetrics phase17Metrics;
+    phase17Metrics.setTotalTaskCount(static_cast<int>(workload.taskCount()));
+    phase17Metrics.setTotalBusyTime(result.cpuBusyTime());
+    phase17Metrics.setTotalIdleTime(result.cpuIdleTime());
+
+    std::vector<int> tasksPerCore(result.coreCount(), 0);
+    std::vector<int> contextSwitchesPerCore(result.coreCount(), 0);
+    std::vector<int> quantumExpirationsPerCore(result.coreCount(), 0);
+    std::vector<std::set<int>> seenTasksPerCore(result.coreCount());
+    for (const auto& event : result.trace()) {
+        if (!event.coreId.has_value()) {
+            continue;
+        }
+        const std::size_t cid = static_cast<std::size_t>(*event.coreId);
+        if (cid >= result.coreCount()) {
+            continue;
+        }
+        if (event.type == ahs::EventType::CPU_STARTED) {
+            contextSwitchesPerCore[cid]++;
+            if (event.taskId.has_value()) {
+                const int taskId = *event.taskId;
+                if (seenTasksPerCore[cid].insert(taskId).second) {
+                    tasksPerCore[cid]++;
+                }
+            }
+        } else if (event.type == ahs::EventType::PREEMPTED) {
+            quantumExpirationsPerCore[cid]++;
+        }
+    }
+
+    const auto& perCore = result.perCoreMetrics();
+    const auto& migPerCore = result.migrationsPerCore();
+    for (std::size_t i = 0;
+         i < perCore.size() && i < static_cast<std::size_t>(coreCount);
+         ++i) {
+        ahs::PerCoreMetrics pc;
+        pc.coreId = i;
+        pc.busyTime = perCore[i].busyTime;
+        pc.idleTime = perCore[i].idleTime;
+        pc.utilization = perCore[i].utilization;
+        pc.taskCount = tasksPerCore[i];
+        pc.quantumExpirations = quantumExpirationsPerCore[i];
+        pc.contextSwitches = contextSwitchesPerCore[i];
+        pc.migrations = (i < migPerCore.size()) ? migPerCore[i] : 0;
+        pc.steals = 0;
+        phase17Metrics.addCore(pc);
+    }
+    std::cout << phase17Metrics.summary();
+    for (const auto& pc : phase17Metrics.perCore()) {
+        std::cout << "  Core " << pc.coreId << ": migrations-in=" << pc.migrations
+                  << " steals-in=" << pc.steals << "\n";
+    }
+    std::cout << "  total migrations: " << result.totalMigrations() << "\n";
+    std::cout << "  total steals:     " << result.totalSteals() << "\n\n";
+
+    std::cout << "GLOBAL SCHEDULING DECISIONS\n";
+    std::cout << "---------------------------\n";
+    const auto& decisions = result.globalDecisions();
+    if (decisions.empty()) {
+        std::cout << "(none - no tasks ever became READY)\n";
+    }
+    for (const auto& decisionLine : decisions) {
+        std::cout << decisionLine << "\n";
+    }
+
+    std::cout << "\nFEASIBILITY VERIFICATION (analysis vs execution)\n";
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "Analytical verdict: " << schedulabilityLabel(analysis) << " - "
+              << analysis.reason << "\n";
+    std::cout << "Execution (G-EDF on " << coreCount << " processors): all deadlines met = "
+              << (deadlines.allDeadlinesMet ? "YES" : "NO")
+              << ", missed = " << deadlines.missedCount << "\n";
+
+    if (analysis.status == ahs::SchedulabilityStatus::SCHEDULABLE) {
+        if (deadlines.allDeadlinesMet) {
+            std::cout << "Result: VERIFIED - the workload is proven schedulable and "
+                         "G-EDF met all deadlines in simulation\n";
+        } else {
+            std::cout << "Result: DISCREPANCY - analysis proved schedulability but "
+                         "execution missed deadlines; investigation required\n";
+        }
+    } else if (analysis.status == ahs::SchedulabilityStatus::NOT_SCHEDULABLE) {
+        if (!deadlines.allDeadlinesMet) {
+            std::cout << "Result: VERIFIED - the workload is proven infeasible and "
+                         "G-EDF missed deadlines in simulation\n";
+        } else {
+            std::cout << "Result: CONSISTENT - the analysis proves worst-case "
+                         "infeasibility of the periodic model; this one-shot instance "
+                         "met all deadlines\n";
+        }
+    } else if (analysis.status == ahs::SchedulabilityStatus::NOT_PROVEN) {
+        if (deadlines.allDeadlinesMet) {
+            std::cout << "Result: CONSISTENT - the sufficient test could not prove "
+                         "schedulability, but G-EDF met all deadlines in simulation\n";
+        } else {
+            std::cout << "Result: CONSISTENT - the sufficient test could not prove "
+                         "schedulability and execution missed deadlines\n";
+        }
+    } else {
+        std::cout << "Result: analysis did not apply (invalid input); no "
+                     "feasibility comparison\n";
+    }
+}
+
 // Resolves a task in the workload by its ID. The deadline analysis reports
 // both the Task-model relative deadline and the absolute deadline
 // (arrival + relative deadline) that completion is compared against; both
@@ -1705,6 +1983,45 @@ int main(int argc, char* argv[]) {
             }
         }
         runWithPhase16(phase16Workload, coreCount);
+    } else if (schedulerName == "phase17") {
+        // Phase 17 global G-EDF schedulability analysis + feasibility verification
+        // Usage: AHS-RTOS phase17 <cores> [workloadFile]
+        if (argc < 3) {
+            std::cerr << "phase17 requires a core count\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        std::size_t coreCount = 0;
+        if (!parseCoreCount(argv[2], coreCount)) {
+            std::cerr << "invalid core count: " << argv[2] << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        if (coreCount < 1 || coreCount > ahs::kMaxSimulatedCores) {
+            std::cerr << "core count must be between 1 and "
+                      << ahs::kMaxSimulatedCores << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+
+        ahs::Workload phase17Workload = workload;
+        if (argc >= 4) {
+            ahs::WorkloadParser phase17Parser(argv[3]);
+            phase17Workload = phase17Parser.parse();
+            if (!phase17Parser.succeeded()) {
+                const auto error = phase17Parser.error();
+                std::cerr << "Workload parse error";
+                if (error.line != 0) {
+                    std::cerr << " at line " << error.line;
+                }
+                if (error.taskId != 0) {
+                    std::cerr << " for task " << error.taskId;
+                }
+                std::cerr << ": " << error.message << std::endl;
+                return 1;
+            }
+        }
+        runWithPhase17(phase17Workload, coreCount);
     } else if (schedulerName == "multicore") {
         if (argc < 3) {
             std::cerr << "multicore requires a core count\n\n";

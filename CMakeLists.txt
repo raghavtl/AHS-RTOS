@@ -31,6 +31,7 @@ add_executable(AHS-RTOS
     src/realtime/EDFAnalyzer.cpp
     src/realtime/SchedulabilityAnalyzer.cpp
     src/realtime/DeadlineAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
     src/classification/WorkloadClassifier.cpp
     src/adaptive/AdaptiveScheduler.cpp
 )
@@ -147,12 +148,14 @@ add_executable(RealtimeTest
     tests/realtime/RMAnalyzerTest.cpp
     tests/realtime/EDFAnalyzerTest.cpp
     tests/realtime/SchedulabilityAnalyzerTest.cpp
+    tests/realtime/GlobalSchedulabilityAnalyzerTest.cpp
     src/core/Task.cpp
     src/workload/Workload.cpp
     src/realtime/UtilizationAnalyzer.cpp
     src/realtime/RMAnalyzer.cpp
     src/realtime/EDFAnalyzer.cpp
     src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
 )
 target_include_directories(RealtimeTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(RealtimeTest PRIVATE gtest_main)
@@ -624,3 +627,38 @@ target_link_libraries(Phase16IntegrationTest PRIVATE gtest_main)
 
 gtest_discover_tests(GlobalReadyQueueTest)
 gtest_discover_tests(Phase16IntegrationTest)
+
+add_executable(Phase17IntegrationTest
+    tests/integration/Phase17IntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+)
+target_include_directories(Phase17IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_link_libraries(Phase17IntegrationTest PRIVATE gtest_main)
+
+gtest_discover_tests(Phase17IntegrationTest)

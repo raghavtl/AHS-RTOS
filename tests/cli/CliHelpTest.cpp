@@ -463,3 +463,120 @@ TEST(CliHelpTest, Phase16MissingWorkloadFileRejected) {
     const auto result = runProgram("phase16 4 nosuch_workload.txt");
     EXPECT_NE(result.exitCode, 0);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 17: global G-EDF schedulability analysis + feasibility verification
+// ---------------------------------------------------------------------------
+
+TEST(CliHelpTest, HelpOutputDocumentsPhase17Mode) {
+    const auto result = runProgram("--help");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("phase17"), std::string::npos);
+    EXPECT_NE(result.output.find("G-EDF schedulability analysis"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("phase17 <cores> [workloadFile]"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17TwoCoresProveSchedulable) {
+    // basic_workload: U = 1.36333, u_max = 0.55 -> capacity bound
+    // 2 - 0.55 = 1.45 >= U -> SCHEDULABLE, and the G-EDF simulation agrees.
+    const auto result = runProgram("phase17 2");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find(
+                  "PHASE 17 GLOBAL G-EDF SCHEDULABILITY ANALYSIS"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Per-task utilization"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Total utilization U: 1.36333"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("G-EDF capacity bound (m - (m-1)*u_max)"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Verdict: PASS"), std::string::npos);
+    EXPECT_NE(result.output.find("FEASIBILITY VERIFICATION"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Result: VERIFIED - the workload is proven "
+                                 "schedulable and G-EDF met all deadlines"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("All deadlines met: YES"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17SingleCoreFailsNecessaryCondition) {
+    // basic_workload on 1 processor: U = 1.36333 > 1 -> NOT_SCHEDULABLE;
+    // the simulation misses T3's deadline exactly as the analysis predicts.
+    const auto result = runProgram("phase17 1");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Core Count: 1"), std::string::npos);
+    EXPECT_NE(result.output.find("Verdict: FAIL"), std::string::npos);
+    EXPECT_NE(result.output.find("Missed deadlines:  1"), std::string::npos);
+    EXPECT_NE(result.output.find("Result: VERIFIED - the workload is proven "
+                                 "infeasible and G-EDF missed deadlines"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17FourCoresLargerCapacityBound) {
+    // basic_workload on 4 processors: bound = 4 - 3 * 0.55 = 2.35 -> PASS.
+    const auto result = runProgram("phase17 4");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Processor count m: 4"), std::string::npos);
+    EXPECT_NE(result.output.find("Verdict: PASS"), std::string::npos);
+    EXPECT_NE(result.output.find("All deadlines met: YES"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17WorkloadFileAnalyzed) {
+    const auto result = runProgram(
+        "phase17 2 examples/workloads/equal_deadlines.txt");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Verdict: PASS"), std::string::npos);
+    EXPECT_NE(result.output.find("All deadlines met: YES"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17SingleCpuReferenceDocumented) {
+    // G-EDF on one processor is exactly EDF; the CLI prints the single-CPU
+    // reference verdict for context.
+    const auto result = runProgram("phase17 2");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Single-CPU EDF reference:"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17DeterministicAcrossRuns) {
+    const auto first =
+        runProgram("phase17 2 examples/workloads/equal_deadlines.txt");
+    const auto second =
+        runProgram("phase17 2 examples/workloads/equal_deadlines.txt");
+    ASSERT_EQ(first.exitCode, 0);
+    ASSERT_EQ(second.exitCode, 0);
+    EXPECT_EQ(first.output, second.output);
+}
+
+TEST(CliHelpTest, Phase17MissingCoreCountRejected) {
+    const auto result = runProgram("phase17");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase17ZeroCoresRejected) {
+    // 2>&1 so the stderr validation message is captured by _popen.
+    const auto result = runProgram("phase17 0 2>&1");
+    EXPECT_NE(result.exitCode, 0);
+    EXPECT_NE(result.output.find("core count must be between 1 and 64"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase17NonNumericCoresRejected) {
+    const auto result = runProgram("phase17 abc");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase17AboveLimitRejected) {
+    const auto result = runProgram("phase17 65");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase17MissingWorkloadFileRejected) {
+    const auto result = runProgram("phase17 4 nosuch_workload.txt");
+    EXPECT_NE(result.exitCode, 0);
+}

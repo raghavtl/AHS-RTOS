@@ -35,6 +35,8 @@ static const char* eventName(ahs::EventType type) {
         case ahs::EventType::TASK_COMPLETED: return "COMPLETED";
         case ahs::EventType::CPU_IDLE: return "CPU_IDLE";
         case ahs::EventType::PREEMPTED: return "PREEMPTED";
+        case ahs::EventType::TASK_MIGRATED: return "MIGRATED";
+        case ahs::EventType::TASK_STOLEN: return "STOLEN";
     }
     return "UNKNOWN";
 }
@@ -69,6 +71,10 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  hybrid    - Hybrid adaptive multi-core scheduling (Phase 12)\n";
     out << "  phase13   - Multi-core adaptive scheduling (Phase 13)\n";
     out << "  phase14   - Phase 14 per-core scheduling queue\n";
+    out << "  phase15   - Phase 15 adaptive load balancing + work stealing\n";
+    out << "              Usage: " << prog << " phase15 <cores> [workloadFile]\n";
+    out << "              <cores> must be 1..64; workloadFile is optional\n";
+    out << "              (default: examples/workloads/basic_workload.txt)\n";
     out << "  multicore - Multi-core execution\n";
     out << "              Usage: " << prog << " multicore <cores> [scheduler]\n";
     out << "              <cores> must be 1..64; scheduler defaults to lowestid\n";
@@ -581,6 +587,223 @@ static void runWithPhase14(const ahs::Workload& workload, std::size_t coreCount)
     }
 }
 
+// Phase 15: adaptive multi-core load balancing + task migration + work
+// stealing. Uses the same Workload -> analysis/decision -> per-core queue ->
+// scheduler -> execution -> completion/deadline -> metrics flow as Phase 14,
+// with the ExecutionEngine's adaptive balancing layer enabled so real
+// per-core ready queues are balanced and stolen from during the run.
+static void runWithPhase15(const ahs::Workload& workload, std::size_t coreCount) {
+    std::cout << "==================================================\n";
+    std::cout << "AHS-RTOS PHASE 15 ADAPTIVE LOAD BALANCING\n";
+    std::cout << "==================================================\n";
+
+    ahs::HybridScheduler scheduler(workload, coreCount);
+
+    if (!scheduler.isValid()) {
+        std::cout << "Phase 15 decision failed: " << scheduler.getDecision().reason << "\n";
+        return;
+    }
+
+    const auto& decision = scheduler.getDecision();
+    const auto& profile = scheduler.getProfile();
+
+    std::cout << "AHS-RTOS WORKLOAD\n";
+    std::cout << "==================================================\n";
+    std::cout << "Tasks: " << profile.taskCount << "\n";
+    std::cout << "Total CPU Execution: " << profile.totalCpuExecution << "\n";
+    std::cout << "Total I/O Execution: " << profile.totalIoExecution << "\n";
+    if (profile.cpuIoRatio.has_value()) {
+        std::cout << "CPU/I/O Ratio: " << *profile.cpuIoRatio << "\n";
+    }
+    std::cout << "Real-Time Present: " << (profile.realTimePresent ? "YES" : "NO") << "\n";
+    if (profile.hasUtilization) {
+        std::cout << "Total Utilization: " << profile.totalUtilization << "\n";
+    }
+    std::cout << "Core Count: " << profile.coreCount << "\n";
+    std::cout << "\n";
+
+    std::cout << "PHASE 15 DECISION\n";
+    std::cout << "-----------------\n";
+    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
+    std::cout << "Reason: " << decision.reason << "\n";
+    std::cout << "\n";
+
+    std::cout << "BALANCING CONFIGURATION\n";
+    std::cout << "-----------------------\n";
+    std::cout << "Mode:              adaptive load balancing + work stealing\n";
+    std::cout << "Per-core queues:   READY tasks placed into real per-core queues\n";
+    std::cout << "Initial placement: task ID round-robin (taskId % cores)\n";
+    std::cout << "Load measure:      queued READY tasks' remaining CPU time\n";
+    std::cout << "Imbalance rule:    maxLoad - minLoad > 0.25 * maxLoad\n";
+    std::cout << "Migration rule:    migrate only if the move does not overshoot\n";
+    std::cout << "                   the load difference (blocks ping-pong)\n";
+    std::cout << "Stealing rule:     a free core with an empty queue steals from the\n";
+    std::cout << "                   most loaded non-empty core\n";
+    std::cout << "\n";
+
+    std::cout << "==================================================\n";
+    std::cout << "EXECUTION\n";
+    std::cout << "==================================================\n";
+
+    auto execScheduler = std::make_unique<ahs::HybridScheduler>(workload, coreCount);
+    if (execScheduler->isValid()) {
+        ahs::ExecutionEngine engine(workload, std::move(execScheduler), coreCount,
+                                    /* enableAdaptiveBalancing = */ true);
+        const ahs::ExecutionResult result = engine.run();
+
+        for (const auto& event : result.trace()) {
+            if (event.type == ahs::EventType::CPU_IDLE) {
+                std::cout << "Time " << event.startTime << "-" << event.endTime;
+                if (event.coreId.has_value()) {
+                    std::cout << " Core " << *event.coreId;
+                }
+                std::cout << " CPU_IDLE\n";
+                continue;
+            }
+
+            std::cout << "Time " << event.startTime << ": ";
+            if (event.coreId.has_value()) {
+                std::cout << "Core " << *event.coreId << " -> ";
+            }
+            std::cout << "T";
+            if (event.taskId.has_value()) {
+                std::cout << *event.taskId;
+            }
+            std::cout << " " << eventName(event.type);
+            if (event.targetCoreId.has_value()) {
+                std::cout << " -> Core " << *event.targetCoreId;
+            }
+            std::cout << "\n";
+        }
+
+        std::cout << "\n==================================================\n";
+        std::cout << "PHASE 15 EXECUTION SUMMARY\n";
+        std::cout << "==================================================\n";
+        std::cout << "Total simulated time: " << result.totalTime() << "\n";
+        std::cout << "CPU busy time:        " << result.cpuBusyTime() << "\n";
+        std::cout << "CPU idle time:        " << result.cpuIdleTime() << "\n";
+
+        const auto& metrics = result.perCoreMetrics();
+        std::cout << "Per-core utilization:\n";
+        for (std::size_t i = 0; i < metrics.size(); ++i) {
+            std::cout << "  Core " << i << ": busy=" << metrics[i].busyTime
+                      << " idle=" << metrics[i].idleTime
+                      << " util=" << metrics[i].utilization << "\n";
+        }
+
+        std::cout << "\nOverall capacity utilization "
+                  << "(total busy / (time * cores)): "
+                  << result.overallCapacityUtilization() << "\n\n";
+
+        std::cout << "Task completion results:\n";
+        for (std::size_t i = 0; i < workload.taskCount(); ++i) {
+            const auto& task = workload[i];
+            const auto completion = result.completionTime(task.getId());
+            std::cout << "T" << task.getId() << " COMPLETED";
+            if (completion.has_value()) {
+                std::cout << " at time " << *completion;
+            } else {
+                std::cout << " (not completed)";
+            }
+            std::cout << "\n";
+        }
+
+        std::cout << "\nDeadline results:\n";
+        const ahs::DeadlineAnalyzer deadlineAnalyzer;
+        const ahs::OverallDeadlineResult deadlines =
+            deadlineAnalyzer.analyze(workload, result);
+
+        for (std::size_t i = 0; i < deadlines.taskResults.size(); ++i) {
+            const auto& taskResult = deadlines.taskResults[i];
+            std::cout << "T" << taskResult.taskId << ": completion=";
+            if (taskResult.completionTime.has_value()) {
+                std::cout << *taskResult.completionTime;
+            } else {
+                std::cout << "not completed";
+            }
+            std::cout << ", " << (taskResult.metDeadline ? "MET" : "MISSED") << "\n";
+        }
+        std::cout << "All deadlines met: " << (deadlines.allDeadlinesMet ? "YES" : "NO") << "\n";
+        std::cout << "Missed deadlines:  " << deadlines.missedCount << "\n\n";
+
+        // Phase 15 metrics: per-core execution from the real result plus
+        // migration/stealing counts from the actual queue operations.
+        std::cout << "Phase 15 Metrics Summary:\n";
+        ahs::MultiCoreMetrics phase15Metrics;
+        phase15Metrics.setTotalTaskCount(static_cast<int>(workload.taskCount()));
+        phase15Metrics.setTotalBusyTime(result.cpuBusyTime());
+        phase15Metrics.setTotalIdleTime(result.cpuIdleTime());
+
+        std::vector<int> tasksPerCore(result.coreCount(), 0);
+        std::vector<int> contextSwitchesPerCore(result.coreCount(), 0);
+        std::vector<int> quantumExpirationsPerCore(result.coreCount(), 0);
+        std::vector<std::set<int>> seenTasksPerCore(result.coreCount());
+        for (const auto& event : result.trace()) {
+            if (!event.coreId.has_value()) {
+                continue;
+            }
+            const std::size_t cid = static_cast<std::size_t>(*event.coreId);
+            if (cid >= result.coreCount()) {
+                continue;
+            }
+            if (event.type == ahs::EventType::CPU_STARTED) {
+                contextSwitchesPerCore[cid]++;
+                if (event.taskId.has_value()) {
+                    const int taskId = *event.taskId;
+                    if (seenTasksPerCore[cid].insert(taskId).second) {
+                        tasksPerCore[cid]++;
+                    }
+                }
+            } else if (event.type == ahs::EventType::PREEMPTED) {
+                quantumExpirationsPerCore[cid]++;
+            }
+        }
+
+        const auto& perCore = result.perCoreMetrics();
+        const auto& migPerCore = result.migrationsPerCore();
+        const auto& stealPerCore = result.stealsPerCore();
+        for (std::size_t i = 0;
+             i < perCore.size() && i < static_cast<std::size_t>(coreCount);
+             ++i) {
+            ahs::PerCoreMetrics pc;
+            pc.coreId = i;
+            pc.busyTime = perCore[i].busyTime;
+            pc.idleTime = perCore[i].idleTime;
+            pc.utilization = perCore[i].utilization;
+            pc.taskCount = tasksPerCore[i];
+            pc.quantumExpirations = quantumExpirationsPerCore[i];
+            pc.contextSwitches = contextSwitchesPerCore[i];
+            pc.migrations = (i < migPerCore.size()) ? migPerCore[i] : 0;
+            pc.steals = (i < stealPerCore.size()) ? stealPerCore[i] : 0;
+            phase15Metrics.addCore(pc);
+        }
+        std::cout << phase15Metrics.summary();
+        for (const auto& pc : phase15Metrics.perCore()) {
+            std::cout << "  Core " << pc.coreId << ": migrations-in=" << pc.migrations
+                      << " steals-in=" << pc.steals << "\n";
+        }
+        std::cout << "  total migrations: " << result.totalMigrations() << "\n";
+        std::cout << "  total steals:     " << result.totalSteals() << "\n\n";
+
+        std::cout << "BALANCING DECISIONS\n";
+        std::cout << "-------------------\n";
+        const auto& decisions = result.balancingDecisions();
+        if (decisions.empty() && result.coreCount() < 2) {
+            std::cout << "(none - adaptive balancing requires at least 2 cores; "
+                         "single-core execution is unchanged)\n";
+        } else if (decisions.empty()) {
+            std::cout << "(none - workload was balanced; no migration or stealing "
+                         "was beneficial)\n";
+        }
+        for (const auto& decisionLine : decisions) {
+            std::cout << decisionLine << "\n";
+        }
+    } else {
+        std::cout << "Phase 15 execution failed: " << execScheduler->getDecision().reason << "\n";
+    }
+}
+
 // Resolves a task in the workload by its ID. The deadline analysis reports
 // both the Task-model relative deadline and the absolute deadline
 // (arrival + relative deadline) that completion is compared against; both
@@ -731,6 +954,9 @@ static void printTraceEvent(const ahs::TraceEvent& event, bool showCores) {
         std::cout << "-";
     }
     std::cout << " " << eventName(event.type);
+    if (event.targetCoreId.has_value()) {
+        std::cout << " -> Core " << *event.targetCoreId;
+    }
     const char* state = stateName(event.state);
     if (state[0] != '\0') {
         std::cout << " [" << state << "]";
@@ -1138,6 +1364,45 @@ int main(int argc, char* argv[]) {
             }
         }
         runWithPhase14(workload, coreCount);
+    } else if (schedulerName == "phase15") {
+        // Phase 15 adaptive load balancing + work stealing
+        // Usage: AHS-RTOS phase15 <cores> [workloadFile]
+        if (argc < 3) {
+            std::cerr << "phase15 requires a core count\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        std::size_t coreCount = 0;
+        if (!parseCoreCount(argv[2], coreCount)) {
+            std::cerr << "invalid core count: " << argv[2] << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+        if (coreCount < 1 || coreCount > ahs::kMaxSimulatedCores) {
+            std::cerr << "core count must be between 1 and "
+                      << ahs::kMaxSimulatedCores << "\n\n";
+            printUsage(argv[0], std::cerr);
+            return 1;
+        }
+
+        ahs::Workload phase15Workload = workload;
+        if (argc >= 4) {
+            ahs::WorkloadParser phase15Parser(argv[3]);
+            phase15Workload = phase15Parser.parse();
+            if (!phase15Parser.succeeded()) {
+                const auto error = phase15Parser.error();
+                std::cerr << "Workload parse error";
+                if (error.line != 0) {
+                    std::cerr << " at line " << error.line;
+                }
+                if (error.taskId != 0) {
+                    std::cerr << " for task " << error.taskId;
+                }
+                std::cerr << ": " << error.message << std::endl;
+                return 1;
+            }
+        }
+        runWithPhase15(phase15Workload, coreCount);
     } else if (schedulerName == "multicore") {
         if (argc < 3) {
             std::cerr << "multicore requires a core count\n\n";

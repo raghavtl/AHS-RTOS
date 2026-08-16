@@ -75,6 +75,8 @@ void ExecutionResult::setCoreCount(std::size_t count) {
     coreCount_ = count;
     perCoreBusy_.assign(count, 0);
     perCoreIdle_.assign(count, 0);
+    perCoreMigrations_.assign(count, 0);
+    perCoreSteals_.assign(count, 0);
 }
 
 void ExecutionResult::addTraceEvent(TraceEvent event) {
@@ -109,6 +111,46 @@ void ExecutionResult::addCoreIdleTime(int coreId, int time) {
 
 void ExecutionResult::setCompletionTime(int taskId, int time) {
     completionTimes_[taskId] = time;
+}
+
+const std::vector<int>& ExecutionResult::migrationsPerCore() const noexcept {
+    return perCoreMigrations_;
+}
+
+const std::vector<int>& ExecutionResult::stealsPerCore() const noexcept {
+    return perCoreSteals_;
+}
+
+int ExecutionResult::totalMigrations() const noexcept {
+    return totalMigrations_;
+}
+
+int ExecutionResult::totalSteals() const noexcept {
+    return totalSteals_;
+}
+
+const std::vector<std::string>& ExecutionResult::balancingDecisions() const noexcept {
+    return balancingDecisions_;
+}
+
+void ExecutionResult::addCoreMigration(std::size_t coreId) {
+    if (coreId >= perCoreMigrations_.size()) {
+        throw std::logic_error("core id out of range");
+    }
+    perCoreMigrations_[coreId]++;
+    totalMigrations_++;
+}
+
+void ExecutionResult::addCoreSteal(std::size_t coreId) {
+    if (coreId >= perCoreSteals_.size()) {
+        throw std::logic_error("core id out of range");
+    }
+    perCoreSteals_[coreId]++;
+    totalSteals_++;
+}
+
+void ExecutionResult::addBalancingDecision(std::string decision) {
+    balancingDecisions_.push_back(std::move(decision));
 }
 
 } // namespace ahs

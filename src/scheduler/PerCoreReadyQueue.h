@@ -1,9 +1,10 @@
 #pragma once
 
-#include <vector>
-#include <optional>
 #include <algorithm>
+#include <cstdint>
 #include <iostream>
+#include <optional>
+#include <vector>
 
 #include "Scheduler.h"
 #include "../core/Task.h"
@@ -65,6 +66,28 @@ public:
     [[nodiscard]] const Task* peek() const noexcept {
         if (tasks_.empty()) return nullptr;
         return tasks_.front();
+    }
+
+    // Read-only access to the queued tasks, in deterministic order
+    // (sorted by arrival time, then task ID). Used by the Phase 15
+    // load balancer to inspect and select migration/stealing candidates.
+    [[nodiscard]] const std::vector<const Task*>& tasks() const noexcept {
+        return tasks_;
+    }
+
+    // Remove the task with the given ID from the queue and return it.
+    // Returns nullptr when the task is not present. The queue stays
+    // sorted (removal preserves order). Phase 15 migration/stealing
+    // uses this to move a task between per-core queues exactly once.
+    [[nodiscard]] const Task* removeByTaskId(int taskId) {
+        for (auto it = tasks_.begin(); it != tasks_.end(); ++it) {
+            if ((*it)->getId() == taskId) {
+                const Task* removed = *it;
+                tasks_.erase(it);
+                return removed;
+            }
+        }
+        return nullptr;
     }
 
     // Replace the entire queue contents (used when reinitializing a run).

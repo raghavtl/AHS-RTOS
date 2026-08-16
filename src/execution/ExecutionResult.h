@@ -16,7 +16,11 @@ enum class EventType {
     IO_COMPLETED,
     TASK_COMPLETED,
     CPU_IDLE,
-    PREEMPTED
+    PREEMPTED,
+    // Phase 15: a READY task moved between per-core queues. coreId is the
+    // source core, targetCoreId the destination core.
+    TASK_MIGRATED,
+    TASK_STOLEN
 };
 
 struct TraceEvent {
@@ -29,6 +33,9 @@ struct TraceEvent {
     // CPU_COMPLETED, PREEMPTED, CPU_IDLE). Nullopt for task-level events
     // such as arrivals, I/O transitions, and task completion.
     std::optional<int> coreId;
+    // Phase 15 migration/stealing destination core. Only set for
+    // TASK_MIGRATED / TASK_STOLEN events, where coreId holds the source.
+    std::optional<int> targetCoreId;
 };
 
 // Per-core execution accounting of a multi-core (or single-core) run.
@@ -60,6 +67,18 @@ public:
     [[nodiscard]] std::optional<int> completionTime(int taskId) const noexcept;
     [[nodiscard]] bool allCompleted() const noexcept;
 
+    // Phase 15: real migration/stealing accounting. Every counter is
+    // incremented by the ExecutionEngine exactly when a task is actually
+    // moved between the per-core ready queues.
+    // Per-core counts are totals of tasks RECEIVED by that core.
+    [[nodiscard]] const std::vector<int>& migrationsPerCore() const noexcept;
+    [[nodiscard]] const std::vector<int>& stealsPerCore() const noexcept;
+    [[nodiscard]] int totalMigrations() const noexcept;
+    [[nodiscard]] int totalSteals() const noexcept;
+    // Human-readable log of every balancing/stealing decision actually
+    // executed, in chronological order.
+    [[nodiscard]] const std::vector<std::string>& balancingDecisions() const noexcept;
+
 private:
     friend class ExecutionEngine;
 
@@ -72,6 +91,9 @@ private:
     void addCoreBusyTime(int coreId, int time);
     void addCoreIdleTime(int coreId, int time);
     void setCompletionTime(int taskId, int time);
+    void addCoreMigration(std::size_t coreId);
+    void addCoreSteal(std::size_t coreId);
+    void addBalancingDecision(std::string decision);
 
     std::vector<TraceEvent> trace_;
     std::size_t taskCount_ = 0;
@@ -82,6 +104,11 @@ private:
     std::vector<int> perCoreBusy_;
     std::vector<int> perCoreIdle_;
     std::map<int, int> completionTimes_;
+    std::vector<int> perCoreMigrations_;
+    std::vector<int> perCoreSteals_;
+    int totalMigrations_ = 0;
+    int totalSteals_ = 0;
+    std::vector<std::string> balancingDecisions_;
 };
 
 } // namespace ahs

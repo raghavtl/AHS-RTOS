@@ -24,6 +24,10 @@ struct PerCoreMetrics {
     int taskCount = 0;            // number of tasks primarily assigned to this core
     int quantumExpirations = 0;   // count of quantum preemptions
     int contextSwitches = 0;      // count of context switches
+    // Phase 15: tasks received by this core via real migration / work
+    // stealing (populated from the ExecutionResult's actual queue moves).
+    int migrations = 0;
+    int steals = 0;
 
     [[nodiscard]] double overallUtilization() const;
     [[nodiscard]] std::string summary() const;

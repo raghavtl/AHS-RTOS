@@ -242,3 +242,108 @@ TEST(CliHelpTest, MulticoreModeKeepsSingleCpuResponseTimeScope) {
     EXPECT_EQ(result.output.find("REAL-TIME RESPONSE-TIME ANALYSIS"),
               std::string::npos);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 15: adaptive load balancing + work stealing CLI
+// ---------------------------------------------------------------------------
+
+TEST(CliHelpTest, HelpOutputDocumentsPhase15Mode) {
+    const auto result = runProgram("--help");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("phase15"), std::string::npos);
+    EXPECT_NE(result.output.find("load balancing + work stealing"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("phase15 <cores> [workloadFile]"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase15SingleCoreRunsUnchanged) {
+    // Adaptive balancing requires at least 2 cores; a single-core run must
+    // complete with no balancing events.
+    const auto result = runProgram("phase15 1");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("PHASE 15 ADAPTIVE LOAD BALANCING"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("Core Count: 1"), std::string::npos);
+    EXPECT_NE(result.output.find("total migrations: 0"), std::string::npos);
+    EXPECT_NE(result.output.find("total steals:     0"), std::string::npos);
+    EXPECT_EQ(result.output.find("MIGRATED"), std::string::npos);
+    EXPECT_EQ(result.output.find("STOLEN"), std::string::npos);
+}
+
+TEST(CliHelpTest, Phase15FourCoresShowWorkStealing) {
+    // basic_workload mostly occupies the core selected by taskId % cores;
+    // free cores steal the remaining READY tasks.
+    const auto result = runProgram("phase15 4");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("STOLEN"), std::string::npos);
+    EXPECT_NE(result.output.find("total migrations: 0"), std::string::npos);
+    EXPECT_NE(result.output.find("total steals:     "), std::string::npos);
+    EXPECT_NE(result.output.find("BALANCING DECISIONS"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase15ImbalancedWorkloadShowsMigrations) {
+    // imbalanced_cpu.txt places T0, T4, T8 all on core 0; the balancing pass
+    // migrates T0 -> core 1 and T4 -> core 2.
+    const auto result = runProgram(
+        "phase15 4 examples/workloads/imbalanced_cpu.txt");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("MIGRATED"), std::string::npos);
+    EXPECT_NE(result.output.find("total migrations: 2"), std::string::npos);
+    EXPECT_NE(result.output.find("total steals:     0"), std::string::npos);
+    EXPECT_NE(result.output.find("All deadlines met: YES"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase15BalancedWorkloadHasNoDecisions) {
+    // balanced_cpu.txt puts exactly one CPU(5) task on each of 2 cores:
+    // queues are equal from the start, so no migration and no stealing.
+    const auto result = runProgram(
+        "phase15 2 examples/workloads/balanced_cpu.txt");
+    ASSERT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.output.find("MIGRATED"), std::string::npos);
+    EXPECT_EQ(result.output.find("STOLEN"), std::string::npos);
+    EXPECT_NE(result.output.find("(none - workload was balanced"),
+              std::string::npos);
+    EXPECT_NE(result.output.find("total migrations: 0"), std::string::npos);
+    EXPECT_NE(result.output.find("total steals:     0"), std::string::npos);
+}
+
+TEST(CliHelpTest, Phase15DeterministicAcrossRuns) {
+    const auto first = runProgram(
+        "phase15 4 examples/workloads/imbalanced_cpu.txt");
+    const auto second = runProgram(
+        "phase15 4 examples/workloads/imbalanced_cpu.txt");
+    ASSERT_EQ(first.exitCode, 0);
+    ASSERT_EQ(second.exitCode, 0);
+    EXPECT_EQ(first.output, second.output);
+}
+
+TEST(CliHelpTest, Phase15MissingCoreCountRejected) {
+    const auto result = runProgram("phase15");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase15ZeroCoresRejected) {
+    // 2>&1 so the stderr validation message is captured by _popen.
+    const auto result = runProgram("phase15 0 2>&1");
+    EXPECT_NE(result.exitCode, 0);
+    EXPECT_NE(result.output.find("core count must be between 1 and 64"),
+              std::string::npos);
+}
+
+TEST(CliHelpTest, Phase15NonNumericCoresRejected) {
+    const auto result = runProgram("phase15 abc");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase15AboveLimitRejected) {
+    const auto result = runProgram("phase15 65");
+    EXPECT_NE(result.exitCode, 0);
+}
+
+TEST(CliHelpTest, Phase15MissingWorkloadFileRejected) {
+    const auto result = runProgram("phase15 4 nosuch_workload.txt");
+    EXPECT_NE(result.exitCode, 0);
+}

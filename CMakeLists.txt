@@ -13,6 +13,7 @@ add_executable(AHS-RTOS
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -65,6 +66,7 @@ add_executable(ExecutionEngineTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -163,6 +165,7 @@ add_executable(RealtimeIntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -202,6 +205,7 @@ add_executable(ResponseTimeIntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/RMScheduler.cpp
@@ -269,6 +273,7 @@ add_executable(AdaptiveIntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -307,6 +312,7 @@ add_executable(MultiCoreExecutionTest
     src/execution/ExecutionResult.cpp
     src/execution/Core.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
     src/scheduler/SJFScheduler.cpp
@@ -327,6 +333,7 @@ add_executable(MultiCoreExecutionResultTest
     src/execution/ExecutionResult.cpp
     src/execution/Core.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/scheduler/Scheduler.cpp
 )
 target_include_directories(MultiCoreExecutionResultTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -354,6 +361,7 @@ add_executable(Phase11IntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/EDFScheduler.cpp
@@ -405,6 +413,7 @@ add_executable(Phase12IntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -466,6 +475,7 @@ add_executable(Phase13IntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -500,6 +510,7 @@ add_executable(Phase14IntegrationTest
     src/execution/SimulationClock.cpp
     src/execution/ExecutionResult.cpp
     src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
     src/execution/Core.cpp
     src/scheduler/Scheduler.cpp
     src/scheduler/FCFSScheduler.cpp
@@ -525,3 +536,48 @@ target_include_directories(Phase14IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
 target_link_libraries(Phase14IntegrationTest PRIVATE gtest_main)
 
 gtest_discover_tests(Phase14IntegrationTest)
+
+add_executable(LoadBalancerTest
+    tests/scheduler/LoadBalancerTest.cpp
+    src/core/Task.cpp
+    src/scheduler/LoadBalancer.cpp
+)
+target_include_directories(LoadBalancerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_link_libraries(LoadBalancerTest PRIVATE gtest_main)
+
+add_executable(Phase15IntegrationTest
+    tests/integration/Phase15IntegrationTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+)
+target_include_directories(Phase15IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_link_libraries(Phase15IntegrationTest PRIVATE gtest_main)
+
+gtest_discover_tests(LoadBalancerTest)
+gtest_discover_tests(Phase15IntegrationTest)

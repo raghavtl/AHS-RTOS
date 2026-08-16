@@ -7,6 +7,7 @@
 
 #include "../core/Task.h"
 #include "../scheduler/Scheduler.h"
+#include "../scheduler/LoadBalancer.h"
 #include "../workload/Workload.h"
 #include "ExecutionResult.h"
 #include "SimulationClock.h"
@@ -44,6 +45,25 @@ constexpr std::size_t kMaxSimulatedCores = 64;
  *    exactly one scheduler decision per core
  *  - a task never runs concurrently on more than one core
  *
+ * Phase 15 adaptive load balancing (enableAdaptiveBalancing == true):
+ *  - READY tasks are placed into REAL per-core ready queues:
+ *      initial placement: taskId % coreCount
+ *      preempted tasks:   back to the queue of their owning core
+ *      I/O completions:   into the queue of their owning core
+ *  - each event step performs a balancing pass BEFORE dispatch: a queued
+ *    READY task is migrated from the most loaded core to the least loaded
+ *    core whenever the imbalance exceeds the LoadBalancer threshold and the
+ *    move does not overshoot the load difference (2 * remaining <= difference;
+ *    equal-size moves that fully balance the cores are allowed)
+ *  - a free core whose own queue is empty may STEAL a queued READY task from
+ *    the most loaded non-empty core
+ *  - every migration/stealing decision is executed against the real queues
+ *    (remove from source queue, insert once into destination queue, update
+ *    task ownership), recorded as TASK_MIGRATED / TASK_STOLEN trace events,
+ *    counted in the ExecutionResult, and logged as an explainable decision
+ *  - a task is present in exactly one queue (or running/blocked/completed);
+ *    queue ownership is never duplicated or lost
+ *
  * A single core count of 1 reproduces the Phase 4-8 single-CPU execution
  * model exactly (same trace order, same events, same totals).
  *
@@ -57,9 +77,21 @@ constexpr std::size_t kMaxSimulatedCores = 64;
  */
 class ExecutionEngine {
 public:
+    /*
+     * Construct an execution engine.
+     *
+     * enableAdaptiveBalancing activates the Phase 15 adaptive load balancing
+     * and work stealing layer (multi-core only). It is OFF by default so all
+     * existing Phase 1-14 executions are bit-identical to their previous
+     * behavior. imbalanceThreshold is the relative load-difference threshold
+     * used by the LoadBalancer (must be in (0, 1); 0.25 by default, matching
+     * the project's existing work-stealing convention).
+     */
     ExecutionEngine(const Workload& workload,
                     std::unique_ptr<Scheduler> scheduler,
-                    std::size_t coreCount = 1);
+                    std::size_t coreCount = 1,
+                    bool enableAdaptiveBalancing = false,
+                    double imbalanceThreshold = 0.25);
 
     /*
      * Run a deterministic simulation from the beginning.
@@ -72,6 +104,9 @@ public:
     // Number of simulated cores configured for this engine.
     [[nodiscard]] std::size_t coreCount() const noexcept;
 
+    // Whether the Phase 15 adaptive balancing layer is enabled.
+    [[nodiscard]] bool adaptiveBalancingEnabled() const noexcept;
+
 private:
     // Original task templates used to create fresh simulation state.
     std::map<int, Task> templates_;
@@ -81,6 +116,9 @@ private:
     std::size_t coreCount_ = 1;
     // Per-core ready queues.  readyQueues_[i] is the ready queue for core i.
     mutable std::vector<PerCoreReadyQueue> readyQueues_;
+    // Phase 15 adaptive load balancing / work stealing.
+    bool adaptiveBalancing_ = false;
+    std::unique_ptr<LoadBalancer> loadBalancer_;
 };
 
 } // namespace ahs

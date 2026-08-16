@@ -10,7 +10,9 @@ namespace ahs {
 ExecutionEngine::ExecutionEngine(
     const Workload& workload,
     std::unique_ptr<Scheduler> scheduler,
-    std::size_t coreCount) {
+    std::size_t coreCount,
+    bool enableAdaptiveBalancing,
+    double imbalanceThreshold) {
 
     if (!scheduler) {
         throw std::invalid_argument(
@@ -26,6 +28,10 @@ ExecutionEngine::ExecutionEngine(
 
     scheduler_ = std::move(scheduler);
     coreCount_ = coreCount;
+    adaptiveBalancing_ = enableAdaptiveBalancing;
+    if (adaptiveBalancing_) {
+        loadBalancer_ = std::make_unique<LoadBalancer>(imbalanceThreshold);
+    }
 
     std::set<int> seen;
 
@@ -44,6 +50,10 @@ ExecutionEngine::ExecutionEngine(
 
 std::size_t ExecutionEngine::coreCount() const noexcept {
     return coreCount_;
+}
+
+bool ExecutionEngine::adaptiveBalancingEnabled() const noexcept {
+    return adaptiveBalancing_;
 }
 
 ExecutionResult ExecutionEngine::run() const {
@@ -72,6 +82,21 @@ ExecutionResult ExecutionEngine::run() const {
     cores.reserve(coreCount_);
     for (std::size_t i = 0; i < coreCount_; ++i) {
         cores.emplace_back(static_cast<int>(i));
+    }
+
+    // Phase 15 adaptive load balancing state. When enabled, READY tasks are
+    // placed into real per-core ready queues and every migration/stealing
+    // decision is executed against those queues.
+    const bool adaptive = adaptiveBalancing_ && coreCount_ > 1;
+    std::map<int, int> owners;
+    if (adaptive) {
+        readyQueues_.clear();
+        readyQueues_.resize(coreCount_);
+        // Deterministic initial placement: taskId % coreCount (the same
+        // round-robin idiom used by MultiCoreScheduler's task distribution).
+        for (const auto& [id, task] : tasks) {
+            owners[id] = static_cast<int>(id) % static_cast<int>(coreCount_);
+        }
     }
 
     // I/O completion time -> task ID
@@ -117,6 +142,84 @@ ExecutionResult ExecutionEngine::run() const {
         }
 
         const int t = *nextTime;
+
+        // ------------------------------------------------------------
+        // Phase 15 adaptive-balancing helpers. Defined per event step so
+        // they always observe the current simulation time and result.
+        // ------------------------------------------------------------
+
+        // Place a READY task into its owning core's ready queue.
+        auto enqueueOnOwner = [&](int id) {
+            if (!adaptive) {
+                return;
+            }
+            const std::size_t owner = static_cast<std::size_t>(owners.at(id));
+            readyQueues_[owner].enqueue(&tasks.at(id));
+        };
+
+        // Measure the instantaneous per-core load from the real queues:
+        // queued READY tasks and their remaining CPU time.
+        auto computeSamples = [&]() {
+            std::vector<CoreLoadSample> samples;
+            samples.reserve(coreCount_);
+            for (std::size_t c = 0; c < coreCount_; ++c) {
+                CoreLoadSample sample;
+                sample.coreId = c;
+                sample.queuedTasks =
+                    static_cast<int>(readyQueues_[c].size());
+                int pending = 0;
+                for (const Task* queued : readyQueues_[c].tasks()) {
+                    pending += queued->getCurrentPhaseRemainingTime();
+                }
+                sample.pendingCpu = pending;
+                samples.push_back(sample);
+            }
+            return samples;
+        };
+
+        // Execute a validated balancing/stealing action against the real
+        // per-core queues: remove the task from the source queue exactly
+        // once, insert it into the destination queue exactly once, update
+        // ownership, and record the trace event / counters / explanation.
+        // Throws on any invariant violation (wrong state, missing task).
+        auto executeBalancingAction = [&](const BalancingAction& action,
+                                          EventType eventType) {
+            if (action.taskId < 0 ||
+                !ready.contains(action.taskId)) {
+                throw std::logic_error(
+                    "balancer selected a task that is not present in the READY set");
+            }
+            const Task* moved =
+                readyQueues_[action.sourceCore].removeByTaskId(action.taskId);
+            if (moved == nullptr) {
+                throw std::logic_error(
+                    "balancer selected a task not present in the source queue");
+            }
+            const auto& task = tasks.at(action.taskId);
+            if (task.getState() != TaskState::READY) {
+                throw std::logic_error(
+                    "balancer attempted to move a non-READY task");
+            }
+            owners[action.taskId] = static_cast<int>(action.destCore);
+            readyQueues_[action.destCore].enqueue(&task);
+            result.addTraceEvent(
+                TraceEvent{
+                    action.taskId,
+                    eventType,
+                    t,
+                    t,
+                    TaskState::READY,
+                    static_cast<int>(action.sourceCore),
+                    static_cast<int>(action.destCore)
+                }
+            );
+            if (eventType == EventType::TASK_MIGRATED) {
+                result.addCoreMigration(action.destCore);
+            } else {
+                result.addCoreSteal(action.destCore);
+            }
+            result.addBalancingDecision(action.reason);
+        };
 
         // Cores without an assigned task are idle for the whole gap
         // [lastEventTime, t).
@@ -318,6 +421,10 @@ ExecutionResult ExecutionEngine::run() const {
 
             ready.insert(id);
 
+            // The preempted task returns to its owning core's queue
+            // (Phase 15 adaptive mode).
+            enqueueOnOwner(id);
+
             // Notify the scheduler so it can update internal ordering.
             scheduler_->onTaskPreempted(&task);
 
@@ -352,6 +459,7 @@ ExecutionResult ExecutionEngine::run() const {
                 if (task.getCurrentPhase().type == PhaseType::CPU) {
 
                     ready.insert(id);
+                    enqueueOnOwner(id);
                 }
 
                 // Defensive support for a workload beginning with I/O.
@@ -505,10 +613,33 @@ ExecutionResult ExecutionEngine::run() const {
                     );
 
                     ready.insert(id);
+                    enqueueOnOwner(id);
                 }
             }
 
             ioCompletions.erase(t);
+        }
+
+        // ------------------------------------------------------------
+        // 4b. PHASE 15 BALANCING PASS (task migration)
+        //
+        // After all tasks have entered their per-core queues (arrivals,
+        // preemptions, I/O completions) and before dispatch, migrate
+        // queued READY tasks from the most loaded core to the least
+        // loaded core while a meaningful imbalance persists. Every
+        // migration is a real queue operation.
+        // ------------------------------------------------------------
+        if (adaptive && !ready.empty()) {
+            const std::size_t maxMigrations = ready.size() + coreCount_;
+            for (std::size_t step = 0; step < maxMigrations; ++step) {
+                const auto samples = computeSamples();
+                const BalancingAction action =
+                    loadBalancer_->planBalancing(samples, readyQueues_);
+                if (action.kind == BalancingAction::Kind::NONE) {
+                    break;
+                }
+                executeBalancingAction(action, EventType::TASK_MIGRATED);
+            }
         }
 
         // ------------------------------------------------------------
@@ -520,6 +651,86 @@ ExecutionResult ExecutionEngine::run() const {
             }
             if (ready.empty()) {
                 break;
+            }
+
+            // Phase 15 adaptive mode: dispatch exclusively from the core's
+            // own ready queue. A free core with an empty queue first tries
+            // to steal a queued READY task from the most loaded non-empty
+            // core (a real queue transfer, not a report).
+            if (adaptive) {
+                const std::size_t cid = static_cast<std::size_t>(core.id());
+
+                if (readyQueues_[cid].empty()) {
+                    const auto samples = computeSamples();
+                    const BalancingAction action =
+                        loadBalancer_->planSteal(cid, samples, readyQueues_);
+                    if (action.kind != BalancingAction::Kind::NONE) {
+                        executeBalancingAction(action, EventType::TASK_STOLEN);
+                    }
+                }
+
+                if (readyQueues_[cid].empty()) {
+                    continue;
+                }
+
+                std::vector<const Task*> eligible;
+                eligible.reserve(readyQueues_[cid].size());
+                for (const Task* queued : readyQueues_[cid].tasks()) {
+                    eligible.push_back(queued);
+                }
+
+                const Task* chosen =
+                    scheduler_->selectNextTaskForCore(eligible, cid);
+
+                if (chosen == nullptr) {
+                    throw std::logic_error(
+                        "scheduler returned no task while READY tasks exist"
+                    );
+                }
+
+                const int id = chosen->getId();
+
+                if (!ready.contains(id) ||
+                    chosen->getState() != TaskState::READY) {
+                    throw std::logic_error(
+                        "scheduler selected a task that is not READY"
+                    );
+                }
+
+                if (readyQueues_[cid].removeByTaskId(id) == nullptr) {
+                    throw std::logic_error(
+                        "scheduler selected a task not present in the core queue"
+                    );
+                }
+                owners[id] = static_cast<int>(cid);
+                ready.erase(id);
+
+                Task& task = tasks.at(id);
+
+                task.setState(TaskState::RUNNING);
+
+                const int remaining =
+                    task.getCurrentPhaseRemainingTime();
+                const int quantum = scheduler_->getQuantum();
+
+                const std::optional<int> preempt =
+                    (quantum > 0 && quantum < remaining)
+                        ? std::optional<int>(t + quantum)
+                        : std::nullopt;
+
+                core.assign(id, t + remaining, preempt);
+
+                result.addTraceEvent(
+                    TraceEvent{
+                        id,
+                        EventType::CPU_STARTED,
+                        t,
+                        t,
+                        TaskState::RUNNING,
+                        core.id()
+                    }
+                );
+                continue;
             }
 
             /*

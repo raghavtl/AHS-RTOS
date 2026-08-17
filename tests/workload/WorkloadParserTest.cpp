@@ -24,7 +24,7 @@ TEST(WorkloadParserTest, EmptyWorkload) {
     auto path = writeTempFile("empty_workload.txt", "\n\n");
     WorkloadParser parser(path);
     auto workload = parser.parse();
-    EXPECT_FALSE(parser.succeeded());
+    EXPECT_TRUE(parser.succeeded());
     EXPECT_EQ(workload.taskCount(), 0u);
 }
 

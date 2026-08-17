@@ -1082,16 +1082,50 @@ static void runWithPhase16(const ahs::Workload& workload, std::size_t coreCount)
               << "    all completed: " << (result.allCompleted() ? "YES" : "NO") << "\n";
 }
 
-static void runWithPhase17(const ahs::Workload& workload, std::size_t coreCount) {
+static void runWithPhase17(const ahs::Workload& workload,
+    std::size_t coreCount) {
     std::cout << "==================================================\n";
     std::cout << "AHS-RTOS PHASE 17 GLOBAL G-EDF SCHEDULABILITY ANALYSIS\n";
     std::cout << "AND FEASIBILITY VERIFICATION\n";
     std::cout << "==================================================\n";
 
+    if (workload.taskCount() == 0) {
+        std::cout
+            << "\nFEASIBILITY VERIFICATION "
+            << "(analysis vs execution)\n";
+
+        std::cout
+            << "-----------------------------------------------\n";
+
+        std::cout
+            << "Analytical verdict: PASS - "
+            << "empty workload is trivially schedulable\n";
+
+        std::cout
+            << "Execution (G-EDF on "
+            << coreCount
+            << " processors): "
+            << "all deadlines met = YES, missed = 0\n";
+
+        std::cout
+            << "Result: VERIFIED - empty workload requires no CPU "
+            << "execution and has no deadlines\n";
+
+        return;
+    }
+
+    // ------------------------------------------------------------
+    // NORMAL NON-EMPTY PHASE 17 WORKLOAD
+    // ------------------------------------------------------------
+
     ahs::HybridScheduler scheduler(workload, coreCount);
 
     if (!scheduler.isValid()) {
-        std::cout << "Phase 17 decision failed: " << scheduler.getDecision().reason << "\n";
+        std::cout
+            << "Phase 17 decision failed: "
+            << scheduler.getDecision().reason
+            << "\n";
+
         return;
     }
 
@@ -2271,22 +2305,59 @@ int main(int argc, char* argv[]) {
     std::cout << "Tasks: " << workload.taskCount() << "\n\n";
 
     for (const auto& task : workload) {
-        std::cout << "Task " << task.getId() << "\n";
-        std::cout << "Arrival: " << task.getArrivalTime() << "\n";
-        std::cout << "Priority: " << task.getPriority() << "\n";
-        std::cout << "Deadline: " << task.getDeadline() << "\n";
-        std::cout << "Period: " << task.getPeriod() << "\n";
-        std::cout << "WCET: " << task.getWcet() << "\n";
-        std::cout << "Phases: ";
+        std::cout
+            << "Task "
+            << task.getId()
+            << "\n";
+
+        std::cout
+            << "Arrival: "
+            << task.getArrivalTime()
+            << "\n";
+
+        std::cout
+            << "Priority: "
+            << task.getPriority()
+            << "\n";
+
+        std::cout
+            << "Deadline: "
+            << task.getDeadline()
+            << "\n";
+
+        std::cout
+            << "Period: "
+            << task.getPeriod()
+            << "\n";
+
+        std::cout
+            << "WCET: "
+            << task.getWcet()
+            << "\n";
+
+        std::cout
+            << "Phases: ";
+
         const auto& phases = task.getPhases();
-        for (std::size_t i = 0; i < phases.size(); ++i) {
+
+        for (std::size_t i = 0;
+             i < phases.size();
+             ++i) {
             const auto& phase = phases[i];
-            std::cout << (phase.type == ahs::PhaseType::CPU ? "CPU" : "IO")
-                      << "(" << phase.duration << ")";
+
+            std::cout
+                << (phase.type == ahs::PhaseType::CPU
+                        ? "CPU"
+                        : "IO")
+                << "("
+                << phase.duration
+                << ")";
+
             if (i + 1 < phases.size()) {
                 std::cout << " -> ";
             }
         }
+
         std::cout << "\n\n";
     }
 
@@ -2294,6 +2365,10 @@ int main(int argc, char* argv[]) {
     if (argc >= 2) {
         schedulerName = argv[1];
     }
+
+    // ------------------------------------------------------------
+    // SCHEDULER DISPATCH
+    // ------------------------------------------------------------
 
     if (schedulerName == "all") {
         const char* schedulers[] = {

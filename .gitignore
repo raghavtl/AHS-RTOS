@@ -22,3 +22,12 @@ compile_commands.json
 
 # CTest
 Testing/
+
+# Python caches
+__pycache__/
+.pytest_cache/
+# Local build/test/editor artifacts
+.vscode/
+build-final/
+ctestfinal.txt
+ctestfull.txt

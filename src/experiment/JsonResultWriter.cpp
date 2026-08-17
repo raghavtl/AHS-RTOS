@@ -472,6 +472,7 @@ void writeExperimentJson(std::ostream& out,
         const char* eventOrder[] = {
             "ARRIVED", "COMPLETED", "CPU", "CPU_COMPLETED",
             "IO", "IO_COMPLETED", "CPU_IDLE", "PREEMPTED", "MIGRATED",
+            "STOLEN",
         };
         bool firstEvent = true;
         for (const char* name : eventOrder) {

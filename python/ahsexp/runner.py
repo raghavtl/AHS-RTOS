@@ -43,7 +43,7 @@ class RunOutcome:
 def _repo_root() -> str:
     """Repository root: the parent of the `python` package directory."""
     here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.dirname(here)
+    return os.path.dirname(os.path.dirname(here))
 
 
 def find_binary(explicit: Optional[str] = None) -> str:

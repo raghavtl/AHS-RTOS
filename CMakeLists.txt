@@ -665,3 +665,52 @@ target_include_directories(Phase17IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
 target_link_libraries(Phase17IntegrationTest PRIVATE gtest_main)
 
 gtest_discover_tests(Phase17IntegrationTest)
+
+# ----------------------------------------------------------------------------
+# Phase 19: application / experiment orchestration boundary
+# ----------------------------------------------------------------------------
+add_executable(Phase19ExperimentTest
+    tests/application/ExperimentServiceTest.cpp
+    src/application/ExperimentValidator.cpp
+    src/application/ExperimentService.cpp
+    src/application/adapters/WorkloadAdapter.cpp
+    src/application/adapters/SchedulerAdapter.cpp
+    src/application/adapters/AnalysisAdapter.cpp
+    src/application/adapters/ResultAdapter.cpp
+    src/core/System.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/workload/WorkloadParser.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+    src/experiment/JsonResultWriter.cpp
+)
+target_include_directories(Phase19ExperimentTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_compile_definitions(Phase19ExperimentTest PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Phase19ExperimentTest PRIVATE gtest_main)
+
+gtest_discover_tests(Phase19ExperimentTest)

@@ -9,12 +9,18 @@ namespace ahs {
 namespace api {
 
 /*
- * Phase 20 routing layer.
+ * Phase 20 routing layer (with the Phase 21 dashboard host).
  *
- * The API surface is deliberately minimal:
+ * The experiment API surface is deliberately minimal:
  *
  *   GET  /health       -> 200 {"status":"ok"}
  *   POST /experiments  -> 200 (Phase 18 JSON) | 400/500 error envelope
+ *
+ * The Phase 21 dashboard is hosted by the same server, so a single
+ * endpoint serves the whole system (backward-compatible extension):
+ *
+ *   GET  /                -> 200 dashboard page (HTML)
+ *   GET  /assets/<name>   -> 200 dashboard asset (CSS/JS), whitelist only
  *
  * Everything else is 404; a known path with the wrong method is 405 with
  * an Allow header. POST bodies must be JSON with Content-Type
@@ -31,6 +37,8 @@ private:
     [[nodiscard]] HttpResponse handleExperiment(
         const HttpRequest& request) const;
     [[nodiscard]] HttpResponse health() const;
+    [[nodiscard]] HttpResponse dashboardPage() const;
+    [[nodiscard]] HttpResponse dashboardAsset(const HttpRequest& request) const;
 
     const ahs::app::ExperimentService& service_;
     RequestMapper mapper_;

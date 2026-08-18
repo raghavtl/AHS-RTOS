@@ -765,6 +765,7 @@ set(AHS_API_SOURCES
     src/api/RequestMapper.cpp
     src/api/ResponseMapper.cpp
     src/api/ApiController.cpp
+    src/api/StaticAssets.cpp
 )
 set(AHS_RUNTIME_SOURCES
     ${AHS_ENGINE_SOURCES}
@@ -795,3 +796,32 @@ target_compile_definitions(Phase20ApiTest PRIVATE
 target_link_libraries(Phase20ApiTest PRIVATE gtest_main ws2_32)
 
 gtest_discover_tests(Phase20ApiTest)
+
+# ----------------------------------------------------------------------------
+# Phase 21: dashboard / visualization layer
+# ----------------------------------------------------------------------------
+add_executable(Phase21DashboardTest
+    tests/dashboard/DashboardSourceTest.cpp
+    tests/dashboard/DashboardHttpTest.cpp
+    ${AHS_RUNTIME_SOURCES}
+)
+target_include_directories(Phase21DashboardTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR})
+target_compile_definitions(Phase21DashboardTest PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Phase21DashboardTest PRIVATE gtest_main ws2_32)
+
+gtest_discover_tests(Phase21DashboardTest)
+
+# Node unit tests for the dashboard JS modules (model.js / client.js).
+# Plain-assert tests, no framework; skipped when node is unavailable.
+set(AHS_DASHBOARD_JS_TESTS
+    "${CMAKE_SOURCE_DIR}/tests/dashboard/js/unit_tests.js")
+find_program(NODE_EXECUTABLE node)
+if(NODE_EXECUTABLE)
+    add_test(NAME Phase21DashboardNodeUnitTests
+             COMMAND ${NODE_EXECUTABLE} ${AHS_DASHBOARD_JS_TESTS})
+    set_tests_properties(Phase21DashboardNodeUnitTests PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endif()

@@ -4,6 +4,7 @@
 
 #include "ApiErrors.h"
 #include "ApiJson.h"
+#include "StaticAssets.h"
 
 namespace ahs {
 namespace api {
@@ -55,6 +56,12 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
     if (request.method == HttpMethod::GET) {
         if (request.target == "/health") {
             return health();
+        }
+        if (request.target == "/") {
+            return dashboardPage();
+        }
+        if (request.target.compare(0, 8, "/assets/") == 0) {
+            return dashboardAsset(request);
         }
         if (request.target == "/experiments") {
             return methodNotAllowed("POST");
@@ -118,6 +125,37 @@ HttpResponse ApiController::health() const {
     response.status = 200;
     response.headers["Content-Type"] = kJsonContentType;
     response.body = document.serialize() + "\n";
+    return response;
+}
+
+HttpResponse ApiController::dashboardPage() const {
+    const auto asset = loadDashboardAsset("index.html");
+    if (!asset.has_value()) {
+        return errorResponse(makeApiError(
+            500, "internal_error", "internal",
+            "The dashboard page could not be loaded.", ""));
+    }
+    HttpResponse response;
+    response.status = 200;
+    response.headers["Content-Type"] = asset->contentType;
+    response.body = asset->body;
+    return response;
+}
+
+HttpResponse ApiController::dashboardAsset(const HttpRequest& request) const {
+    // request.target is a bare path without the query string; Assets
+    // are whitelisted, so any traversal or unknown name yields 404.
+    const std::string relativeName = request.target.substr(8);
+    const auto asset = loadDashboardAsset(relativeName);
+    if (!asset.has_value()) {
+        return errorResponse(makeApiError(
+            404, "not_found", "http",
+            "The requested dashboard asset was not found.", ""));
+    }
+    HttpResponse response;
+    response.status = 200;
+    response.headers["Content-Type"] = asset->contentType;
+    response.body = asset->body;
     return response;
 }
 

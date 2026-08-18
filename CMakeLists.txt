@@ -714,3 +714,84 @@ target_compile_definitions(Phase19ExperimentTest PRIVATE
 target_link_libraries(Phase19ExperimentTest PRIVATE gtest_main)
 
 gtest_discover_tests(Phase19ExperimentTest)
+
+# ----------------------------------------------------------------------------
+# Phase 20: production REST / HTTP API boundary
+# ----------------------------------------------------------------------------
+# Engine + Phase 19 application sources shared by the API server executable
+# and the Phase 20 test binary (the exact source set the Phase 19 test uses).
+set(AHS_ENGINE_SOURCES
+    src/core/System.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/workload/WorkloadParser.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+    src/experiment/JsonResultWriter.cpp
+)
+set(AHS_APP_SOURCES
+    src/application/ExperimentValidator.cpp
+    src/application/ExperimentService.cpp
+    src/application/adapters/WorkloadAdapter.cpp
+    src/application/adapters/SchedulerAdapter.cpp
+    src/application/adapters/AnalysisAdapter.cpp
+    src/application/adapters/ResultAdapter.cpp
+)
+set(AHS_API_SOURCES
+    src/api/ApiJson.cpp
+    src/api/HttpServer.cpp
+    src/api/RequestMapper.cpp
+    src/api/ResponseMapper.cpp
+    src/api/ApiController.cpp
+)
+set(AHS_RUNTIME_SOURCES
+    ${AHS_ENGINE_SOURCES}
+    ${AHS_APP_SOURCES}
+    ${AHS_API_SOURCES}
+)
+
+add_executable(AHS-RTOS-API
+    src/api/ServerMain.cpp
+    ${AHS_RUNTIME_SOURCES}
+)
+target_include_directories(AHS-RTOS-API PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_compile_definitions(AHS-RTOS-API PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(AHS-RTOS-API PRIVATE ws2_32)
+
+add_executable(Phase20ApiTest
+    tests/api/ApiJsonTest.cpp
+    tests/api/RequestMapperTest.cpp
+    tests/api/ApiHttpTest.cpp
+    ${AHS_RUNTIME_SOURCES}
+)
+target_include_directories(Phase20ApiTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_compile_definitions(Phase20ApiTest PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Phase20ApiTest PRIVATE gtest_main ws2_32)
+
+gtest_discover_tests(Phase20ApiTest)

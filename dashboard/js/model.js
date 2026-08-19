@@ -245,6 +245,9 @@
       mode:
         str(raw, "mode") || NA,
 
+      experimentId:
+        str(raw, "experiment_id") || null,
+
       scheduler:
         str(raw, "scheduler") || NA,
 
@@ -861,6 +864,11 @@
       }
     );
 
+    var events =
+      normalizeExecutionEvents(
+        raw
+      );
+
     return {
       totalTime:
         num(
@@ -882,6 +890,23 @@
 
       completions:
         completionList,
+
+      coreEvents:
+        events.available &&
+        events.events.length > 0
+          ? events.events.filter(
+              function (event) {
+                return (
+                  event.type ===
+                    "MIGRATED" ||
+                  event.type ===
+                    "STOLEN" ||
+                  event.type ===
+                    "PREEMPTED"
+                );
+              }
+            )
+          : [],
 
       cores:
         normalizeCores(
@@ -954,6 +979,7 @@
 
         var taskId =
           firstDefined(
+            num(event, "task"),
             num(event, "task_id"),
             num(event, "taskId"),
             num(event, "id")
@@ -964,6 +990,13 @@
             num(event, "core"),
             num(event, "core_id"),
             num(event, "coreId")
+          );
+
+        var targetCore =
+          firstDefined(
+            num(event, "target_core"),
+            num(event, "targetCore"),
+            num(event, "target")
           );
 
         var action =
@@ -993,8 +1026,20 @@
           core:
             core,
 
+          targetCore:
+            targetCore,
+
+          type:
+            action || "EVENT",
+
           action:
             action || "EVENT",
+
+          detail:
+            firstDefined(
+              str(event, "detail"),
+              str(event, "note")
+            ),
 
           scheduler:
             scheduler || NA,
@@ -3862,6 +3907,74 @@
         "skipped"
       ) !== true;
 
+    /*
+     * When the engine exposes an authoritative event stream
+     * (execution.events), prefer it over synthesized lifecycle
+     * events.  Every engine event is mapped verbatim.
+     */
+    var engineEvents =
+      normalizeExecutionEvents(
+        raw
+      );
+
+    if (
+      executed &&
+      engineEvents.available &&
+      engineEvents.events.length > 0
+    ) {
+      events =
+        engineEvents.events.map(
+          function (engineEvent) {
+            return {
+              time:
+                engineEvent.time,
+
+              type:
+                engineEvent.type,
+
+              taskId:
+                engineEvent.taskId,
+
+              core:
+                engineEvent.core,
+
+              targetCore:
+                engineEvent.targetCore,
+
+              detail:
+                engineEvent.detail ||
+                (
+                  "Engine-recorded event (execution.events): " +
+                  engineEvent.type
+                ),
+
+              source:
+                "execution.events",
+
+              authoritative:
+                true
+            };
+          }
+        );
+    }
+
+    /*
+     * Unrecorded counters: counts whose individual timestamps the
+     * engine did not expose.  When the full event stream is present
+     * the list stays empty; counts-only payloads keep their original
+     * semantics.
+     */
+    var recordedTypes = {};
+
+    if (events.length > 0) {
+      events.forEach(
+        function (event) {
+          recordedTypes[event.type] =
+            true;
+        }
+      );
+    }
+
     if (executed) {
       [
         ["CPU", "per-task CPU-start timestamps"],
@@ -3878,7 +3991,8 @@
 
         if (
           value !== null &&
-          value !== undefined
+          value !== undefined &&
+          !recordedTypes[key]
         ) {
           unrecorded.push({
             key: key,

@@ -82,6 +82,19 @@ async function runExperiment(payload) {
   return result;
 }
 
+function stripRunIdentity(document) {
+  if (!document || typeof document !== "object") {
+    return document;
+  }
+  // The correlation identity is unique per run by design;
+  // everything else must be byte-identical.
+  return JSON.parse(
+    JSON.stringify(document, function (key, value) {
+      return key === "experiment_id" ? "EXP-000" : value;
+    })
+  );
+}
+
 async function main() {
   // ---------------------------------------------------------------
   // 1. STATIC ASSETS
@@ -262,8 +275,9 @@ async function main() {
   );
 
   check(
-    "repeat runs are byte-identical",
-    JSON.stringify(first.parsed) === JSON.stringify(second.parsed),
+    "repeat runs are byte-identical (modulo run identity)",
+    JSON.stringify(stripRunIdentity(first.parsed)) ===
+      JSON.stringify(stripRunIdentity(second.parsed)),
     "determinism broken"
   );
 

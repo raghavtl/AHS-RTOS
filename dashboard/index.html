@@ -829,7 +829,7 @@
         </div>
 
         <div
-          class="kpi-grid"
+          class="kpi-grid view-holder"
           id="overview-kpis"
         ></div>
 
@@ -870,7 +870,10 @@
 
         </div>
 
-        <div id="tasks-container"></div>
+        <div
+          id="tasks-container"
+          class="view-holder"
+        ></div>
 
       </section>
 
@@ -905,7 +908,10 @@
         </div>
 
 
-        <div class="decision-grid" id="decision-board-host"></div>
+        <div
+          class="decision-grid view-holder"
+          id="decision-board-host"
+        ></div>
 
       </section>
 
@@ -1159,6 +1165,40 @@
 
         </div>
 
+
+        <!-- ======================================================
+             TASK POOL + READY QUEUE
+             ====================================================== -->
+
+        <div id="task-pool-strip" class="task-pool-strip view-holder">
+
+          <div class="monitor-header">
+
+            <div>
+              <span class="monitor-kicker">
+                ENGINE TASK POOL
+              </span>
+
+              <h3>
+                Incoming Tasks &amp; Ready Queue
+              </h3>
+            </div>
+
+            <span
+              id="task-pool-status"
+              class="monitor-status"
+            >
+              WAITING
+            </span>
+
+          </div>
+
+          <div id="task-pool-cards" class="task-pool-cards"></div>
+
+          <div id="ready-queue-strip" class="ready-queue-strip"></div>
+
+        </div>
+
       </section>
 
 
@@ -1199,7 +1239,7 @@
         </div>
 
         <div
-          class="core-grid"
+          class="core-grid view-holder"
           id="cores-container"
         ></div>
 
@@ -1232,7 +1272,7 @@
 
         <div
           id="utilization-container"
-          class="visual-container"
+          class="visual-container view-holder"
         ></div>
 
       </section>
@@ -1264,7 +1304,7 @@
 
         <div
           id="deadlines-container"
-          class="visual-container"
+          class="visual-container view-holder"
         ></div>
 
       </section>
@@ -1300,7 +1340,7 @@
 
         <div
           id="analysis-container"
-          class="analysis-grid"
+          class="analysis-grid view-holder"
         ></div>
 
       </section>
@@ -1333,7 +1373,7 @@
 
         <div
           id="hybrid-container"
-          class="visual-container"
+          class="visual-container view-holder"
         ></div>
 
       </section>
@@ -1366,7 +1406,7 @@
 
         <div
           id="adaptive-container"
-          class="visual-container"
+          class="visual-container view-holder"
         ></div>
 
       </section>
@@ -1399,7 +1439,7 @@
 
         <div
           id="scheduling-container"
-          class="visual-container"
+          class="visual-container view-holder"
         ></div>
 
       </section>
@@ -1437,7 +1477,7 @@
 
         <div
           id="migration-container"
-          class="visual-container"
+          class="visual-container view-holder"
         ></div>
 
       </section>
@@ -1477,7 +1517,7 @@
 
         <div
           id="summary-container"
-          class="summary-container"
+          class="summary-container view-holder"
         ></div>
 
       </section>
@@ -1610,7 +1650,7 @@
 
       <div
         id="comparison-container"
-        class="comparison-container"
+        class="comparison-container view-holder"
       >
 
         <div class="comparison-empty">

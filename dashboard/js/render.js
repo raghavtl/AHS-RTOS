@@ -116,6 +116,32 @@
     return card;
   }
 
+  function stat(label, val) {
+    var item =
+      el(
+        "span",
+        "task-pool-stat"
+      );
+
+    item.appendChild(
+      el(
+        "span",
+        "task-pool-stat-label",
+        label + ":"
+      )
+    );
+
+    item.appendChild(
+      el(
+        "span",
+        "task-pool-stat-value",
+        value(val)
+      )
+    );
+
+    return item;
+  }
+
   function table(headers, rows) {
     var wrap = el(
       "div",
@@ -182,6 +208,15 @@
     var grid = el(
       "div",
       "kpi-grid"
+    );
+
+    grid.appendChild(
+      kpi(
+        "Experiment",
+        overview.experimentId ||
+          M.NA,
+        "tracking id"
+      )
     );
 
     grid.appendChild(
@@ -666,6 +701,108 @@
           );
 
         /*
+         * Engine-recorded migration / steal / preemption events
+         * are marked on the source core row when the engine exposed
+         * timestamps for them (execution.events).
+         */
+        (timeline.coreEvents || [])
+          .forEach(
+            function (event) {
+              if (
+                event.time === null ||
+                event.time === undefined ||
+                event.time < 0 ||
+                event.time > total
+              ) {
+                return;
+              }
+
+              var rowCore =
+                Number(
+                  event.core
+                );
+
+              if (
+                rowCore !==
+                core.core
+              ) {
+                return;
+              }
+
+              var marker =
+                el(
+                  "div",
+                  "timeline-marker " +
+                    (
+                      event.type ===
+                        "MIGRATED"
+                        ? "migrated"
+                        : event.type ===
+                            "STOLEN"
+                          ? "stolen"
+                          : "preempted"
+                    )
+                );
+
+              marker.style.left =
+                M.formatNumber(
+                  (
+                    event.time /
+                    total
+                  ) * 100,
+                  3
+                ) + "%";
+
+              marker.setAttribute(
+                "data-time",
+                String(
+                  event.time
+                )
+              );
+
+              marker.setAttribute(
+                "data-task",
+                String(
+                  event.taskId
+                )
+              );
+
+              marker.appendChild(
+                el(
+                  "span",
+                  "marker-flag",
+                  (
+                    event.type ===
+                      "MIGRATED"
+                      ? "T" +
+                          value(
+                            event.taskId
+                          ) +
+                          "→C" +
+                          value(
+                            event.targetCore
+                          )
+                      : event.type ===
+                          "STOLEN"
+                        ? "T" +
+                            value(
+                              event.taskId
+                            ) +
+                            "⇢"
+                        : "T" +
+                            value(
+                              event.taskId
+                            ) +
+                            "✕"
+                  )
+                )
+              );
+
+              canvas.appendChild(marker);
+            }
+          );
+
+        /*
          * Playhead is separate from authoritative data.
          * It is merely the viewer position.
          */
@@ -869,102 +1006,146 @@
     var events = [];
 
     /*
-     * Arrival events are workload-definition facts.
+     * When the engine exposed a timestamped event stream
+     * (execution.events), replay it verbatim.  Lifecycle synthesis
+     * below is the fallback for payloads without one.
      */
-    (vm.tasks || [])
-      .forEach(
-        function (task) {
-          if (
-            task.arrival !==
-              null
-          ) {
+    var engineEvents =
+      M.normalizeExecutionEvents(
+        raw || {}
+      );
+
+    if (
+      engineEvents.available &&
+      engineEvents.events.length > 0
+    ) {
+      engineEvents.events.forEach(
+        function (event) {
+          events.push({
+            time:
+              event.time,
+
+            type:
+              event.type,
+
+            taskId:
+              event.taskId,
+
+            core:
+              event.core,
+
+            targetCore:
+              event.targetCore,
+
+            authoritative:
+              true,
+
+            source:
+              "execution.events"
+          });
+        }
+      );
+    } else {
+      {
+        /*
+         * Arrival events are workload-definition facts.
+         */
+        (vm.tasks || [])
+          .forEach(
+            function (task) {
+              if (
+                task.arrival !==
+                  null
+              ) {
+                events.push({
+                  time:
+                    task.arrival,
+
+                  type:
+                    "ARRIVAL",
+
+                  taskId:
+                    task.id,
+
+                  authoritative:
+                    true,
+
+                  source:
+                    "workload.tasks.arrival"
+                });
+              }
+            }
+          );
+
+        /*
+         * Completion events are execution facts.
+         */
+        (
+          vm.timeline &&
+          vm.timeline.completions
+            ? vm.timeline.completions
+            : []
+        ).forEach(
+          function (completion) {
             events.push({
               time:
-                task.arrival,
+                completion.time,
 
               type:
-                "ARRIVAL",
+                "COMPLETION",
 
               taskId:
-                task.id,
+                completion.taskId,
 
               authoritative:
                 true,
 
               source:
-                "workload.tasks.arrival"
+                "execution.completions"
             });
           }
-        }
-      );
+        );
 
-    /*
-     * Completion events are execution facts.
-     */
-    (
-      vm.timeline &&
-      vm.timeline.completions
-        ? vm.timeline.completions
-        : []
-    ).forEach(
-      function (completion) {
-        events.push({
-          time:
-            completion.time,
+        /*
+         * Deadline events are engine-reported deadline facts.
+         */
+        (
+          vm.deadlines &&
+          vm.deadlines.tasks
+            ? vm.deadlines.tasks
+            : []
+        ).forEach(
+          function (deadline) {
+            if (
+              deadline.deadline ===
+                null
+            ) {
+              return;
+            }
 
-          type:
-            "COMPLETION",
+            events.push({
+              time:
+                deadline.deadline,
 
-          taskId:
-            completion.taskId,
+              type:
+                "DEADLINE",
 
-          authoritative:
-            true,
+              taskId:
+                deadline.taskId,
 
-          source:
-            "execution.completions"
-        });
+              met:
+                deadline.met,
+
+              authoritative:
+                true,
+
+              source:
+                "execution.deadlines"
+            });
+          }
+        );
       }
-    );
-
-    /*
-     * Deadline events are engine-reported deadline facts.
-     */
-    (
-      vm.deadlines &&
-      vm.deadlines.tasks
-        ? vm.deadlines.tasks
-        : []
-    ).forEach(
-      function (deadline) {
-        if (
-          deadline.deadline ===
-            null
-        ) {
-          return;
-        }
-
-        events.push({
-          time:
-            deadline.deadline,
-
-          type:
-            "DEADLINE",
-
-          taskId:
-            deadline.taskId,
-
-          met:
-            deadline.met,
-
-          authoritative:
-            true,
-
-          source:
-            "execution.deadlines"
-        });
-      }
-    );
+    }
 
     events.sort(
       function (a, b) {
@@ -979,8 +1160,18 @@
 
         var order = {
           ARRIVAL: 0,
-          COMPLETION: 1,
-          DEADLINE: 2
+          CPU: 1,
+          CPU_COMPLETED: 2,
+          IO: 3,
+          IO_COMPLETED: 4,
+          PREEMPTED: 5,
+          MIGRATED: 6,
+          STOLEN: 7,
+          COMPLETED: 8,
+          COMPLETION: 9,
+          DEADLINE: 10,
+          DEADLINE_MET: 10,
+          DEADLINE_MISSED: 10
         };
 
         if (
@@ -3037,7 +3228,28 @@
             : event.type ===
                 "DEADLINE_MET"
               ? " good"
-              : "";
+              : event.type ===
+                  "MIGRATED"
+                ? " migration"
+                : event.type ===
+                    "STOLEN"
+                  ? " steal"
+                  : event.type ===
+                      "PREEMPTED"
+                    ? " preempted"
+                    : event.type ===
+                        "CPU" ||
+                        event.type ===
+                          "CPU_COMPLETED" ||
+                        event.type ===
+                          "CPU_IDLE"
+                      ? " cpu"
+                      : event.type ===
+                          "IO" ||
+                          event.type ===
+                            "IO_COMPLETED"
+                        ? " io"
+                        : "";
 
         row.appendChild(
           el(
@@ -3058,6 +3270,52 @@
               "event-task",
               "T" +
                 event.taskId
+            )
+          );
+        }
+
+        if (
+          event.type ===
+          "MIGRATED"
+        ) {
+          row.appendChild(
+            badge(
+              "C" +
+                value(
+                  event.core
+                ) +
+                " → C" +
+                value(
+                  event.targetCore
+                ),
+              "info"
+            )
+          );
+        }
+
+        if (
+          event.type ===
+          "STOLEN"
+        ) {
+          row.appendChild(
+            badge(
+              "FROM C" +
+                value(
+                  event.core
+                ),
+              "info"
+            )
+          );
+        }
+
+        if (
+          event.type ===
+          "PREEMPTED"
+        ) {
+          row.appendChild(
+            badge(
+              "PREEMPTED",
+              "warn"
             )
           );
         }
@@ -3165,7 +3423,7 @@
               ? "Timestamped events have authoritative sources."
               : ""
           ) +
-          " Aggregate counters are evidence that events occurred; the API does not expose their individual timestamps."
+          " Aggregate counters that lack per-event timestamps are shown separately as evidence of engine activity, never as invented timeline rows."
       );
 
     wrap.appendChild(
@@ -3542,6 +3800,634 @@
         "div",
         "panel-hint",
         "Arrival comes from the workload definition; completion and deadline results come from the engine record. Runtime transitions between arrival and completion are NOT RECORDED by the Phase 20 API and are therefore not drawn."
+      )
+    );
+
+    return wrap;
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * TASK POOL (INCOMING TASKS)
+   * ---------------------------------------------------------------
+   *
+   * One card per task.  Lifecycle state is aggregated from the
+   * authoritative event stream (execution.events) and the
+   * engine-reported completion/deadline records.  Nothing is
+   * fabricated: cards only show values that exist in the result.
+   */
+
+  function renderTaskPool(raw) {
+    var wrap =
+      el(
+        "div",
+        "task-pool-cards"
+      );
+
+    if (
+      !M ||
+      typeof M.normalizeTasks !==
+        "function"
+    ) {
+      wrap.appendChild(
+        emptyNote(
+          "The model layer is unavailable.",
+          "NO MODEL"
+        )
+      );
+
+      return wrap;
+    }
+
+    var rawObject =
+      M.safeObject
+        ? M.safeObject(raw)
+        : (raw || {});
+
+    var tasks =
+      M.normalizeTasks(rawObject);
+
+    if (
+      !tasks ||
+      tasks.length === 0
+    ) {
+      wrap.appendChild(
+        emptyNote(
+          "The workload contains no tasks.",
+          "EMPTY WORKLOAD"
+        )
+      );
+
+      return wrap;
+    }
+
+    var events =
+      M.normalizeExecutionEvents(
+        rawObject
+      );
+
+    var eventList =
+      events.available &&
+      events.events.length > 0
+        ? events.events
+        : [];
+
+    var completions =
+      M.normalizeTimeline(
+        rawObject
+      ).completions;
+
+    var byTask = {};
+
+    completions.forEach(
+      function (completion) {
+        byTask[completion.taskId] =
+          completion.time;
+      }
+    );
+
+    var deadlines =
+      M.normalizeDeadlines(
+        rawObject
+      ).tasks;
+
+    var deadlineByTask = {};
+
+    deadlines.forEach(
+      function (row) {
+        deadlineByTask[row.taskId] =
+          row;
+      }
+    );
+
+    tasks.forEach(
+      function (task) {
+        var card =
+          el(
+            "article",
+            "task-pool-card"
+          );
+
+        var taskEvents =
+          eventList.filter(
+            function (event) {
+              return (
+                event.taskId ===
+                task.id
+              );
+            }
+          );
+
+        var cpuStarts = 0;
+        var ioStarts = 0;
+        var preemptions = 0;
+        var migrations = 0;
+        var steals = 0;
+
+        taskEvents.forEach(
+          function (event) {
+            if (
+              event.type === "CPU"
+            ) {
+              cpuStarts++;
+            } else if (
+              event.type === "IO"
+            ) {
+              ioStarts++;
+            } else if (
+              event.type === "PREEMPTED"
+            ) {
+              preemptions++;
+            } else if (
+              event.type === "MIGRATED"
+            ) {
+              migrations++;
+            } else if (
+              event.type === "STOLEN"
+            ) {
+              steals++;
+            }
+          }
+        );
+
+        var deadlineRow =
+          deadlineByTask[task.id];
+
+        var completion =
+          byTask[task.id];
+
+        var state =
+          completion !== undefined
+            ? (
+                deadlineRow &&
+                deadlineRow.met ===
+                  false
+                  ? "MISSED"
+                  : "COMPLETED"
+              )
+            : "IN SYSTEM";
+
+        var stateClass =
+          state === "COMPLETED"
+            ? " good"
+            : state === "MISSED"
+              ? " bad"
+              : " active";
+
+        card.appendChild(
+          el(
+            "span",
+            "task-pool-id",
+            "T" +
+              value(task.id)
+          )
+        );
+
+        card.appendChild(
+          badge(
+            state,
+            stateClass.replace(
+              " ",
+              ""
+            ) || "info"
+          )
+        );
+
+        var meta =
+          el(
+            "div",
+            "task-pool-meta"
+          );
+
+        meta.appendChild(
+          stat(
+            "ARRIVE",
+            String(
+              value(task.arrival)
+            )
+          )
+        );
+
+        meta.appendChild(
+          stat(
+            "DEADLINE",
+            String(
+              value(task.deadline)
+            )
+          )
+        );
+
+        meta.appendChild(
+          stat(
+            "WCET",
+            String(
+              value(task.wcet)
+            )
+          )
+        );
+
+        if (
+          completion !== undefined
+        ) {
+          meta.appendChild(
+            stat(
+              "DONE",
+              String(completion)
+            )
+          );
+        }
+
+        card.appendChild(
+          meta
+        );
+
+        if (
+          eventList.length > 0
+        ) {
+          var activity =
+            el(
+              "div",
+              "task-pool-activity"
+            );
+
+          activity.appendChild(
+            stat(
+              "CPU",
+              String(cpuStarts)
+            )
+          );
+
+          activity.appendChild(
+            stat(
+              "IO",
+              String(ioStarts)
+            )
+          );
+
+          activity.appendChild(
+            stat(
+              "PRE",
+              String(preemptions)
+            )
+          );
+
+          activity.appendChild(
+            stat(
+              "MIG",
+              String(migrations)
+            )
+          );
+
+          activity.appendChild(
+            stat(
+              "STL",
+              String(steals)
+            )
+          );
+
+          card.appendChild(
+            activity
+          );
+        }
+
+        wrap.appendChild(
+          card
+        );
+      }
+    );
+
+    wrap.appendChild(
+      el(
+        "div",
+        "panel-hint",
+        "Lifecycle state is aggregated from the authoritative event stream (execution.events) and the engine completion/deadline records only."
+      )
+    );
+
+    return wrap;
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * READY QUEUE STRIP
+   * ---------------------------------------------------------------
+   *
+   * Engine-reported queue shape (execution.queue) plus the
+   * in-system task span derived from authoritative arrival and
+   * completion timestamps.  Queue capacity numbers come from the
+   * engine; the strip itself is a presentation of event-derived
+   * arrivals/completions, never a claim about scheduler internals.
+   */
+
+  function renderReadyQueue(raw) {
+    var wrap =
+      el(
+        "div",
+        "ready-queue-strip"
+      );
+
+    var rawObject =
+      M && M.safeObject
+        ? M.safeObject(raw)
+        : (raw || {});
+
+    var evidence =
+      M && typeof M.normalizeSchedulerEvidence ===
+        "function"
+        ? M.normalizeSchedulerEvidence(
+            rawObject
+          )
+        : null;
+
+    var header =
+      el(
+        "div",
+        "ready-queue-header"
+      );
+
+    header.appendChild(
+      el(
+        "span",
+        "ready-queue-title",
+        "READY QUEUE"
+      )
+    );
+
+    if (
+      evidence &&
+      evidence.queueMode !==
+        M.NA
+    ) {
+      header.appendChild(
+        badge(
+          evidence.queueMode.toUpperCase(),
+          "info"
+        )
+      );
+    }
+
+    if (
+      evidence &&
+      evidence.maxReady !== null &&
+      evidence.maxReady !== undefined
+    ) {
+      header.appendChild(
+        stat(
+          "MAX",
+          String(
+            evidence.maxReady
+          )
+        )
+      );
+    }
+
+    if (
+      evidence &&
+      evidence.successfulEnqueues !==
+        null &&
+      evidence.successfulEnqueues !==
+        undefined
+    ) {
+      header.appendChild(
+        stat(
+          "ENQUEUES",
+          String(
+            evidence.successfulEnqueues
+          )
+        )
+      );
+    }
+
+    wrap.appendChild(
+      header
+    );
+
+    var events =
+      M && typeof M.normalizeExecutionEvents ===
+        "function"
+        ? M.normalizeExecutionEvents(
+            rawObject
+          )
+        : { available: false, events: [] };
+
+    var eventList =
+      events.available &&
+      events.events.length > 0
+        ? events.events
+        : [];
+
+    var arrivalByTask = {};
+    var completionByTask = {};
+
+    eventList.forEach(
+      function (event) {
+        if (
+          event.taskId === null ||
+          event.taskId === undefined
+        ) {
+          return;
+        }
+
+        if (
+          event.type === "ARRIVED"
+        ) {
+          arrivalByTask[event.taskId] =
+            event.time;
+        } else if (
+          event.type === "COMPLETED"
+        ) {
+          completionByTask[event.taskId] =
+            event.time;
+        }
+      }
+    );
+
+    var arrivalKeys =
+      Object.keys(
+        arrivalByTask
+      );
+
+    if (
+      arrivalKeys.length === 0
+    ) {
+      wrap.appendChild(
+        emptyNote(
+          "No ARRIVED timestamps were recorded.",
+          "NO ARRIVALS"
+        )
+      );
+
+      return wrap;
+    }
+
+    var total = 0;
+
+    arrivalKeys.forEach(
+      function (key) {
+        var t = arrivalByTask[key];
+        if (
+          t !== null &&
+          t !== undefined &&
+          t > total
+        ) {
+          total = t;
+        }
+      }
+    );
+
+    Object.keys(
+      completionByTask
+    ).forEach(
+      function (key) {
+        var t = completionByTask[key];
+        if (
+          t !== null &&
+          t !== undefined &&
+          t > total
+        ) {
+          total = t;
+        }
+      }
+    );
+
+    function position(t) {
+      if (
+        t === null ||
+        t === undefined ||
+        total <= 0
+      ) {
+        return 0;
+      }
+
+      return Math.max(
+        0,
+        Math.min(
+          100,
+          (
+            t /
+            total
+          ) * 100
+        )
+      );
+    }
+
+    var strip =
+      el(
+        "div",
+        "ready-queue-track"
+      );
+
+    arrivalKeys.forEach(
+      function (key) {
+        var taskId =
+          Number(key);
+
+        var arrival =
+          arrivalByTask[key];
+
+        var completion =
+          completionByTask[key];
+
+        if (
+          completion === null ||
+          completion === undefined ||
+          completion < arrival
+        ) {
+          completion = total;
+        }
+
+        var lane =
+          el(
+            "div",
+            "queue-lane"
+          );
+
+        lane.appendChild(
+          el(
+            "span",
+            "queue-lane-label",
+            "T" +
+              String(taskId)
+          )
+        );
+
+        var track =
+          el(
+            "div",
+            "queue-lane-track"
+          );
+
+        var span =
+          el(
+            "div",
+            "queue-lane-span"
+          );
+
+        span.style.left =
+          M.formatNumber(
+            position(arrival),
+            3
+          ) + "%";
+
+        span.style.width =
+          M.formatNumber(
+            Math.max(
+              0.5,
+              position(completion) -
+                position(arrival)
+            ),
+            3
+          ) + "%";
+
+        span.setAttribute(
+          "title",
+          "T" +
+            String(taskId) +
+            " in system: arrived " +
+            value(arrival) +
+            ", completed " +
+            value(completion)
+        );
+
+        track.appendChild(
+          span
+        );
+
+        var arrivalTick =
+          el(
+            "span",
+            "queue-tick arrival"
+          );
+
+        arrivalTick.style.left =
+          M.formatNumber(
+            position(arrival),
+            3
+          ) + "%";
+
+        track.appendChild(
+          arrivalTick
+        );
+
+        lane.appendChild(
+          track
+        );
+
+        strip.appendChild(
+          lane
+        );
+      }
+    );
+
+    wrap.appendChild(
+      strip
+    );
+
+    wrap.appendChild(
+      el(
+        "div",
+        "panel-hint",
+        "In-system spans are derived from authoritative ARRIVED/COMPLETED timestamps; queue capacity is engine-reported. Ready-queue internals are not exposed by the API."
       )
     );
 
@@ -4506,6 +5392,12 @@
 
     renderTaskLanes:
       renderTaskLanes,
+
+    renderTaskPool:
+      renderTaskPool,
+
+    renderReadyQueue:
+      renderReadyQueue,
 
     renderDecisionBoard:
       renderDecisionBoard,

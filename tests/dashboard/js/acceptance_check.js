@@ -142,7 +142,7 @@ function main() {
 
       check(
         "simulator mode badge reflects the run",
-        /simulator-mode[^>]*>PHASE17</.test(
+        /simulator-mode[^>]*>PHASE17/.test(
           dom
         ),
         "simulator badge missing"

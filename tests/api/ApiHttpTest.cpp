@@ -401,6 +401,70 @@ TEST_F(ApiHttpTest, ReferenceExperimentMatchesSpec) {
 
     // Phase 17 feasibility verdict.
     EXPECT_EQ("VERIFIED", stringAt(document, {"feasibility", "verdict"}));
+
+    // Authoritative event stream: the engine must expose per-event
+    // timestamps, task ids, core ids and migration targets.
+    const JsonValue* events = at(document, {"execution", "events"});
+    ASSERT_NE(nullptr, events);
+    ASSERT_TRUE(events->isArray());
+    const std::size_t eventCount = events->size();
+    EXPECT_GE(eventCount, 3u * 3u);
+    int arrivals = 0;
+    int completions = 0;
+    const JsonValue* migratedEvent = nullptr;
+    bool sawCoreEvent = false;
+    for (std::size_t i = 0; i < eventCount; ++i) {
+        const JsonValue* entry = &(*events->asArray())[i];
+        ASSERT_NE(nullptr, entry->find("time"));
+        ASSERT_NE(nullptr, entry->find("type"));
+        const std::string* type = entry->find("type")->asString();
+        ASSERT_NE(nullptr, type);
+        if (*type == "ARRIVED") {
+            ++arrivals;
+        } else if (*type == "COMPLETED") {
+            ++completions;
+        }
+        if (*type == "MIGRATED" && migratedEvent == nullptr) {
+            migratedEvent = entry;
+        }
+        if (entry->find("core") != nullptr) {
+            sawCoreEvent = true;
+        }
+    }
+    EXPECT_EQ(3, arrivals);
+    EXPECT_EQ(3, completions);
+    EXPECT_TRUE(sawCoreEvent);
+    ASSERT_NE(nullptr, migratedEvent);
+    ASSERT_NE(nullptr, migratedEvent->find("task"));
+    const std::optional<std::int64_t> migratedTask =
+        migratedEvent->find("task")->asInteger();
+    ASSERT_TRUE(migratedTask.has_value());
+    EXPECT_TRUE(*migratedTask >= 1 && *migratedTask <= 3)
+        << "migrated task " << *migratedTask
+        << " must reference the reference workload";
+    ASSERT_NE(nullptr, migratedEvent->find("core"));
+    ASSERT_NE(nullptr, migratedEvent->find("target_core"));
+    EXPECT_NE(migratedEvent->find("core")->asInteger(),
+              migratedEvent->find("target_core")->asInteger());
+
+    // Engine-reported queue shape must be present and numeric.
+    EXPECT_EQ("global",
+              stringAt(document, {"execution", "queue", "mode"}));
+    EXPECT_TRUE(intAt(document, {"execution", "queue", "max_ready"})
+                    .has_value());
+    EXPECT_TRUE(intAt(document, {"execution", "queue",
+                                 "successful_enqueues"})
+                    .has_value());
+
+    // Event counts must cover the same type vocabulary as the stream.
+    const JsonValue* eventCounts =
+        at(document, {"execution", "event_counts"});
+    ASSERT_NE(nullptr, eventCounts);
+    ASSERT_TRUE(eventCounts->isObject());
+    EXPECT_EQ(3, intAt(document, {"execution", "event_counts",
+                                  "ARRIVED"}));
+    EXPECT_EQ(3, intAt(document, {"execution", "event_counts",
+                                  "COMPLETED"}));
 }
 
 TEST_F(ApiHttpTest, FileWorkloadMatchesInline) {

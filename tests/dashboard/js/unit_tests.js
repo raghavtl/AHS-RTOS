@@ -3399,6 +3399,383 @@ test(
   }
 );
 
+function engineEventResponse() {
+  const raw =
+    referenceResponse();
+
+  raw.experiment_id =
+    "exp-engine-1";
+
+  const events = [
+    { time: 0, type: "ARRIVED", task: 1 },
+    { time: 0, type: "ARRIVED", task: 2 },
+    { time: 0, type: "ARRIVED", task: 3 },
+    { time: 2, type: "CPU", task: 1, core: 0 },
+    { time: 3, type: "MIGRATED", task: 1, core: 0, target_core: 1 },
+    { time: 5, type: "STOLEN", task: 2, core: 1 },
+    { time: 6, type: "PREEMPTED", task: 3, core: 0 },
+    { time: 7, type: "CPU", task: 2, core: 1 },
+    { time: 8, type: "CPU_COMPLETED", task: 1, core: 1 },
+    { time: 9, type: "IO", task: 3, core: 0 },
+    { time: 11, type: "IO_COMPLETED", task: 3, core: 0 },
+    { time: 12, type: "CPU_COMPLETED", task: 2, core: 1 },
+    { time: 15, type: "COMPLETED", task: 1, core: 1 },
+    { time: 18, type: "COMPLETED", task: 2, core: 1 },
+    { time: 22, type: "COMPLETED", task: 3, core: 0 }
+  ];
+
+  raw.execution.events =
+    events;
+
+  raw.execution.event_counts = {
+    ARRIVED: 3,
+    COMPLETED: 3,
+    CPU: 2,
+    CPU_COMPLETED: 3,
+    IO: 1,
+    IO_COMPLETED: 0,
+    CPU_IDLE: 0,
+    PREEMPTED: 1,
+    MIGRATED: 1,
+    STOLEN: 1
+  };
+
+  return raw;
+}
+
+test(
+  "model prefers the authoritative event stream over synthesis",
+  () => {
+    const raw =
+      engineEventResponse();
+
+    const consoleModel =
+      AhsModel.buildExecutionEvents(
+        raw
+      );
+
+    assert.ok(consoleModel);
+
+    assert.strictEqual(
+      consoleModel.executed,
+      true
+    );
+
+    assert.strictEqual(
+      consoleModel.events.length,
+      15,
+      "every engine event must be surfaced verbatim"
+    );
+
+    assert.ok(
+      consoleModel.events.every(
+        (event) =>
+          event.authoritative === true &&
+          event.source ===
+            "execution.events"
+      ),
+      "all events must come from the authoritative stream"
+    );
+
+    const migrated =
+      consoleModel.events.find(
+        (event) =>
+          event.type === "MIGRATED"
+      );
+
+    assert.ok(migrated);
+
+    assert.strictEqual(
+      migrated.taskId,
+      1
+    );
+
+    assert.strictEqual(
+      migrated.core,
+      0
+    );
+
+    assert.strictEqual(
+      migrated.targetCore,
+      1,
+      "MIGRATED must carry its destination core"
+    );
+
+    assert.strictEqual(
+      consoleModel.counts.COMPLETED,
+      3
+    );
+
+    assert.strictEqual(
+      consoleModel.unrecorded.length,
+      0,
+      "a complete event stream leaves no unrecorded counters"
+    );
+  }
+);
+
+test(
+  "model maps engine task and target_core fields",
+  () => {
+    const raw =
+      engineEventResponse();
+
+    const events =
+      AhsModel.normalizeExecutionEvents(
+        raw
+      );
+
+    assert.strictEqual(
+      events.available,
+      true
+    );
+
+    assert.strictEqual(
+      events.source,
+      "execution.events"
+    );
+
+    assert.strictEqual(
+      events.events.length,
+      15
+    );
+
+    const stolen =
+      events.events.find(
+        (event) =>
+          event.type === "STOLEN"
+      );
+
+    assert.ok(stolen);
+
+    assert.strictEqual(
+      stolen.taskId,
+      2,
+      "engine task id alias must be read"
+    );
+
+    assert.strictEqual(
+      stolen.core,
+      1
+    );
+
+    const migrated =
+      events.events.find(
+        (event) =>
+          event.type === "MIGRATED"
+      );
+
+    assert.ok(migrated);
+
+    assert.strictEqual(
+      migrated.targetCore,
+      1,
+      "engine target_core alias must be read"
+    );
+
+    const times =
+      events.events.map(
+        (event) => event.time
+      );
+
+    assert.deepStrictEqual(
+      times,
+      times.slice().sort(
+        (a, b) =>
+          a - b
+      ),
+      "events must be time-ordered"
+    );
+  }
+);
+
+test(
+  "timeline exposes engine migration markers",
+  () => {
+    const raw =
+      engineEventResponse();
+
+    const timeline =
+      AhsModel.normalizeTimeline(
+        raw
+      );
+
+    assert.ok(
+      Array.isArray(
+        timeline.coreEvents
+      )
+    );
+
+    assert.strictEqual(
+      timeline.coreEvents.length,
+      3,
+      "migrated, stolen and preempted markers"
+    );
+
+    assert.deepStrictEqual(
+      timeline.coreEvents
+        .map(
+          (event) =>
+            event.type
+        )
+        .sort(),
+      ["MIGRATED", "PREEMPTED", "STOLEN"]
+    );
+  }
+);
+
+test(
+  "overview exposes the experiment id",
+  () => {
+    const raw =
+      engineEventResponse();
+
+    const overview =
+      AhsModel.normalizeOverview(
+        raw
+      );
+
+    assert.strictEqual(
+      overview.experimentId,
+      "exp-engine-1"
+    );
+  }
+);
+
+test(
+  "main renders task pool cards and ready queue strip",
+  async () => {
+    const fetchStub =
+      (url) =>
+        url === "/health"
+          ? okEnvelope({
+              status: "ok"
+            })()
+          : okEnvelope(
+              engineEventResponse()
+            )();
+
+    const page =
+      loadMain(fetchStub);
+
+    await tick(100);
+
+    const cards =
+      page.elements.get(
+        "task-pool-cards"
+      );
+
+    assert.ok(cards);
+
+    const cardNodes =
+      cards.querySelectorAll(
+        ".task-pool-card"
+      );
+
+    assert.strictEqual(
+      cardNodes.length,
+      3,
+      "one card per task"
+    );
+
+    const ids =
+      cardNodes.map(
+        (card) =>
+          card.querySelector(
+            ".task-pool-id"
+          ).textContent
+      );
+
+    assert.deepStrictEqual(
+      ids.sort(),
+      ["T1", "T2", "T3"]
+    );
+
+    const firstCard =
+      cardNodes.find(
+        (card) =>
+          card.querySelector(
+            ".task-pool-id"
+          ).textContent ===
+          "T1"
+      );
+
+    assert.ok(firstCard);
+
+    assert.ok(
+      firstCard.querySelector(
+        ".task-pool-activity"
+      ),
+      "task pool cards must include engine activity counts"
+    );
+
+    const status =
+      page.elements.get(
+        "task-pool-status"
+      ).textContent;
+
+    assert.strictEqual(
+      status,
+      "AUTHORITATIVE EVENT STREAM"
+    );
+
+    const strip =
+      page.elements.get(
+        "ready-queue-strip"
+      );
+
+    assert.ok(strip);
+
+    const lanes =
+      strip.querySelectorAll(
+        ".queue-lane"
+      );
+
+    assert.strictEqual(
+      lanes.length,
+      3,
+      "one lane per arrived task"
+    );
+
+    assert.ok(
+      strip.querySelector(
+        ".arrival"
+      ),
+      "arrival ticks must be drawn"
+    );
+  }
+);
+
+test(
+  "main shows the experiment id in the navigation",
+  async () => {
+    const fetchStub =
+      (url) =>
+        url === "/health"
+          ? okEnvelope({
+              status: "ok"
+            })()
+          : okEnvelope(
+              engineEventResponse()
+            )();
+
+    const page =
+      loadMain(fetchStub);
+
+    await tick(100);
+
+    const label =
+      page.elements.get(
+        "nav-current-experiment"
+      ).textContent;
+
+    assert.ok(
+      label.indexOf("exp-engine-1") === 0,
+      "experiment id must lead the navigation label"
+    );
+  }
+);
+
 /* ============================================================
  * RUN
  * ========================================================== */

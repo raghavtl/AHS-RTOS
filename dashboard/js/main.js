@@ -377,12 +377,22 @@
     }
 
     if (experimentName) {
-      experimentName.textContent =
+      var rawMode =
         raw && raw.mode
           ? raw.mode
           : raw && raw.workload_source
             ? raw.workload_source
             : "reference";
+
+      var rawId =
+        raw && raw.experiment_id
+          ? String(raw.experiment_id)
+          : "";
+
+      experimentName.textContent =
+        rawId
+          ? rawId + " · " + rawMode
+          : rawMode;
     }
 
     return raw;
@@ -1521,6 +1531,59 @@
         "AUTHORITATIVE LIFECYCLE";
     }
 
+    var taskPoolCards =
+      document.getElementById(
+        "task-pool-cards"
+      );
+
+    if (taskPoolCards) {
+      taskPoolCards.textContent = "";
+
+      taskPoolCards.appendChild(
+        R.renderTaskPool(raw)
+      );
+    }
+
+    var readyQueueStrip =
+      document.getElementById(
+        "ready-queue-strip"
+      );
+
+    if (readyQueueStrip) {
+      readyQueueStrip.textContent = "";
+
+      readyQueueStrip.appendChild(
+        R.renderReadyQueue(raw)
+      );
+    }
+
+    var taskPoolStatus =
+      document.getElementById(
+        "task-pool-status"
+      );
+
+    if (taskPoolStatus) {
+      var consoleModel =
+        M.buildExecutionEvents(raw);
+
+      taskPoolStatus.textContent =
+        consoleModel.executed
+          ? (
+              consoleModel.events.length > 0 &&
+              consoleModel.events.some(
+                function (event) {
+                  return (
+                    event.source ===
+                    "execution.events"
+                  );
+                }
+              )
+                ? "AUTHORITATIVE EVENT STREAM"
+                : "RECONSTRUCTED LIFECYCLE"
+            )
+          : "EXECUTION SKIPPED";
+    }
+
     var simulatorMode =
       document.getElementById(
         "simulator-mode"
@@ -2101,13 +2164,9 @@
                 "'"
               : "";
 
-if (process && process.env && process.env.DEBUG && error && error.stack) {
-      console.error("[main] post-exception stack:\n" + error.stack);
-    }
-
-    setState(
-      "error",
-      "Experiment rejected",
+          setState(
+            "error",
+            "Experiment rejected",
             (
               error &&
               error.message

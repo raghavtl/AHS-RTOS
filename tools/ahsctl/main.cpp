@@ -51,42 +51,18 @@
 #include <string>
 #include <vector>
 
+#include "report.h"
 #include "src/api/ApiJson.h"
+#include "util.h"
 
 namespace {
+using namespace ctl;
 
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
 
 const char* kDefaultApiUrl = "http://127.0.0.1:8080";
-const char* kStateEnv = "AHS_CTL_STATE_DIR";
-
-struct Config {
-    std::string host = "127.0.0.1";
-    std::uint16_t port = 8080;
-    std::string stateDir;
-};
-
-std::string homeDir() {
-    const char* userProfile = std::getenv("USERPROFILE");
-    if (userProfile != nullptr && *userProfile != '\0') {
-        return userProfile;
-    }
-    return ".";
-}
-
-std::string defaultStateDir() {
-    const char* env = std::getenv(kStateEnv);
-    if (env != nullptr && *env != '\0') {
-        return env;
-    }
-    std::string dir = homeDir();
-    if (!dir.empty() && dir.back() != '\\' && dir.back() != '/') {
-        dir += "\\";
-    }
-    return dir + ".ahsrtos";
-}
 
 std::string normalizeUrl(std::string url) {
     while (!url.empty() && (url.back() == '/' || url.back() == '\\')) {
@@ -269,49 +245,6 @@ private:
 
     const Config& config_;
 };
-
-// ---------------------------------------------------------------------------
-// Operator state (session staging + recorded results)
-// ---------------------------------------------------------------------------
-
-std::string pathOf(const Config& config, const std::string& name) {
-    std::string dir = config.stateDir;
-    if (dir.empty()) {
-        dir = defaultStateDir();
-    }
-    if (dir.back() != '\\' && dir.back() != '/') {
-        dir += "\\";
-    }
-    return dir + name;
-}
-
-std::string readFile(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return "";
-    }
-    std::ostringstream buffer;
-    buffer << in.rdbuf();
-    return buffer.str();
-}
-
-bool writeFile(const std::string& path, const std::string& content) {
-    const std::size_t slash = path.find_last_of("\\/");
-    if (slash != std::string::npos) {
-        const std::string dir = path.substr(0, slash);
-        if (CreateDirectoryA(dir.c_str(), nullptr) == 0 &&
-            GetLastError() != ERROR_ALREADY_EXISTS) {
-            return false;
-        }
-    }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        return false;
-    }
-    out << content;
-    out.flush();
-    return static_cast<bool>(out);
-}
 
 // ---------------------------------------------------------------------------
 // Staged request model (the operator's session request)
@@ -523,98 +456,11 @@ bool saveResult(const Config& config, const std::string& document) {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers over the authoritative Phase 18 document
-// ---------------------------------------------------------------------------
-
-const ahs::api::JsonValue* at(const ahs::api::JsonValue& root,
-                              const std::vector<std::string>& path) {
-    const ahs::api::JsonValue* current = &root;
-    for (const std::string& key : path) {
-        current = current->find(key);
-        if (current == nullptr) {
-            return nullptr;
-        }
-    }
-    return current;
-}
-
-long long intOf(const ahs::api::JsonValue* value, long long fallback = 0) {
-    if (value == nullptr) {
-        return fallback;
-    }
-    const auto integer = value->asInteger();
-    if (integer.has_value()) {
-        return *integer;
-    }
-    const auto number = value->asNumber();
-    return number.has_value() ? static_cast<long long>(*number) : fallback;
-}
-
-// Double access including integer values (utilization fractions etc.).
-double doubleOf(const ahs::api::JsonValue* value, double fallback = 0.0) {
-    if (value == nullptr) {
-        return fallback;
-    }
-    const auto number = value->asNumber();
-    return number.has_value() ? *number : fallback;
-}
-
-bool boolOf(const ahs::api::JsonValue* value) {
-    if (value == nullptr) {
-        return false;
-    }
-    const auto boolean = value->asBoolean();
-    return boolean.has_value() && *boolean;
-}
-
-std::string stringOf(const ahs::api::JsonValue* value,
-                     const std::string& fallback = "") {
-    if (value == nullptr) {
-        return fallback;
-    }
-    const std::string* text = value->asString();
-    return text != nullptr ? *text : fallback;
-}
-
-std::string taskLabel(long long id) { return "T" + std::to_string(id); }
-
-std::string pct(double value) {
-    std::ostringstream out;
-    out << std::fixed << std::setprecision(0) << (value * 100.0) << "%";
-    return out.str();
-}
-
-std::string eventTypeName(const std::string& type) {
-    // Engine trace names (see JsonResultWriter eventCountName).
-    static const std::map<std::string, std::string> names = {
-        {"ARRIVED", "ARRIVED"},         {"CPU", "CPU_STARTED"},
-        {"CPU_COMPLETED", "CPU_COMPLETED"}, {"IO", "IO_STARTED"},
-        {"IO_COMPLETED", "IO_COMPLETED"}, {"COMPLETED", "COMPLETED"},
-        {"CPU_IDLE", "CPU_IDLE"},       {"PREEMPTED", "PREEMPTED"},
-        {"MIGRATED", "MIGRATED"},       {"STOLEN", "STOLEN"},
-    };
-    const auto found = names.find(type);
-    return found == names.end() ? type : found->second;
-}
-
-// ---------------------------------------------------------------------------
 // Console helpers
 // ---------------------------------------------------------------------------
 
 void line() {
     std::cout << "--------------------------------" << std::endl;
-}
-
-std::string joined(const std::vector<std::string>& parts,
-                   const std::string& separator) {
-    std::string result;
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        if (i > 0) {
-            result += separator;
-        }
-        result += parts[i];
-    }
-    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -800,6 +646,9 @@ int printUsage() {
         << "  replay [--step T]            deterministic replay of the recorded trace\n"
         << "  compare --schedulers a,b,c   same workload across schedulers\n"
         << "      [--cores N]\n"
+        << "  report [--compare a,b,c]     master terminal demonstration of\n"
+        << "      [--cores N]              the recorded experiment (section 14\n"
+        << "                               populated by live engine runs)\n"
         << "\n"
         << "Supported schedulers: lowestid fcfs sjf priority rr rr4 edf rm\n"
         << "  adaptive hybrid phase13 phase14 phase15 phase16 phase17\n"
@@ -1217,11 +1066,39 @@ int commandWorkloadClassify(const Config& config, HttpClient& client) {
     return 0;
 }
 
+bool schedulerRequiresPositivePeriods(const std::string& scheduler) {
+    // Schedulers/commands that perform real-time schedulability analysis
+    // require positive periods on periodic tasks.
+    if (scheduler == "adaptive" || scheduler == "phase17" ||
+        scheduler == "edf" || scheduler == "rm" || scheduler == "gedf") {
+        return true;
+    }
+    return false;
+}
+
 int commandSchedulerAnalyze(const Config& config, HttpClient& client) {
     StagedRequest request;
     loadRequest(config, request);
     const long long cores =
         request.cores > 0 ? request.cores : 2;
+
+    // For analyzer-only analysis, enforce positive periods on periodic tasks
+    if (schedulerRequiresPositivePeriods("adaptive") ||
+        schedulerRequiresPositivePeriods("phase17")) {
+        bool bad = false;
+        for (const TaskSpec& t : request.tasks) {
+            if (t.period <= 0) {
+                bad = true;
+                break;
+            }
+        }
+        if (bad) {
+            std::cout << "ANALYSIS REJECTED" << std::endl;
+            std::cout << "Reason : Real-time schedulability analysis requires period > 0 for all tasks." << std::endl;
+            std::cout << "Hint   : use 'ahsctl task list' and 'ahsctl task create --period N' to fix tasks." << std::endl;
+            return 3;
+        }
+    }
 
     const auto adaptive = runOnce(config, client, "adaptive", cores);
     const auto phase17 = runOnce(config, client, "phase17", cores);
@@ -1319,6 +1196,24 @@ int commandExperimentRun(const Config& config, HttpClient& client,
                      "first"
                   << std::endl;
         return 3;
+    }
+
+    // If the chosen scheduler requires positive periods for real-time
+    // schedulability analysis, enforce that all tasks have period > 0.
+    if (schedulerRequiresPositivePeriods(request.scheduler)) {
+        bool bad = false;
+        for (const TaskSpec& t : request.tasks) {
+            if (t.period <= 0) {
+                bad = true;
+                break;
+            }
+        }
+        if (bad) {
+            std::cout << "EXPERIMENT REJECTED" << std::endl;
+            std::cout << "Reason : Real-time schedulability analysis requires period > 0 for all tasks." << std::endl;
+            std::cout << "Hint   : use 'ahsctl task list' and 'ahsctl task create --period N' to fix tasks." << std::endl;
+            return 3;
+        }
     }
 
     const ahs::api::JsonValue payload = requestToJson(request);
@@ -1657,74 +1552,8 @@ int commandReplay(const Config& config, const Args& args) {
 }
 
 // ---------------------------------------------------------------------------
-// compare
+// compare (real engine runs, deterministic weighted scoring)
 // ---------------------------------------------------------------------------
-
-struct ComparisonRow {
-    std::string scheduler;
-    std::string resolved;
-    bool error = false;
-    bool skipped = false;
-    std::string message;
-    double score = 0.0;
-    long long deadlineMisses = 0;
-    long long totalTime = 0;
-    long long migrations = 0;
-    long long steals = 0;
-    long long contextSwitches = 0;
-    double capacityUtilization = 0.0;
-    long long completed = 0;
-    bool evaluable = false;
-};
-
-double metricMax(const std::vector<ComparisonRow>& rows, long long key) {
-    double maximum = 0;
-    for (const ComparisonRow& row : rows) {
-        const double value =
-            key == 0
-                ? static_cast<double>(row.deadlineMisses)
-                : key == 1
-                      ? static_cast<double>(row.totalTime)
-                      : key == 2
-                            ? static_cast<double>(row.migrations)
-                            : key == 3
-                                  ? static_cast<double>(row.steals)
-                                  : static_cast<double>(row.contextSwitches);
-        if (value > maximum) {
-            maximum = value;
-        }
-    }
-    return maximum > 0 ? maximum : 1.0;
-}
-
-double utilizationMax(const std::vector<ComparisonRow>& rows) {
-    double maximum = 0;
-    for (const ComparisonRow& row : rows) {
-        if (row.capacityUtilization > maximum) {
-            maximum = row.capacityUtilization;
-        }
-    }
-    return maximum > 0 ? maximum : 1.0;
-}
-
-double scoreRow(const ComparisonRow& row,
-                const std::vector<ComparisonRow>& rows) {
-    // Identical weighted scoring to the Phase 21 dashboard comparison lab
-    // (deadlineMisses 40, totalTime 25, migrations 10, steals 10,
-    // contextSwitches 5, capacityUtilization 10). Lower is better.
-    const double missesMax = metricMax(rows, 0);
-    const double timeMax = metricMax(rows, 1);
-    const double migrationsMax = metricMax(rows, 2);
-    const double stealsMax = metricMax(rows, 3);
-    const double switchesMax = metricMax(rows, 4);
-    const double utilizationMaxValue = utilizationMax(rows);
-    return 40.0 * row.deadlineMisses / missesMax +
-           25.0 * row.totalTime / timeMax +
-           10.0 * row.migrations / migrationsMax +
-           10.0 * row.steals / stealsMax +
-           5.0 * row.contextSwitches / switchesMax +
-           10.0 * (1.0 - row.capacityUtilization / utilizationMaxValue);
-}
 
 int commandCompare(const Config& config, HttpClient& client,
                    const Args& args) {
@@ -1766,158 +1595,113 @@ int commandCompare(const Config& config, HttpClient& client,
     std::cout << "Cores     : " << cores << " (identical for every run)"
               << std::endl;
 
-    std::vector<ComparisonRow> rows;
-    for (const std::string& scheduler : schedulers) {
+    auto runner = [&](const std::string& scheduler, long long runCores) {
         StagedRequest run = request;
         run.scheduler = scheduler;
-        run.cores = cores;
+        run.cores = runCores;
         const ahs::api::JsonValue payload = requestToJson(run);
         const HttpResult http =
             client.postExperiment(payload.serialize() + "\n");
         ahs::api::JsonValue parsed;
         const ApiFailure failure = extractApiError(http, parsed);
-        ComparisonRow row;
-        row.scheduler = scheduler;
-        if (failure) {
-            row.error = true;
-            row.message = failure.code.empty() ? failure.error
-                                               : failure.code + " " +
-                                                     failure.field;
-            std::cout << "  " << scheduler << " -> ERROR ("
-                      << row.message << ")" << std::endl;
-            rows.push_back(row);
-            continue;
+        report::ApiRunResult result;
+        result.ok = !failure;
+        result.status = failure.status;
+        result.transportError = failure.error;
+        result.code = failure.code;
+        result.field = failure.field;
+        if (result.ok) {
+            result.document = parsed;
         }
-        row.resolved = stringOf(at(parsed, {"scheduler"}));
-        const ahs::api::JsonValue* execution = at(parsed, {"execution"});
-        if (execution != nullptr && boolOf(at(*execution, {"skipped"}))) {
-            row.skipped = true;
-            row.message = stringOf(at(*execution, {"reason"}));
-            std::cout << "  " << scheduler << " -> SKIPPED ("
-                      << row.message << ")" << std::endl;
-            rows.push_back(row);
-            continue;
-        }
-        row.evaluable = true;
-        row.deadlineMisses = execution != nullptr
-                                 ? intOf(at(*execution, {"deadlines", "missed"}))
-                                 : 0;
-        row.totalTime =
-            execution != nullptr ? intOf(at(*execution, {"total_time"})) : 0;
-        row.capacityUtilization =
-            execution != nullptr
-                ? doubleOf(at(*execution, {"capacity_utilization"}))
-                : 0.0;
-        row.completed =
-            execution != nullptr && at(*execution, {"completions"}) != nullptr
-                ? static_cast<long long>(at(*execution, {"completions"})->size())
-                : 0;
-        row.migrations =
-            execution != nullptr
-                ? intOf(at(*execution, {"totals", "migrations"}))
-                : 0;
-        row.steals =
-            execution != nullptr ? intOf(at(*execution, {"totals", "steals"}))
-                                 : 0;
-        row.contextSwitches =
-            execution != nullptr
-                ? intOf(at(*execution, {"totals", "context_switches"}))
-                : 0;
-        std::cout << "  " << scheduler << " -> done (t=" << row.totalTime
-                  << ", misses=" << row.deadlineMisses << ")" << std::endl;
-        rows.push_back(row);
+        return result;
+    };
+
+    const std::vector<report::ComparisonRow> rows =
+        report::buildComparison(runner, schedulers, cores, std::cout, false);
+    report::printComparisonOutcome(rows, std::cout);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// report (master terminal demonstration)
+// ---------------------------------------------------------------------------
+
+int commandReport(const Config& config, HttpClient& client,
+                  const Args& args) {
+    std::string document;
+    if (!loadResult(config, document)) {
+        std::cout << "NO RECORDED EXPERIMENT" << std::endl;
+        std::cout << "Run 'ahsctl experiment run' first, then 'ahsctl "
+                     "report'."
+                  << std::endl;
+        return 1;
+    }
+    ahs::api::JsonValue parsed;
+    ahs::api::JsonParseError parseError;
+    if (!ahs::api::parseJson(document, parsed, parseError)) {
+        std::cout << "RECORDED RESULT CORRUPT" << std::endl;
+        std::cout << "Delete " << pathOf(config, "result.json")
+                  << " and rerun." << std::endl;
+        return 1;
     }
 
-    std::cout << std::endl;
-    std::cout << "RESULTS (authoritative API runs of the same workload)"
-              << std::endl;
-    line();
-    std::cout << "scheduler       time   util     miss  migr  steal  "
-                 "switch  done"
-              << std::endl;
-    for (const ComparisonRow& row : rows) {
-        if (!row.evaluable) {
-            std::cout << std::setw(15) << std::left << row.scheduler
-                      << (row.error ? "ERROR" : "SKIPPED") << std::endl;
-            continue;
+    std::vector<report::ComparisonRow> comparisonRows;
+    const auto schedulersSpec = args.flag("compare");
+    if (schedulersSpec.has_value()) {
+        std::vector<std::string> schedulers;
+        std::size_t begin = 0;
+        while (begin <= schedulersSpec->size()) {
+            const std::size_t comma = schedulersSpec->find(',', begin);
+            const std::string part =
+                schedulersSpec->substr(begin,
+                                       comma == std::string::npos
+                                           ? std::string::npos
+                                           : comma - begin);
+            if (!part.empty()) {
+                schedulers.push_back(part);
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            begin = comma + 1;
         }
-        std::ostringstream util;
-        util << std::fixed << std::setprecision(0)
-             << (row.capacityUtilization * 100.0) << "%";
-        std::cout << std::setw(15) << std::left << row.scheduler
-                  << std::setw(8) << std::right << row.totalTime
-                  << " " << std::setw(7) << std::right << util.str()
-                  << " " << std::setw(6) << std::right << row.deadlineMisses
-                  << " " << std::setw(6) << std::right << row.migrations
-                  << " " << std::setw(7) << std::right << row.steals
-                  << " " << std::setw(8) << std::right
-                  << row.contextSwitches
-                  << " " << std::setw(6) << std::right << row.completed
-                  << std::endl;
+        if (schedulers.size() < 2) {
+            std::cout << "report --compare requires at least two schedulers"
+                      << std::endl;
+            return 1;
+        }
+
+        StagedRequest request;
+        loadRequest(config, request);
+        const long long cores = args.flagInt("cores").value_or(
+            request.cores > 0 ? request.cores : 2);
+
+        auto runner = [&](const std::string& scheduler, long long runCores) {
+            StagedRequest run = request;
+            run.scheduler = scheduler;
+            run.cores = runCores;
+            const ahs::api::JsonValue payload = requestToJson(run);
+            const HttpResult http =
+                client.postExperiment(payload.serialize() + "\n");
+            ahs::api::JsonValue parsedCopy;
+            const ApiFailure failure = extractApiError(http, parsedCopy);
+            report::ApiRunResult result;
+            result.ok = !failure;
+            result.status = failure.status;
+            result.transportError = failure.error;
+            result.code = failure.code;
+            result.field = failure.field;
+            if (result.ok) {
+                result.document = parsedCopy;
+            }
+            return result;
+        };
+
+        comparisonRows = report::buildComparison(runner, schedulers, cores,
+                                                 std::cout, true);
     }
 
-    std::vector<ComparisonRow> evaluated;
-    for (const ComparisonRow& row : rows) {
-        if (row.evaluable) {
-            evaluated.push_back(row);
-        }
-    }
-    if (evaluated.size() < 2) {
-        std::cout << std::endl;
-        std::cout << "BEST FOR THIS WORKLOAD : (not determinable - fewer "
-                     "than two evaluable runs)"
-                  << std::endl;
-        return 0;
-    }
-
-    std::size_t bestIndex = 0;
-    double bestScore = 0;
-    for (std::size_t i = 0; i < evaluated.size(); ++i) {
-        const double score = scoreRow(evaluated[i], evaluated);
-        // Keep the weight table in the same order as the dashboard so both
-        // views agree on the winner.
-        evaluated[i].score = score;
-        if (i == 0 || score < bestScore) {
-            bestScore = score;
-            bestIndex = i;
-        }
-    }
-    const double runnerScore =
-        bestIndex == 0 ? evaluated[1].score : evaluated[0].score;
-    const ComparisonRow& best = evaluated[bestIndex];
-    const bool tie = runnerScore - bestScore <=
-                     std::max(0.02 * bestScore, 0.0001);
-
-    std::cout << std::endl;
-    std::cout << "BEST FOR THIS WORKLOAD" << std::endl;
-    line();
-    if (tie) {
-        std::cout << "Tie between " << best.scheduler << " and "
-                  << (bestIndex == 0 ? evaluated[1].scheduler
-                                     : evaluated[0].scheduler)
-                  << " (weighted scores within the 2% tolerance)."
-                  << std::endl;
-    } else {
-        std::cout << "Scheduler : " << best.scheduler << std::endl;
-        std::cout << "Score     : " << std::fixed << std::setprecision(3)
-                  << bestScore << " (lower is better)" << std::endl;
-        std::cout << "Why       : deterministic weighted comparison of the "
-                     "authoritative"
-                  << std::endl;
-        std::cout << "             results (deadline misses 40, total time "
-                     "25, migrations"
-                  << std::endl;
-        std::cout << "             10, work stealing 10, context switches 5, "
-                     "capacity"
-                  << std::endl;
-        std::cout << "             utilization 10) - identical scoring to "
-                     "the dashboard."
-                  << std::endl;
-        std::cout << "This is the best scheduler FOR THIS WORKLOAD AND "
-                     "CONFIGURATION,"
-                  << std::endl;
-        std::cout << "not a claim of universal superiority." << std::endl;
-    }
+    report::renderReport(parsed, comparisonRows);
     return 0;
 }
 
@@ -1994,6 +1778,10 @@ int dispatch(const Config& config, const std::string& command,
     if (command == "compare") {
         HttpClient client(config);
         return commandCompare(config, client, args);
+    }
+    if (command == "report") {
+        HttpClient client(config);
+        return commandReport(config, client, args);
     }
 
     std::cout << "unknown command '" << command << "'" << std::endl;

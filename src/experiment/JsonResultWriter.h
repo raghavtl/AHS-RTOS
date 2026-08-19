@@ -44,6 +44,13 @@ struct JsonRunConfig {
 struct JsonExperimentData {
     JsonRunConfig run;
 
+    // Experiment correlation (API session only): stable "EXP-###" identity
+    // assigned by the hosting API so the terminal and the dashboard can
+    // reference the same authoritative execution. The engine itself has no
+    // identity concept, so the standalone CLI never sets this field and the
+    // emitted document stays byte-identical to previous phases.
+    std::string experimentId;
+
     // Workload provenance: file path or "generated" for synthetic workloads.
     std::string workloadSource;
 

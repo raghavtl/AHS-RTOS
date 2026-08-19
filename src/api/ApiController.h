@@ -29,7 +29,8 @@ namespace api {
 class ApiController {
 public:
     ApiController(const ahs::app::ExperimentService& service,
-                  const RequestMapper& mapper);
+                  const RequestMapper& mapper,
+                  std::size_t firstExperimentNumber = 1);
 
     [[nodiscard]] HttpResponse handle(const HttpRequest& request) const;
 
@@ -39,10 +40,12 @@ private:
     [[nodiscard]] HttpResponse health() const;
     [[nodiscard]] HttpResponse dashboardPage() const;
     [[nodiscard]] HttpResponse dashboardAsset(const HttpRequest& request) const;
+    [[nodiscard]] std::string nextExperimentId() const;
 
     const ahs::app::ExperimentService& service_;
     RequestMapper mapper_;
     ResponseMapper responses_;
+    mutable std::size_t experimentCounter_;
 };
 
 } // namespace api

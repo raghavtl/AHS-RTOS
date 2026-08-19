@@ -424,12 +424,15 @@ TEST_F(ApiHttpTest, FileWorkloadMatchesInline) {
     EXPECT_EQ("VERIFIED", stringAt(fileDocument, {"feasibility", "verdict"}));
     EXPECT_EQ("examples/workloads/basic_workload.txt",
               stringAt(fileDocument, {"workload_source"}));
-    // The two responses differ only in workload_source; everything else
-    // (workload, analysis, execution) must be byte-identical.
+    // The two responses differ only in workload_source and the
+    // per-run experiment identity; everything else (workload, analysis,
+    // execution) must be byte-identical.
     JsonValue inlineNormalized = inlineDocument;
     inlineNormalized.put("workload_source", JsonValue::makeString("same"));
+    inlineNormalized.put("experiment_id", JsonValue::makeString("EXP-000"));
     JsonValue fileNormalized = fileDocument;
     fileNormalized.put("workload_source", JsonValue::makeString("same"));
+    fileNormalized.put("experiment_id", JsonValue::makeString("EXP-000"));
     EXPECT_EQ(inlineNormalized.serialize(), fileNormalized.serialize());
 }
 
@@ -784,8 +787,20 @@ TEST_F(ApiHttpTest, ResponsesAreDeterministic) {
     const HttpRawResponse second = post(port_, referenceRequest());
     ASSERT_EQ(200, first.status);
     ASSERT_EQ(200, second.status);
-    EXPECT_EQ(first.body, second.body);
-    EXPECT_EQ(first.body.size(), second.body.size());
+    // The experiment correlation identity is unique per run by design;
+    // strip it before comparing the authoritative documents.
+    const JsonValue firstDocument = parseBody(first.body);
+    const JsonValue secondDocument = parseBody(second.body);
+    JsonValue firstNormalized = firstDocument;
+    firstNormalized.put("experiment_id", JsonValue::makeString("EXP-000"));
+    JsonValue secondNormalized = secondDocument;
+    secondNormalized.put("experiment_id", JsonValue::makeString("EXP-000"));
+    EXPECT_EQ(firstNormalized.serialize(), secondNormalized.serialize());
+    EXPECT_EQ(firstNormalized.serialize().size(),
+              secondNormalized.serialize().size());
+    // Distinct identities prove the correlation layer increments.
+    EXPECT_NE(stringAt(firstDocument, {"experiment_id"}),
+              stringAt(secondDocument, {"experiment_id"}));
 }
 
 TEST_F(ApiHttpTest, ServerStaysHealthyAfterErrors) {

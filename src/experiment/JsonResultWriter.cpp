@@ -156,6 +156,11 @@ void writeExperimentJson(std::ostream& out,
     out << "\"scheduler\":";
     jsonString(out, data.run.scheduler);
     out << ",";
+    if (!data.experimentId.empty()) {
+        out << "\"experiment_id\":";
+        jsonString(out, data.experimentId);
+        out << ",";
+    }
     out << "\"quantum\":";
     out << data.run.quantum;
     out << ",";
@@ -490,7 +495,30 @@ void writeExperimentJson(std::ostream& out,
         out << ",\"max_ready\":" << result.globalQueueMaxLength();
         out << ",\"successful_enqueues\":"
             << result.globalQueueTotalEnqueues();
-        out << "}";
+        out << "},";
+        out << "\"events\":[";
+        bool firstEventEntry = true;
+        for (const TraceEvent& event : result.trace()) {
+            if (!firstEventEntry) {
+                out << ",";
+            }
+            out << "{";
+            out << "\"time\":" << event.startTime << ",";
+            out << "\"type\":";
+            jsonString(out, eventCountName(event.type));
+            if (event.taskId.has_value()) {
+                out << ",\"task\":" << *event.taskId;
+            }
+            if (event.coreId.has_value()) {
+                out << ",\"core\":" << *event.coreId;
+            }
+            if (event.targetCoreId.has_value()) {
+                out << ",\"target_core\":" << *event.targetCoreId;
+            }
+            out << "}";
+            firstEventEntry = false;
+        }
+        out << "]";
         out << "}";
     }
 

@@ -36,12 +36,13 @@ ResultAdapter::toJsonExperimentData(const ExperimentResult& result) const {
 }
 
 bool ResultAdapter::writePhase18Json(const ExperimentResult& result,
-                                     std::ostream& out) const {
+                                     std::ostream& out,
+                                     const std::string& experimentId) const {
     if (!result.jsonSerializable()) {
         return false;
     }
-    const ahs::experiment::JsonExperimentData data =
-        toJsonExperimentData(result);
+    ahs::experiment::JsonExperimentData data = toJsonExperimentData(result);
+    data.experimentId = experimentId;
     const ahs::ExecutionResult execution =
         result.engineResult.value_or(ahs::ExecutionResult{});
     ahs::experiment::writeExperimentJson(out, *result.workloadSnapshot,

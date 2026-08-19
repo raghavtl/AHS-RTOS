@@ -327,7 +327,20 @@ TEST_F(DashboardHttpTest, ExperimentAndDashboardRoundTripIsStable) {
     const HttpRawResponse second = post(port_, request);
     ASSERT_EQ(200, first.status);
     ASSERT_EQ(200, second.status);
-    EXPECT_EQ(first.body, second.body);
+    // Each successful registration consumes a unique EXP-### identity by
+    // design; the two documents must otherwise be byte-identical.
+    {
+        ahs::api::JsonParseError unused;
+        ahs::api::JsonValue firstDocument;
+        ASSERT_TRUE(ahs::api::parseJson(first.body, firstDocument, unused));
+        ahs::api::JsonValue secondDocument;
+        ASSERT_TRUE(ahs::api::parseJson(second.body, secondDocument, unused));
+        firstDocument.put("experiment_id",
+                          ahs::api::JsonValue::makeString("EXP-000"));
+        secondDocument.put("experiment_id",
+                           ahs::api::JsonValue::makeString("EXP-000"));
+        EXPECT_EQ(firstDocument.serialize(), secondDocument.serialize());
+    }
     EXPECT_EQ(200, get(port_, "/assets/js/main.js").status);
 }
 

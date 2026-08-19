@@ -37,7 +37,8 @@ HttpResponse errorFromResult(const ahs::app::ExperimentResult& result,
 } // namespace
 
 HttpResponse ResponseMapper::map(
-    const ahs::app::ExperimentResult& result) const {
+    const ahs::app::ExperimentResult& result,
+    const std::string& experimentId) const {
     switch (result.status) {
         case ahs::app::ExperimentResult::Status::SUCCESS: {
             if (!result.jsonSerializable()) {
@@ -47,7 +48,7 @@ HttpResponse ResponseMapper::map(
             }
             std::ostringstream body;
             const ahs::app::ResultAdapter adapter;
-            if (!adapter.writePhase18Json(result, body)) {
+            if (!adapter.writePhase18Json(result, body, experimentId)) {
                 return errorResponse(makeApiError(
                     500, "internal_error", "internal",
                     "The experiment result could not be serialized.", ""));

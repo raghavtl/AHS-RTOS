@@ -26,8 +26,12 @@ namespace api {
  */
 class ResponseMapper {
 public:
+    // `experimentId` is an API-session correlation label (EXP-###); when
+    // non-empty it is embedded in the success document so terminal and
+    // dashboard can reference the same authoritative execution.
     [[nodiscard]] HttpResponse map(
-        const ahs::app::ExperimentResult& result) const;
+        const ahs::app::ExperimentResult& result,
+        const std::string& experimentId = std::string()) const;
 };
 
 } // namespace api

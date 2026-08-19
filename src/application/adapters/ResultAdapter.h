@@ -20,8 +20,13 @@ namespace app {
 class ResultAdapter {
 public:
     // Writes one Phase 18 JSON document for a serializable result.
+    // `experimentId` is an API-session correlation label (EXP-###) embedded
+    // in the document; an empty value keeps the bytes identical to the
+    // standalone CLI output.
     [[nodiscard]] bool writePhase18Json(const ExperimentResult& result,
-                                        std::ostream& out) const;
+                                        std::ostream& out,
+                                        const std::string& experimentId =
+                                            std::string()) const;
 
 private:
     [[nodiscard]] ahs::experiment::JsonExperimentData toJsonExperimentData(

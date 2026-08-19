@@ -49,8 +49,11 @@ HttpResponse methodNotAllowed(const std::string& allow) {
 } // namespace
 
 ApiController::ApiController(const ahs::app::ExperimentService& service,
-                             const RequestMapper& mapper)
-    : service_(service), mapper_(mapper) {}
+                             const RequestMapper& mapper,
+                             std::size_t firstExperimentNumber)
+    : service_(service),
+      mapper_(mapper),
+      experimentCounter_(firstExperimentNumber) {}
 
 HttpResponse ApiController::handle(const HttpRequest& request) const {
     if (request.method == HttpMethod::GET) {
@@ -115,7 +118,25 @@ HttpResponse ApiController::handleExperiment(
     }
 
     const ahs::app::ExperimentResult result = service_.run(*requestModel);
-    return responses_.map(result);
+    // Only successful experiments consume an identity; failed runs map
+    // through the error envelope without one.
+    const std::string identity =
+        result.status == ahs::app::ExperimentResult::Status::SUCCESS
+            ? nextExperimentId()
+            : std::string();
+    return responses_.map(result, identity);
+}
+
+std::string ApiController::nextExperimentId() const {
+    // Stable, sequential, session-scoped correlation identity. The server
+    // is single-threaded so this increments deterministically per request;
+    // the engine itself owns no identity concept.
+    const std::size_t number = experimentCounter_++;
+    const std::string digits =
+        number < 1000 ? (number < 100 ? (number < 10 ? "00" : "0")
+                                      : "")
+                      : "";
+    return "EXP-" + digits + std::to_string(number);
 }
 
 HttpResponse ApiController::health() const {

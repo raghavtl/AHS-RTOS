@@ -783,6 +783,31 @@ target_compile_definitions(AHS-RTOS-API PRIVATE
     AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(AHS-RTOS-API PRIVATE ws2_32)
 
+# ----------------------------------------------------------------------------
+# Phase 22: terminal control (ahsctl) + its integration tests
+# ----------------------------------------------------------------------------
+add_executable(AHS-CTL
+    tools/ahsctl/main.cpp
+    src/api/ApiJson.cpp
+)
+target_include_directories(AHS-CTL PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_compile_definitions(AHS-CTL PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(AHS-CTL PRIVATE ws2_32)
+
+add_executable(AhsCtlTest
+    tests/cli/AhsCtlTest.cpp
+)
+target_include_directories(AhsCtlTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                          ${CMAKE_SOURCE_DIR})
+target_compile_definitions(AhsCtlTest PRIVATE
+    AHS_RTOS_API_BINARY="$<TARGET_FILE:AHS-RTOS-API>"
+    AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
+target_link_libraries(AhsCtlTest PRIVATE gtest_main ws2_32)
+
+gtest_discover_tests(AhsCtlTest)
+
 add_executable(Phase20ApiTest
     tests/api/ApiJsonTest.cpp
     tests/api/RequestMapperTest.cpp

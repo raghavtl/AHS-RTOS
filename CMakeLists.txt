@@ -788,6 +788,8 @@ target_link_libraries(AHS-RTOS-API PRIVATE ws2_32)
 # ----------------------------------------------------------------------------
 add_executable(AHS-CTL
     tools/ahsctl/main.cpp
+    tools/ahsctl/terminal.cpp
+    tools/ahsctl/report.cpp
     src/api/ApiJson.cpp
 )
 target_include_directories(AHS-CTL PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}

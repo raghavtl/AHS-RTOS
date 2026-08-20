@@ -1,0 +1,88 @@
+/*
+ * AHS-RTOS control terminal - report module.
+ *
+ * Renders the master terminal demonstration from the authoritative Phase 18
+ * document the REST API returned for the recorded experiment, and provides
+ * the deterministic scheduler-comparison engine shared by the `compare`
+ * command and the report's section 14.
+ *
+ * This module is PURE PRESENTATION over authoritative data:
+ *   - every number is read from the recorded JSON document (engine result);
+ *   - queue snapshots and timeline rows are derived deterministically from
+ *     the recorded event stream and explicitly labelled as reconstructed;
+ *   - nothing is estimated, sampled or fabricated, and no scheduling logic
+ *     is duplicated here (comparison rows come from real engine runs).
+ */
+
+#ifndef AHS_CTL_REPORT_H_
+#define AHS_CTL_REPORT_H_
+
+#include <functional>
+#include <iosfwd>
+#include <string>
+#include <vector>
+
+#include "util.h"
+
+namespace ctl {
+namespace report {
+
+// One per-scheduler outcome of a real engine run of the staged workload.
+struct ComparisonRow {
+    std::string scheduler;
+    std::string resolved;
+    bool error = false;
+    bool skipped = false;
+    std::string message;
+    double score = 0.0;
+    long long deadlineMisses = 0;
+    long long totalTime = 0;
+    long long migrations = 0;
+    long long steals = 0;
+    long long contextSwitches = 0;
+    double capacityUtilization = 0.0;
+    long long completed = 0;
+    bool evaluable = false;
+};
+
+// Result of one engine run as observed through the API.
+struct ApiRunResult {
+    bool ok = false;
+    int status = 0;
+    std::string transportError;
+    std::string code;
+    std::string field;
+    JsonValue document;
+};
+
+// Executes one experiment for a given scheduler via the caller-provided
+// mechanism (the command layer owns the staged request and HTTP transport).
+using ApiRunner =
+    std::function<ApiRunResult(const std::string& scheduler, long long cores)>;
+
+// Runs the same staged workload across `schedulers` (real engine runs).
+// When `silent` is false, one progress line is printed per run.
+std::vector<ComparisonRow> buildComparison(const ApiRunner& runner,
+                                           const std::vector<std::string>&
+                                               schedulers,
+                                           long long cores,
+                                           std::ostream& log,
+                                           bool silent);
+
+// Renders the RESULTS table and the BEST FOR THIS WORKLOAD verdict.
+void printComparisonOutcome(const std::vector<ComparisonRow>& rows,
+                            std::ostream& out);
+
+// Whether the recorded document skipped execution (empty or excluded
+// workload) - causes execution-dependent sections to render a placeholder.
+bool executionSkipped(const JsonValue& doc);
+
+// Renders the complete master demonstration for the recorded document.
+// `comparisonRows` is optional; section 14 is rendered from it when present.
+void renderReport(const JsonValue& doc,
+                  const std::vector<ComparisonRow>& comparisonRows);
+
+}  // namespace report
+}  // namespace ctl
+
+#endif  // AHS_CTL_REPORT_H_

@@ -455,6 +455,108 @@ bool saveResult(const Config& config, const std::string& document) {
     return writeFile(pathOf(config, "result.json"), document);
 }
 
+// A staged request is the identity of the operator's current workload.  A
+// result from an earlier request must never be presented as the result of the
+// current request.  Invalidate the stored result whenever the staged request
+// changes or a new execution is attempted.
+bool invalidateResult(const Config& config) {
+    const std::string resultPath = pathOf(config, "result.json");
+    if (std::remove(resultPath.c_str()) == 0) {
+        return true;
+    }
+    // std::remove also reports failure when the file does not exist.  That is
+    // already the desired state.
+    return readFile(resultPath).empty();
+}
+
+std::string canonicalSchedulerId(const std::string& scheduler) {
+    if (scheduler == "phase16" || scheduler == "phase17" ||
+        scheduler == "gedf") {
+        return "gedf";
+    }
+    return scheduler;
+}
+
+bool resultMatchesRequest(const StagedRequest& request,
+                          const ahs::api::JsonValue& result) {
+    const std::string resultScheduler =
+        canonicalSchedulerId(stringOf(at(result, {"scheduler"})));
+    const std::string requestedScheduler =
+        canonicalSchedulerId(request.scheduler);
+    const long long resultCores = intOf(at(result, {"core_count"}), -1);
+    if (resultScheduler != requestedScheduler || resultCores != request.cores) {
+        return false;
+    }
+
+    const ahs::api::JsonValue* workload = at(result, {"workload"});
+    const ahs::api::JsonValue* resultTasks =
+        workload != nullptr ? at(*workload, {"tasks"}) : nullptr;
+    if (resultTasks == nullptr || !resultTasks->isArray() ||
+        resultTasks->asArray()->size() != request.tasks.size()) {
+        return false;
+    }
+
+    const auto& array = *resultTasks->asArray();
+    for (const TaskSpec& expected : request.tasks) {
+        const ahs::api::JsonValue* found = nullptr;
+        for (const ahs::api::JsonValue& candidate : array) {
+            if (intOf(candidate.find("id"), -1) == expected.id) {
+                found = &candidate;
+                break;
+            }
+        }
+        if (found == nullptr ||
+            intOf(found->find("arrival"), -1) != expected.arrival ||
+            intOf(found->find("priority"), -1) != expected.priority ||
+            intOf(found->find("deadline"), -1) != expected.deadline ||
+            intOf(found->find("period"), -1) != expected.period ||
+            intOf(found->find("wcet"), -1) != expected.wcet) {
+            return false;
+        }
+
+        const ahs::api::JsonValue* phases = found->find("phases");
+        if (phases == nullptr || !phases->isArray() ||
+            phases->asArray()->size() != expected.phases.size()) {
+            return false;
+        }
+        const auto& phaseArray = *phases->asArray();
+        for (std::size_t i = 0; i < expected.phases.size(); ++i) {
+            const Phase& phase = expected.phases[i];
+
+            // The CLI stores phase types using the operator-facing spelling
+            // ("cpu"/"io"), while the authoritative engine normalizes them to
+            // ("CPU"/"IO").  Phase identity is case-insensitive; duration and
+            // ordering remain exact.  This prevents a valid engine result from
+            // being incorrectly classified as stale.
+            std::string resultPhaseType =
+                stringOf(phaseArray[i].find("type"));
+            std::string expectedPhaseType = phase.type;
+
+            std::transform(
+                resultPhaseType.begin(),
+                resultPhaseType.end(),
+                resultPhaseType.begin(),
+                [](unsigned char ch) {
+                    return static_cast<char>(std::tolower(ch));
+                });
+
+            std::transform(
+                expectedPhaseType.begin(),
+                expectedPhaseType.end(),
+                expectedPhaseType.begin(),
+                [](unsigned char ch) {
+                    return static_cast<char>(std::tolower(ch));
+                });
+
+            if (resultPhaseType != expectedPhaseType ||
+                intOf(phaseArray[i].find("duration"), -1) != phase.duration) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // Console helpers
 // ---------------------------------------------------------------------------
@@ -917,6 +1019,7 @@ int commandTaskCreate(const Config& config, const Args& args) {
                   << std::endl;
         return 1;
     }
+    invalidateResult(config);
 
     std::cout << "AHS-RTOS" << std::endl;
     std::cout << "TASK CREATED (staged in the operator session)" << std::endl;
@@ -974,7 +1077,12 @@ int commandTaskClear(const Config& config) {
     StagedRequest request;
     loadRequest(config, request);
     request.tasks.clear();
-    saveRequest(config, request);
+    if (!saveRequest(config, request)) {
+        std::cout << "STATE ERROR: could not write the session request."
+                  << std::endl;
+        return 1;
+    }
+    invalidateResult(config);
     std::cout << "TASK POOL CLEARED" << std::endl;
     std::cout << "Scheduler : " << request.scheduler << std::endl;
     std::cout << "Cores     : " << request.cores << std::endl;
@@ -1121,7 +1229,9 @@ int commandSchedulerAnalyze(const Config& config, HttpClient& client) {
             std::cout << "  Reason    : "
                       << stringOf(at(*candidate, {"reason"})) << std::endl;
             std::cout << "  Utilization: "
-                      << intOf(at(*candidate, {"utilization"})) << std::endl;
+                      << std::fixed << std::setprecision(3)
+                      << doubleOf(at(*candidate, {"utilization"}))
+                      << std::defaultfloat << std::endl;
         }
     }
     const ahs::api::JsonValue* gedf =
@@ -1132,8 +1242,10 @@ int commandSchedulerAnalyze(const Config& config, HttpClient& client) {
                   << std::endl;
         std::cout << "  Reason    : " << stringOf(at(*gedf, {"reason"}))
                   << std::endl;
-        std::cout << "  Utilization: " << intOf(at(*gedf, {"utilization"}))
-                  << std::endl;
+        std::cout << "  Utilization: "
+                  << std::fixed << std::setprecision(3)
+                  << doubleOf(at(*gedf, {"utilization"}))
+                  << std::defaultfloat << std::endl;
     }
 
     const ahs::api::JsonValue* recommendation =
@@ -1215,6 +1327,11 @@ int commandExperimentRun(const Config& config, HttpClient& client,
             return 3;
         }
     }
+
+    // A new execution attempt supersedes any previous result, even when the
+    // API is unreachable or rejects the request.  This prevents report/status
+    // from accidentally showing an older experiment as the current run.
+    invalidateResult(config);
 
     const ahs::api::JsonValue payload = requestToJson(request);
     const HttpResult http = client.postExperiment(payload.serialize() + "\n");
@@ -1642,6 +1759,25 @@ int commandReport(const Config& config, HttpClient& client,
         std::cout << "RECORDED RESULT CORRUPT" << std::endl;
         std::cout << "Delete " << pathOf(config, "result.json")
                   << " and rerun." << std::endl;
+        return 1;
+    }
+
+    StagedRequest currentRequest;
+    if (!loadRequest(config, currentRequest) || currentRequest.tasks.empty()) {
+        std::cout << "NO CURRENT EXPERIMENT RESULT" << std::endl;
+        std::cout << "Reason : the staged task request is empty or unavailable."
+                  << std::endl;
+        std::cout << "The stored result was not displayed." << std::endl;
+        return 1;
+    }
+    if (!resultMatchesRequest(currentRequest, parsed)) {
+        std::cout << "STALE EXPERIMENT RESULT" << std::endl;
+        std::cout << "Reason : the stored result does not match the current staged request."
+                  << std::endl;
+        std::cout << "The previous result was not displayed." << std::endl;
+        std::cout << "Run 'ahsctl experiment run' to create a current authoritative result."
+                  << std::endl;
+        invalidateResult(config);
         return 1;
     }
 

@@ -77,10 +77,20 @@ void printComparisonOutcome(const std::vector<ComparisonRow>& rows,
 // workload) - causes execution-dependent sections to render a placeholder.
 bool executionSkipped(const JsonValue& doc);
 
-// Renders the complete master demonstration for the recorded document.
-// `comparisonRows` is optional; section 14 is rendered from it when present.
+// Rendering the complete master demonstration for the recorded document.
+// `comparisonRows` is optional ({@link section 13}); it is rendered from it
+// when present.
 void renderReport(const JsonValue& doc,
                   const std::vector<ComparisonRow>& comparisonRows);
+
+/*
+ * Report eligibility gate (checked BEFORE any report content is rendered).
+ *
+ * Returns an empty string when the recorded document is eligible for a full
+ * report; otherwise a full explanation of the rejecting condition, suitable
+ * for a rejection page. The command layer prints the rejection and stops.
+ */
+std::string reportEligibilityFailure(const JsonValue& doc);
 
 }  // namespace report
 }  // namespace ctl

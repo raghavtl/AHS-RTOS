@@ -27,6 +27,7 @@
 #include <windows.h>
 
 #include "src/api/ApiJson.h"
+#include "src/application/SchedulerNames.h"
 
 namespace ctl {
 
@@ -137,6 +138,20 @@ inline std::string eventTypeName(const std::string& type) {
     };
     const auto found = names.find(type);
     return found == names.end() ? type : found->second;
+}
+
+// Centralized scheduler display name mapping - delegates to the single
+// authoritative naming source shared with the engine and the dashboard
+// (src/application/SchedulerNames.h). No separate id->name table lives in
+// the terminal.
+inline std::string schedulerDisplayName(const std::string& identifier) {
+    return ahs::app::schedulerDisplayName(identifier);
+}
+
+// Maps any operator-facing scheduler spelling onto the identifier the
+// engine accepts for POST /experiments (public "gedf" -> engine "phase17").
+inline std::string apiSchedulerId(const std::string& identifier) {
+    return ahs::app::apiSchedulerId(identifier);
 }
 
 // Returns the node at `path` under `root`, or nullptr when absent.

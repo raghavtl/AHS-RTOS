@@ -308,10 +308,46 @@ TEST_F(ApiHttpTest, HealthIgnoresQueryString) {
     EXPECT_EQ("{\"status\":\"ok\"}\n", response.body);
 }
 
+TEST_F(ApiHttpTest, SchedulersEndpointServesThePublicCatalog) {
+    const HttpRawResponse response = get(port_, "/schedulers");
+    ASSERT_EQ(200, response.status) << response.body;
+    EXPECT_EQ("application/json; charset=utf-8",
+              response.headers.at("content-type"));
+    const JsonValue document = parseBody(response.body);
+    const JsonValue* schedulers = at(document, {"schedulers"});
+    ASSERT_NE(nullptr, schedulers);
+    ASSERT_TRUE(schedulers->isArray());
+    // The catalog is the operator-facing set - never phaseNN aliases.
+    std::vector<std::string> ids;
+    EXPECT_EQ(11, schedulers->size());
+    for (const JsonValue& entry : *schedulers->asArray()) {
+        const std::string* id = entry.find("id")->asString();
+        ASSERT_NE(nullptr, id);
+        ASSERT_NE(nullptr, entry.find("name")->asString());
+        EXPECT_FALSE(id->substr(0, 5) == "phase")
+            << "the public catalog must not expose phaseNN ids: " << *id;
+        ids.push_back(*id);
+    }
+    EXPECT_EQ("lowestid", ids[0]);
+    EXPECT_EQ("gedf", ids.back());
+    // POSTing the public G-EDF id must resolve to the engine's global EDF.
+    const std::string body =
+        "{\"scheduler\":\"gedf\",\"cores\":1,\"workload\":{\"tasks\":["
+        "{\"id\":1,\"arrival\":0,\"priority\":1,\"deadline\":10,"
+        "\"period\":10,\"wcet\":3,"
+        "\"phases\":[{\"type\":\"CPU\",\"duration\":3}]}]}}";
+    const HttpRawResponse runResponse = post(port_, body);
+    ASSERT_EQ(200, runResponse.status) << runResponse.body;
+    const JsonValue runDocument = parseBody(runResponse.body);
+    EXPECT_EQ("gedf", stringAt(runDocument, {"scheduler"}));
+    EXPECT_EQ("phase17", stringAt(runDocument, {"mode"}));
+}
+
 TEST_F(ApiHttpTest, UnknownPathsAreNotFound) {
     EXPECT_EQ(404, get(port_, "/nope").status);
     EXPECT_EQ(404, get(port_, "/health/").status);
     EXPECT_EQ(404, get(port_, "/experiments/").status);
+    EXPECT_EQ(404, get(port_, "/schedulers/").status);
 }
 
 // ---------------------------------------------------------------------------
@@ -503,8 +539,8 @@ TEST_F(ApiHttpTest, FileWorkloadMatchesInline) {
 TEST_F(ApiHttpTest, EverySupportedSchedulerServes) {
     const char* schedulers[] = {
         "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf",
-        "rm", "adaptive", "hybrid", "phase13", "phase14", "phase15",
-        "phase16", "phase17",
+        "rm", "adaptive", "hybrid", "gedf", "phase13", "phase14",
+        "phase15", "phase16", "phase17",
     };
     for (const char* scheduler : schedulers) {
         const std::string body =
@@ -529,7 +565,16 @@ TEST_F(ApiHttpTest, EverySupportedSchedulerServes) {
         EXPECT_EQ(200, response.status)
             << "scheduler " << scheduler << ": " << response.body;
         const JsonValue document = parseBody(response.body);
-        EXPECT_EQ(scheduler, stringAt(document, {"mode"}));
+        // mode is the engine identifier; every global-EDF spelling (gedf,
+        // the historic phase16 id, and the phase17 engine id) resolves to
+        // the engine's single canonical global-EDF id (phase17).
+        const bool globalEdf =
+            std::string(scheduler) == "gedf" ||
+            std::string(scheduler) == "phase16" ||
+            std::string(scheduler) == "phase17";
+        const std::string expectedMode =
+            globalEdf ? "phase17" : scheduler;
+        EXPECT_EQ(expectedMode, stringAt(document, {"mode"}));
         EXPECT_EQ(3, intAt(document, {"workload", "task_count"}));
     }
 }

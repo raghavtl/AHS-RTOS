@@ -1,5 +1,4 @@
 #include "terminal.h"
-
 #include <algorithm>
 #include <cmath>
 #include <string>

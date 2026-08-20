@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "../SchedulerNames.h"
 #include "../../realtime/SchedulabilityAnalyzer.h"
 #include "../../scheduler/HybridScheduler.h"
 #include "../../scheduler/EDFScheduler.h"
@@ -39,6 +40,11 @@ std::optional<SchedulerId> parseSchedulerId(const std::string& name) {
     if (name == "phase15") return SchedulerId::PHASE15;
     if (name == "phase16") return SchedulerId::PHASE16;
     if (name == "phase17") return SchedulerId::PHASE17;
+    // Public spelling of the global EDF scheduler (single source of truth:
+    // ahs::app::SchedulerNames).
+    if (name == "gedf" || name == "g-edf" || name == "global-edf") {
+        return SchedulerId::PHASE17;
+    }
     return std::nullopt;
 }
 
@@ -69,9 +75,18 @@ bool isHybridBased(SchedulerId id) {
 }
 
 std::vector<std::string> SchedulerAdapter::supportedSchedulers() {
-    return {"lowestid", "fcfs",   "sjf",    "priority", "rr",
-            "rr4",      "edf",    "rm",     "adaptive", "hybrid",
-            "phase13",  "phase14", "phase15", "phase16", "phase17"};
+    // The complete accepted identifier set: the public scheduler ids plus
+    // the historic engine aliases retained for API compatibility.  Derived
+    // from the single authoritative naming header.
+    std::vector<std::string> identifiers;
+    for (const SchedulerDescriptor& entry : publicSchedulers()) {
+        identifiers.push_back(entry.id);
+    }
+    for (const char* alias : {"phase13", "phase14", "phase15", "phase16",
+                              "phase17"}) {
+        identifiers.push_back(alias);
+    }
+    return identifiers;
 }
 
 SchedulerPlan SchedulerAdapter::build(const Workload& workload,

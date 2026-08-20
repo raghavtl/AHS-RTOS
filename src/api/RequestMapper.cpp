@@ -10,6 +10,7 @@
 
 #include "../application/adapters/SchedulerAdapter.h"
 #include "../application/adapters/WorkloadAdapter.h"
+#include "../application/SchedulerNames.h"
 #include "../execution/ExecutionEngine.h"
 
 namespace ahs {
@@ -281,12 +282,19 @@ std::optional<ahs::app::ExperimentRequest> RequestMapper::map(
         return std::nullopt;
     }
     if (!ahs::app::parseSchedulerId(*schedulerName).has_value()) {
+        std::string supported;
+        const std::vector<ahs::app::SchedulerDescriptor> catalog =
+            ahs::app::publicSchedulers();
+        for (std::size_t i = 0; i < catalog.size(); ++i) {
+            if (i > 0) {
+                supported += ", ";
+            }
+            supported += catalog[i].id;
+        }
         error = makeApiError(
             400, "invalid_scheduler", "validation",
             "Unknown scheduler '" + *schedulerName +
-                "'. Supported schedulers: lowestid, fcfs, sjf, priority, "
-                "rr, rr4, edf, rm, adaptive, hybrid, phase13, phase14, "
-                "phase15, phase16, phase17.",
+                "'. Supported schedulers: " + supported + ".",
             "scheduler");
         return std::nullopt;
     }

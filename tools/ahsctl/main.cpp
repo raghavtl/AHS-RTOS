@@ -470,11 +470,10 @@ bool invalidateResult(const Config& config) {
 }
 
 std::string canonicalSchedulerId(const std::string& scheduler) {
-    if (scheduler == "phase16" || scheduler == "phase17" ||
-        scheduler == "gedf") {
-        return "gedf";
-    }
-    return scheduler;
+    // Normalizes every accepted spelling (phase16, phase17, gedf, g-edf,
+    // global-edf) to the single engine identifier for stored-result
+    // equivalence checks. Single source of truth: SchedulerNames.h.
+    return ctl::apiSchedulerId(scheduler);
 }
 
 bool resultMatchesRequest(const StagedRequest& request,
@@ -714,7 +713,7 @@ bool parsePhases(const std::string& spec, std::vector<Phase>& phases) {
 
 int printUsage() {
     std::cout
-        << "AHS-RTOS control terminal (ahsctl, Phase 22)\n"
+        << "AHS-RTOS control terminal (ahsctl)\n"
         << "\n"
         << "Usage:\n"
         << "  ahsctl [--api-url http://127.0.0.1:PORT] [--state-dir DIR]\n"
@@ -735,11 +734,11 @@ int printUsage() {
         << "  task list                    list staged tasks\n"
         << "  task clear                   remove all staged tasks\n"
         << "  workload classify            engine WorkloadClassifier result\n"
-        << "  scheduler analyze            EDF / RM / G-EDF + recommendation\n"
-        << "  scheduler list               print the supported scheduler ids\n"
+        << "  scheduler analyze            EDF / Rate Monotonic / G-EDF + recommendation\n"
+        << "  scheduler list               print the supported scheduler names\n"
         << "  experiment run <options>     run the staged request (POST)\n"
         << "      [--scheduler S] [--cores N] [--name N] [--quantum Q]\n"
-        << "      [--json]                 print the raw Phase 18 document\n"
+        << "      [--json]                 print the raw JSON document\n"
         << "  experiment status            summary of the last recorded run\n"
         << "  queue status                 queue statistics of the last run\n"
         << "  cores status                 per-core diagnostics (last run)\n"
@@ -749,11 +748,7 @@ int printUsage() {
         << "  compare --schedulers a,b,c   same workload across schedulers\n"
         << "      [--cores N]\n"
         << "  report [--compare a,b,c]     master terminal demonstration of\n"
-        << "      [--cores N]              the recorded experiment (section 14\n"
-        << "                               populated by live engine runs)\n"
-        << "\n"
-        << "Supported schedulers: lowestid fcfs sjf priority rr rr4 edf rm\n"
-        << "  adaptive hybrid phase13 phase14 phase15 phase16 phase17\n"
+        << "      [--cores N]              the recorded experiment\n"
         << "\n"
         << "The terminal is an OPERATOR view of the same authoritative\n"
         << "execution the dashboard visualizes: experiment and task ids\n"
@@ -925,14 +920,28 @@ int commandStatus(const Config& config, HttpClient& client) {
 int commandSchedulerList() {
     std::cout << "SUPPORTED SCHEDULERS" << std::endl;
     line();
-    std::cout << "lowestid   fcfs       sjf        priority   rr\n"
-              << "rr4        edf        rm         adaptive   hybrid\n"
-              << "phase13    phase14    phase15    phase16    phase17\n"
-              << std::endl;
-    std::cout << "phase16/phase17 are the global G-EDF schedulers; the"
-              << std::endl;
-    std::cout << "dashboard default and the CLI default is phase17."
-              << std::endl;
+    // One source of truth: the engine's public scheduler catalog
+    // (src/application/SchedulerNames.h). phaseNN aliases are accepted by
+    // the API for compatibility but never advertised to operators.
+    const std::vector<ahs::app::SchedulerDescriptor> catalog =
+        ahs::app::publicSchedulers();
+    for (std::size_t row = 0;; row += 3) {
+        bool any = false;
+        std::ostringstream cells;
+        for (std::size_t col = 0; col < 3; ++col) {
+            const std::size_t index = row + col;
+            if (index < catalog.size()) {
+                cells << std::setw(19) << std::left
+                      << catalog[index].name;
+                any = true;
+            }
+        }
+        if (!any) {
+            break;
+        }
+        std::cout << cells.str() << std::endl;
+    }
+    std::cout << std::endl;
     return 0;
 }
 
@@ -1177,8 +1186,10 @@ int commandWorkloadClassify(const Config& config, HttpClient& client) {
 bool schedulerRequiresPositivePeriods(const std::string& scheduler) {
     // Schedulers/commands that perform real-time schedulability analysis
     // require positive periods on periodic tasks.
-    if (scheduler == "adaptive" || scheduler == "phase17" ||
-        scheduler == "edf" || scheduler == "rm" || scheduler == "gedf") {
+    if (scheduler == "adaptive" || scheduler == "phase16" ||
+        scheduler == "phase17" || scheduler == "edf" || scheduler == "rm" ||
+        scheduler == "gedf" || scheduler == "g-edf" ||
+        scheduler == "global-edf") {
         return true;
     }
     return false;
@@ -1237,7 +1248,7 @@ int commandSchedulerAnalyze(const Config& config, HttpClient& client) {
     const ahs::api::JsonValue* gedf =
         at(*phase17, {"analysis", "gedf"});
     if (gedf != nullptr) {
-        std::cout << "gedf (G-EDF, " << cores << " cores)" << std::endl;
+        std::cout << "G-EDF (global EDF, " << cores << " cores)" << std::endl;
         std::cout << "  Status    : " << stringOf(at(*gedf, {"status"}))
                   << std::endl;
         std::cout << "  Reason    : " << stringOf(at(*gedf, {"reason"}))
@@ -1287,7 +1298,8 @@ int commandExperimentRun(const Config& config, HttpClient& client,
 
     const auto scheduler = args.flag("scheduler");
     if (scheduler.has_value()) {
-        request.scheduler = *scheduler;
+        // Normalize operator spellings (gedf, g-edf) onto the engine id.
+        request.scheduler = ctl::apiSchedulerId(*scheduler);
     }
     const auto cores = args.flagInt("cores");
     if (cores.has_value() && *cores >= 1 && *cores <= 64) {
@@ -1714,7 +1726,7 @@ int commandCompare(const Config& config, HttpClient& client,
 
     auto runner = [&](const std::string& scheduler, long long runCores) {
         StagedRequest run = request;
-        run.scheduler = scheduler;
+        run.scheduler = ctl::apiSchedulerId(scheduler);
         run.cores = runCores;
         const ahs::api::JsonValue payload = requestToJson(run);
         const HttpResult http =
@@ -1781,6 +1793,23 @@ int commandReport(const Config& config, HttpClient& client,
         return 1;
     }
 
+    // REPORT ELIGIBILITY GATE - nothing renders unless the recorded document
+    // is eligible for a full report (engine accepted the request, the
+    // scheduler ran, the required engine capabilities exist, the workload is
+    // non-empty, and real-time periods are positive).
+    const std::string gateFailure = report::reportEligibilityFailure(parsed);
+    if (!gateFailure.empty()) {
+        std::cout << "REPORT ELIGIBILITY REJECTED" << std::endl;
+        line();
+        std::cout << "Reason : " << gateFailure << "." << std::endl;
+        std::cout << "Remedy : run 'ahsctl experiment run' with the current "
+                     "staged request"
+                  << std::endl;
+        std::cout << "         to record an eligible authoritative result."
+                  << std::endl;
+        return 3;
+    }
+
     std::vector<report::ComparisonRow> comparisonRows;
     const auto schedulersSpec = args.flag("compare");
     if (schedulersSpec.has_value()) {
@@ -1814,7 +1843,7 @@ int commandReport(const Config& config, HttpClient& client,
 
         auto runner = [&](const std::string& scheduler, long long runCores) {
             StagedRequest run = request;
-            run.scheduler = scheduler;
+            run.scheduler = ctl::apiSchedulerId(scheduler);
             run.cores = runCores;
             const ahs::api::JsonValue payload = requestToJson(run);
             const HttpResult http =

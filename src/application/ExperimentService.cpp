@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "ExperimentValidator.h"
+#include "SchedulerNames.h"
 #include "adapters/AnalysisAdapter.h"
 #include "adapters/ExecutionAdapter.h"
 #include "adapters/SchedulerAdapter.h"
@@ -144,7 +145,10 @@ ExperimentResult ExperimentService::run(
                    ? plan.recommendation->schedulerKey()
                    : plan.requestedName);
     result.quantum = plan.quantum;
-    result.jsonRunMode = plan.requestedName;
+    // "mode" reports the engine identifier: public spellings such as
+    // gedf / g-edf / global-edf are normalized to the engine's single
+    // global-EDF id (phase17) before presentation.
+    result.jsonRunMode = apiSchedulerId(plan.requestedName);
     result.jsonRunScheduler = result.resolvedScheduler;
     result.jsonRunQuantum = plan.quantum;
     result.jsonHybridValid = plan.hybridDecision.has_value();

@@ -2523,64 +2523,151 @@
 
   /*
    * ---------------------------------------------------------------
-   * SCHEDULER REFERENCE
+   * SCHEDULER CATALOG
    * ---------------------------------------------------------------
    *
-   * The exact scheduler identifiers accepted by the Phase 20 REST
-   * API (SchedulerAdapter::parseSchedulerId).  Display labels are
-   * presentation-only.
+   * The public scheduler set advertised by the engine.  The server
+   * is the authority: main.js fetches GET /schedulers at startup and
+   * refreshes this catalog via AhsModel.refreshSchedulers().  Until
+   * that response arrives (or when it fails) this static mirror of the
+   * engine catalog keeps the UI fully functional.
    */
 
-  var SCHEDULER_IDS = [
-    "lowestid",
-    "fcfs",
-    "sjf",
-    "priority",
-    "rr",
-    "rr4",
-    "edf",
-    "rm",
-    "adaptive",
-    "hybrid",
-    "phase13",
-    "phase14",
-    "phase15",
-    "phase16",
-    "phase17"
+  var SCHEDULER_CATALOG = [
+    { id: "lowestid", name: "Lowest-ID" },
+    { id: "fcfs", name: "FCFS" },
+    { id: "sjf", name: "SJF" },
+    { id: "priority", name: "Priority" },
+    { id: "rr", name: "Round Robin" },
+    { id: "rr4", name: "Round Robin (Q=4)" },
+    { id: "edf", name: "EDF" },
+    { id: "rm", name: "Rate Monotonic" },
+    { id: "adaptive", name: "Adaptive" },
+    { id: "hybrid", name: "Hybrid" },
+    { id: "gedf", name: "G-EDF" }
   ];
 
-  var SCHEDULER_LABELS = {
-    lowestid: "Lowest Task ID",
-    fcfs: "FCFS",
-    sjf: "SJF",
-    priority: "Priority",
-    rr: "Round Robin",
-    rr4: "Round Robin Q=4",
-    edf: "EDF",
-    rm: "Rate Monotonic",
-    adaptive: "Adaptive",
-    hybrid: "Hybrid",
-    phase13: "Phase 13",
-    phase14: "Phase 14",
-    phase15: "Phase 15",
-    phase16: "Phase 16",
-    phase17: "Global G-EDF"
-  };
+  var SCHEDULER_IDS = SCHEDULER_CATALOG.map(
+    function (entry) {
+      return entry.id;
+    }
+  );
+
+  var SCHEDULER_LABELS = {};
+
+  SCHEDULER_CATALOG.forEach(
+    function (entry) {
+      SCHEDULER_LABELS[entry.id] =
+        entry.name;
+    }
+  );
+
+  SCHEDULER_LABELS.phase13 = "Phase 13";
+  SCHEDULER_LABELS.phase14 = "Phase 14";
+  SCHEDULER_LABELS.phase15 = "Phase 15";
+  SCHEDULER_LABELS.phase17 = "G-EDF";
+
+  function rebuildCatalogIndexes() {
+    SCHEDULER_IDS = SCHEDULER_CATALOG.map(
+      function (entry) {
+        return entry.id;
+      }
+    );
+    SCHEDULER_LABELS = {};
+    SCHEDULER_CATALOG.forEach(
+      function (entry) {
+        SCHEDULER_LABELS[entry.id] =
+          entry.name;
+      }
+    );
+    SCHEDULER_LABELS.phase13 = "Phase 13";
+    SCHEDULER_LABELS.phase14 = "Phase 14";
+    SCHEDULER_LABELS.phase15 = "Phase 15";
+    SCHEDULER_LABELS.phase17 = "G-EDF";
+  }
+
+  function refreshSchedulers(catalog) {
+    if (
+      !Array.isArray(catalog) ||
+      catalog.length === 0
+    ) {
+      return false;
+    }
+
+    var next = [];
+
+    catalog.forEach(
+      function (entry) {
+        if (
+          entry &&
+          typeof entry.id === "string" &&
+          entry.id.length > 0
+        ) {
+          next.push({
+            id: entry.id,
+            name:
+              typeof entry.name === "string" &&
+              entry.name.length > 0
+                ? entry.name
+                : entry.id
+          });
+        }
+      }
+    );
+
+    if (next.length === 0) {
+      return false;
+    }
+
+    SCHEDULER_CATALOG = next;
+    rebuildCatalogIndexes();
+    return true;
+  }
 
   function schedulerLabel(id) {
-    return (
-      SCHEDULER_LABELS[id] ||
-      (
+    if (
+      SCHEDULER_LABELS[id] ===
+      undefined
+    ) {
+      return (
         id === null ||
         id === undefined
       )
         ? NA
-        : String(id)
-    );
+        : String(id);
+    }
+    return SCHEDULER_LABELS[id];
   }
 
   function supportedSchedulers() {
     return SCHEDULER_IDS.slice();
+  }
+
+  /*
+   * Legacy engine identifiers that remain legal on the wire (historic
+   * phase13..phase17 aliases and the g-edf / global-edf spellings).
+   * The public catalog never advertises these, but the client-side
+   * validator accepts them so the form keeps accepting what the API
+   * accepts.  The server stays the authority.
+   */
+
+  var LEGACY_SCHEDULER_IDS = {
+    phase13: true,
+    phase14: true,
+    phase15: true,
+    phase16: true,
+    phase17: true,
+    "g-edf": true,
+    "global-edf": true
+  };
+
+  function isKnownScheduler(id) {
+    return (
+      SCHEDULER_IDS.indexOf(id) !==
+        -1 ||
+      LEGACY_SCHEDULER_IDS[id] ===
+        true
+    );
   }
 
   /*
@@ -2628,9 +2715,7 @@
         "A scheduler is required."
       );
     } else if (
-      SCHEDULER_IDS.indexOf(
-        scheduler
-      ) === -1
+      !isKnownScheduler(scheduler)
     ) {
       add(
         "scheduler",
@@ -4260,6 +4345,9 @@
 
     schedulerLabel:
       schedulerLabel,
+
+    refreshSchedulers:
+      refreshSchedulers,
 
     SCHEDULER_IDS:
       SCHEDULER_IDS

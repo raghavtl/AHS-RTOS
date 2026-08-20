@@ -16,6 +16,7 @@
  *
  * API:
  *   GET  /health
+ *   GET  /schedulers
  *   POST /experiments
  */
 
@@ -97,6 +98,15 @@
       return this.request(
         "GET",
         "/health",
+        null
+      );
+    };
+
+  ApiClient.prototype.getSchedulers =
+    function () {
+      return this.request(
+        "GET",
+        "/schedulers",
         null
       );
     };

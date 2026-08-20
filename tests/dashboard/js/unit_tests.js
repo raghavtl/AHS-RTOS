@@ -1804,6 +1804,12 @@ test(
           })();
         }
 
+        if (url === "/schedulers") {
+          return okEnvelope({
+            schedulers: []
+          })();
+        }
+
         requestCount++;
 
         if (requestCount === 1) {
@@ -1832,7 +1838,7 @@ test(
     );
 
     page.setScheduler(
-      "phase17"
+      "gedf"
     );
 
     page.setWorkload(
@@ -2185,12 +2191,12 @@ test(
 
         if (
           requested.scheduler ===
-          "phase17"
+          "gedf"
         ) {
           body.scheduler =
-            "phase17";
+            "gedf";
           body.mode =
-            "phase17";
+            "gedf";
         } else {
           body.scheduler =
             "edf";
@@ -2227,7 +2233,7 @@ test(
 
     selector.options = [
       {
-        value: "phase17",
+        value: "gedf",
         selected: true
       },
       {
@@ -2264,7 +2270,7 @@ test(
 
     assert.strictEqual(
       comparison.winner,
-      "phase17"
+      "gedf"
     );
 
     assert.ok(
@@ -2584,6 +2590,198 @@ test(
       aggregate.weights &&
       aggregate.weights.deadlineMisses === 40,
       "the weight table must be exposed"
+    );
+  }
+);
+
+test(
+  "model advertises the public scheduler catalog with gedf",
+  () => {
+    const model = loadModel();
+
+    const ids =
+      model.supportedSchedulers();
+
+    assert.ok(
+      ids.indexOf("gedf") !== -1,
+      "the public catalog must include gedf"
+    );
+
+    assert.ok(
+      ids.indexOf("phase17") === -1,
+      "phase aliases must not be advertised"
+    );
+
+    assert.ok(
+      ids.indexOf("phase13") === -1,
+      "phase aliases must not be advertised"
+    );
+
+    assert.strictEqual(
+      model.schedulerLabel("gedf"),
+      "G-EDF"
+    );
+
+    assert.strictEqual(
+      model.SCHEDULER_IDS.length,
+      11,
+      "the catalog must contain exactly the public scheduler set"
+    );
+  }
+);
+
+test(
+  "model accepts engine aliases but rejects unknown schedulers",
+  () => {
+    const model = loadModel();
+
+    [
+      "gedf",
+      "g-edf",
+      "global-edf",
+      "phase13",
+      "phase17"
+    ].forEach((id) => {
+      const result =
+        model.validateRequest({
+          scheduler: id,
+          cores: 1,
+          workload: {
+            file:
+              "examples/workloads/basic_workload.txt"
+          }
+        });
+
+      assert.ok(
+        !result.errors.some(
+          (error) =>
+            error.code ===
+            "invalid_scheduler"
+        ),
+        id + " must be an accepted scheduler spelling"
+      );
+    });
+
+    const result =
+      model.validateRequest({
+        scheduler: "series90",
+        cores: 1,
+        workload: {
+          file:
+            "examples/workloads/basic_workload.txt"
+        }
+      });
+
+    assert.ok(
+      result.errors.some(
+        (error) =>
+          error.code ===
+          "invalid_scheduler"
+      ),
+      "unknown scheduler must be rejected"
+    );
+  }
+);
+
+test(
+  "model refreshes the catalog from the server",
+  () => {
+    const model = loadModel();
+
+    const refreshed =
+      model.refreshSchedulers([
+        { id: "gedf", name: "G-EDF" },
+        { id: "fcfs", name: "FCFS" }
+      ]);
+
+    assert.strictEqual(
+      refreshed,
+      true
+    );
+
+    assert.deepStrictEqual(
+      model.supportedSchedulers(),
+      ["gedf", "fcfs"]
+    );
+
+    assert.strictEqual(
+      model.schedulerLabel("fcfs"),
+      "FCFS"
+    );
+
+    assert.strictEqual(
+      model.refreshSchedulers(null),
+      false,
+      "a null catalog must be refused"
+    );
+
+    assert.strictEqual(
+      model.refreshSchedulers([]),
+      false,
+      "an empty catalog must be refused"
+    );
+  }
+);
+
+test(
+  "main fetches the scheduler catalog and rebuilds the selects",
+  async () => {
+    let catalogCalls = 0;
+
+    const fetchStub =
+      (url) => {
+        if (url === "/health") {
+          return okEnvelope({
+            status: "ok"
+          })();
+        }
+
+        if (url === "/schedulers") {
+          catalogCalls++;
+          return okEnvelope({
+            schedulers: [
+              { id: "gedf", name: "G-EDF" },
+              { id: "edf", name: "EDF" }
+            ]
+          })();
+        }
+
+        return okEnvelope(
+          referenceResponse()
+        )();
+      };
+
+    const page =
+      loadMain(fetchStub);
+
+    await tick(100);
+
+    assert.strictEqual(
+      catalogCalls,
+      1,
+      "the catalog must be fetched once at startup"
+    );
+
+    const scheduler =
+      page.elements.get(
+        "input-scheduler"
+      );
+
+    const options =
+      scheduler.children.map(
+        (option) => option.value
+      );
+
+    assert.deepStrictEqual(
+      options,
+      ["gedf", "edf"],
+      "the scheduler select must be rebuilt from the server catalog"
+    );
+
+    assert.strictEqual(
+      scheduler.children[0].selected,
+      true,
+      "gedf must remain the default selection"
     );
   }
 );

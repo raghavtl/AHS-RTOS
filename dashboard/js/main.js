@@ -1,15 +1,16 @@
 /*
- * AHS-RTOS Phase 21 Dashboard — Main Controller
+ * AHS-RTOS Scheduler Control Center — Main Controller
  *
  * Responsibilities:
  *   - Own application state.
+ *   - Manage dynamic task creation, editing, deletion.
+ *   - Build workload summaries from user-defined tasks.
  *   - Build request payloads.
- *   - Validate requests against the Phase 20 API rules (client-side
- *     feedback; the API remains the authority).
- *   - Call the Phase 20 REST API.
+ *   - Validate requests against the API rules.
+ *   - Call the AHS-RTOS REST API.
  *   - Pass authoritative API results to AhsModel.
  *   - Pass normalized view models to AhsRender.
- *   - Wire navigation, replay controls and the comparison lab.
+ *   - Wire navigation, replay controls, and the comparison lab.
  *
  * Non-responsibilities:
  *   - No scheduler logic.
@@ -116,23 +117,41 @@
    */
 
   var AREAS = {
-    live: {
-      nav: "nav-live",
-      sections: ["view-live"]
+    tasks: {
+      nav: "nav-tasks",
+      sections: ["area-tasks"]
     },
 
-    control: {
-      nav: "nav-control",
-      sections: ["view-control"]
+    analysis: {
+      nav: "nav-analysis",
+      sections: ["area-analysis"]
+    },
+
+    execution: {
+      nav: "nav-execution",
+      sections: ["area-execution"]
+    },
+
+    results: {
+      nav: "nav-results",
+      sections: ["area-results"]
     },
 
     comparison: {
       nav: "nav-comparison",
-      sections: ["comparison-lab"]
+      sections: ["area-comparison"]
     }
   };
 
-  var activeArea = "live";
+  var AREA_STATE = {
+    tasks: true,
+    analysis: true,
+    execution: true,
+    results: true,
+    comparison: true
+  };
+
+  var activeArea = "tasks";
 
   function setActiveArea(area) {
     if (!AREA_STATE[area]) {
@@ -143,94 +162,50 @@
 
     Object.keys(AREAS).forEach(function (key) {
       var definition = AREAS[key];
-      var navButton =
-        document.getElementById(
-          definition.nav
-        );
+      var navButton = document.getElementById(definition.nav);
 
-      var active =
-        key === area;
+      var active = key === area;
 
       if (navButton) {
-        navButton.classList
-          ? navButton.classList.toggle(
-              "active",
-              active
-            )
-          : (navButton.className = (
-              "nav-item" +
-              (active ? " active" : "")
-            ));
+        if (navButton.classList) {
+          navButton.classList.toggle("active", active);
+        } else {
+          navButton.className = "nav-item" + (active ? " active" : "");
+        }
 
         if (active) {
-          navButton.setAttribute(
-            "aria-current",
-            "page"
-          );
-        } else {
-          navButton.removeAttribute &&
-            navButton.removeAttribute(
-              "aria-current"
-            );
+          navButton.setAttribute("aria-current", "page");
+        } else if (navButton.removeAttribute) {
+          navButton.removeAttribute("aria-current");
         }
       }
 
-      definition.sections.forEach(
-        function (id) {
-          var section =
-            document.getElementById(id);
+      definition.sections.forEach(function (id) {
+        var section = document.getElementById(id);
+        if (!section) return;
 
-          if (!section) {
-            return;
-          }
-
-          if (section.classList) {
-            section.classList.toggle(
-              "area-active",
-              active
-            );
-          } else {
-            section.style.display =
-              active
-                ? ""
-                : "none";
-          }
+        if (section.classList) {
+          section.classList.toggle("area-active", active);
+        } else {
+          section.style.display = active ? "" : "none";
         }
-      );
+      });
     });
 
     if (typeof window !== "undefined") {
-      window.__ahsDashboardArea =
-        area;
+      window.__ahsDashboardArea = area;
     }
   }
 
-  var AREA_STATE = {
-    live: true,
-    control: true,
-    comparison: true
-  };
-
   function bindAreaNavigation() {
-    Object.keys(AREAS).forEach(
-      function (key) {
-        var navButton =
-          document.getElementById(
-            AREAS[key].nav
-          );
+    Object.keys(AREAS).forEach(function (key) {
+      var navButton = document.getElementById(AREAS[key].nav);
+      if (!navButton) return;
 
-        if (!navButton) {
-          return;
-        }
-
-        navButton.addEventListener(
-          "click",
-          function () {
-            setActiveArea(key);
-          }
-        );
-      }
-    );
+      navButton.addEventListener("click", function () {
+        setActiveArea(key);
+      });
+    });
   }
 
   /*
@@ -239,40 +214,12 @@
    * ---------------------------------------------------------------
    */
 
-  var statusStrip =
-    document.getElementById(
-      "status-strip"
-    );
-
-  var statusTitle =
-    document.getElementById(
-      "status-title"
-    );
-
-  var statusMessage =
-    document.getElementById(
-      "status-message"
-    );
-
-  var footerApi =
-    document.getElementById(
-      "footer-api"
-    );
-
-  var runButton =
-    document.getElementById(
-      "btn-run"
-    );
-
-  var form =
-    document.getElementById(
-      "experiment-form"
-    );
-
-  var formErrors =
-    document.getElementById(
-      "form-errors"
-    );
+  var statusStrip = document.getElementById("status-strip");
+  var statusTitle = document.getElementById("status-title");
+  var statusMessage = document.getElementById("status-message");
+  var footerApi = document.getElementById("footer-api");
+  var runButton = document.getElementById("btn-run");
+  var formErrors = document.getElementById("form-errors");
 
   /*
    * ---------------------------------------------------------------
@@ -299,923 +246,599 @@
    * ---------------------------------------------------------------
    */
 
-  function setState(
-    nextState,
-    title,
-    message
-  ) {
-    var normalized =
-      String(nextState || "idle")
-        .toLowerCase();
-
-    state.phase =
-      normalized.toUpperCase();
-
-    if (typeof window !== "undefined") {
-      window.__ahsDashboardState =
-        normalized;
-    }
+  function setState(phase, title, message) {
+    state.phase = phase;
 
     if (statusStrip) {
-      statusStrip.setAttribute(
-        "data-state",
-        normalized
-      );
+      statusStrip.setAttribute("data-state", phase);
     }
 
     if (statusTitle) {
-      statusTitle.textContent =
-        title;
+      statusTitle.textContent = title || "Ready";
     }
 
     if (statusMessage) {
-      statusMessage.textContent =
-        message;
+      statusMessage.textContent = message || "";
     }
-  }
-
-  function clearCurrentResult() {
-    state.lastRaw = null;
-    window.__lastAhsRaw = null;
-  }
-
-  function addHistoryEntry(raw, name) {
-    if (!raw || typeof raw !== "object") {
-      return null;
-    }
-
-    if (!window.__ahsHistory) {
-      window.__ahsHistory = [];
-    }
-
-    state.historyCounter += 1;
-
-    var entry = {
-      index: state.historyCounter,
-      name: name || null,
-      raw: raw
-    };
-
-    window.__ahsHistory.push(entry);
-    return entry;
-  }
-
-  function updateNavLabels(raw) {
-    var apiStatus =
-      document.getElementById(
-        "nav-api-status"
-      );
-
-    var experimentName =
-      document.getElementById(
-        "nav-current-experiment"
-      );
-
-    if (apiStatus) {
-      apiStatus.textContent =
-        "online";
-    }
-
-    if (experimentName) {
-      var rawMode =
-        raw && raw.mode
-          ? raw.mode
-          : raw && raw.workload_source
-            ? raw.workload_source
-            : "reference";
-
-      var rawId =
-        raw && raw.experiment_id
-          ? String(raw.experiment_id)
-          : "";
-
-      experimentName.textContent =
-        rawId
-          ? rawId + " · " + rawMode
-          : rawMode;
-    }
-
-    return raw;
-  }
-
-  window.__ahsDashboard =
-    window.__ahsDashboard || {};
-
-  window.__ahsDashboard.getState =
-    function () {
-      return String(
-        state.phase || "IDLE"
-      ).toLowerCase();
-    };
-
-  window.__ahsDashboard.getRawResult =
-    function () {
-      return state.lastRaw;
-    };
-
-  window.__ahsDashboard.runExperiment =
-    function () {
-      runExperiment();
-    };
-
-  window.__ahsDashboard.getSnapshot =
-    function () {
-      return {
-        state:
-          window.__ahsDashboard.getState(),
-        running:
-          !!state.running,
-        comparing:
-          !!state.comparing,
-        lastRaw:
-          state.lastRaw,
-        comparison:
-          state.comparison,
-        phase:
-          state.phase
-      };
-    };
-
-  window.__ahsDashboard.getComparison =
-    function () {
-      return state.comparison;
-    };
-
-  window.__ahsDashboard.setArea =
-    function (area) {
-      setActiveArea(area);
-    };
-
-  /*
-   * ---------------------------------------------------------------
-   * VIEW MANAGEMENT
-   * ---------------------------------------------------------------
-   */
-
-  function getHolder(
-    id
-  ) {
-    var container =
-      document.getElementById(id);
-
-    if (!container) {
-      return null;
-    }
-
-    return (
-      container.querySelector(
-        ".view-holder"
-      ) ||
-      container
-    );
-  }
-
-  function clearViews() {
-    Object.keys(VIEWS).forEach(
-      function (id) {
-        var holder =
-          getHolder(id);
-
-        if (holder) {
-          holder.textContent = "";
-        }
-      }
-    );
-
-    EXTRA_SECTIONS.forEach(
-      function (section) {
-        var holder =
-          getHolder(
-            section.id
-          );
-
-        if (holder) {
-          holder.textContent = "";
-        }
-      }
-    );
-  }
-
-  function renderAll(
-    raw
-  ) {
-    Object.keys(VIEWS).forEach(
-      function (id) {
-        var view =
-          VIEWS[id];
-
-        var holder =
-          getHolder(id);
-
-        if (
-          !holder ||
-          typeof view.model !==
-            "function" ||
-          typeof view.render !==
-            "function"
-        ) {
-          return;
-        }
-
-        var model =
-          view.model(raw);
-
-        holder.textContent = "";
-
-        if (
-          model !== null &&
-          model !== undefined
-        ) {
-          holder.appendChild(
-            view.render(model)
-          );
-        } else {
-          holder.appendChild(
-            R.emptyNote(
-              "No data was returned for this view.",
-              "N/A"
-            )
-          );
-        }
-      }
-    );
-
-    EXTRA_SECTIONS.forEach(
-      function (section) {
-        var holder =
-          getHolder(
-            section.id
-          );
-
-        if (!holder) {
-          return;
-        }
-
-        var model =
-          section.model(raw);
-
-        holder.textContent = "";
-
-        if (
-          model !== null &&
-          model !== undefined
-        ) {
-          holder.appendChild(
-            section.render(
-              model
-            )
-          );
-        } else {
-          holder.appendChild(
-            R.emptyNote(
-              "This experiment did not produce a " +
-                section.label.toLowerCase() +
-                ".",
-              "N/A"
-            )
-          );
-        }
-      }
-    );
   }
 
   /*
    * ---------------------------------------------------------------
-   * INLINE WORKLOAD EDITOR
+   * DYNAMIC TASK MANAGEMENT
    * ---------------------------------------------------------------
    *
-   * Form-based task definition.  This is request construction only;
-   * the dashboard never executes the workload.
+   * The workload is a client-side array of task objects.
+   * Each task has: id, arrival, deadline, period, priority, phases.
+   * The array is sent to the API as inline workload.
    */
 
-  window.__inlineWorkload =
-    window.__inlineWorkload ||
-    [];
+  window.__inlineWorkload = window.__inlineWorkload || [];
 
-  function parsePhasesString(
-    text
-  ) {
-    if (!text) {
-      return [];
-    }
+  function parsePhasesString(text) {
+    if (!text) return [];
 
     return text
       .split(",")
-      .map(
-        function (token) {
-          var trimmed =
-            token.trim();
+      .map(function (token) {
+        var trimmed = token.trim();
+        if (!trimmed) return null;
 
-          if (!trimmed) {
-            return null;
-          }
-
-          var match =
-            trimmed.match(
-              /^([A-Za-z]+)\s*:\s*(\d+)$/
-            );
-
-          if (match) {
-            return {
-              type:
-                match[1].toUpperCase(),
-
-              duration:
-                parseInt(
-                  match[2],
-                  10
-                )
-            };
-          }
-
-          var duration =
-            parseInt(
-              trimmed,
-              10
-            );
-
-          if (
-            !isNaN(duration)
-          ) {
-            return {
-              type: "CPU",
-              duration: duration
-            };
-          }
-
-          return null;
-        }
-      )
-      .filter(
-        function (item) {
-          return item !== null;
-        }
-      );
-  }
-
-  function intOrNull(
-    text
-  ) {
-    if (
-      text === null ||
-      text === undefined
-    ) {
-      return null;
-    }
-
-    var trimmed =
-      String(text).trim();
-
-    if (trimmed === "") {
-      return null;
-    }
-
-    var parsed =
-      parseInt(trimmed, 10);
-
-    return isNaN(parsed)
-      ? null
-      : parsed;
-  }
-
-  function emptyInlineTask() {
-    return {
-      id: null,
-      arrival: 0,
-      priority: 1,
-      deadline: null,
-      period: null,
-      wcet: null,
-      phases: []
-    };
-  }
-
-  function renderInlineTaskList() {
-    var list =
-      document.getElementById(
-        "inline-task-list"
-      );
-
-    if (!list) {
-      return;
-    }
-
-    list.textContent = "";
-
-    if (
-      window.__inlineWorkload
-        .length === 0
-    ) {
-      list.appendChild(
-        document.createElement("div")
-      );
-
-      list.textContent =
-        "No inline tasks. Use Add Task to define the first task.";
-
-      return;
-    }
-
-    window.__inlineWorkload.forEach(
-      function (task, index) {
-        var row =
-          document.createElement(
-            "div"
-          );
-
-        row.className =
-          "inline-task-row";
-
-        function field(
-          label,
-          key,
-          placeholder
-        ) {
-          var wrapper =
-            document.createElement(
-              "label"
-            );
-
-          wrapper.className =
-            "inline-field";
-
-          wrapper.appendChild(
-            document.createTextNode(
-              label
-            )
-          );
-
-          var input =
-            document.createElement(
-              "input"
-            );
-
-          input.type = "text";
-          input.inputMode =
-            "numeric";
-          input.className =
-            "inline-input";
-          input.placeholder =
-            placeholder || "";
-          input.value =
-            task[key] === null ||
-            task[key] === undefined
-              ? ""
-              : String(task[key]);
-
-          input.addEventListener(
-            "input",
-            function () {
-              task[key] =
-                intOrNull(
-                  input.value
-                );
-
-              if (
-                key === "wcet" &&
-                task.phases.length === 0 &&
-                task[key] !== null
-              ) {
-                task.phases = [
-                  {
-                    type: "CPU",
-                    duration: task[key]
-                  }
-                ];
-
-                var phasesInput =
-                  row.querySelector(
-                    ".inline-phases"
-                  );
-
-                if (phasesInput) {
-                  phasesInput.value =
-                    "CPU:" +
-                    task[key];
-                }
-              }
-            }
-          );
-
-          wrapper.appendChild(
-            input
-          );
-
-          row.appendChild(
-            wrapper
-          );
+        var match = trimmed.match(/^([A-Za-z]+)\s*:\s*(\d+)$/);
+        if (match) {
+          return { type: match[1].toUpperCase(), duration: parseInt(match[2], 10) };
         }
 
-        field("ID", "id", "0");
-        field(
-          "Arrival",
-          "arrival",
-          "0"
-        );
-        field(
-          "Priority",
-          "priority",
-          "1"
-        );
-        field(
-          "Deadline",
-          "deadline",
-          "20"
-        );
-        field(
-          "Period",
-          "period",
-          "20"
-        );
-        field("WCET", "wcet", "5");
+        var duration = parseInt(trimmed, 10);
+        if (!isNaN(duration)) {
+          return { type: "CPU", duration: duration };
+        }
 
-        var phasesLabel =
-          document.createElement(
-            "label"
-          );
+        return null;
+      })
+      .filter(function (item) { return item !== null; });
+  }
 
-        phasesLabel.className =
-          "inline-field phases-field";
+  function intOrNull(text) {
+    if (text === null || text === undefined) return null;
+    var trimmed = String(text).trim();
+    if (trimmed === "") return null;
+    var parsed = parseInt(trimmed, 10);
+    return isNaN(parsed) ? null : parsed;
+  }
 
-        phasesLabel.appendChild(
-          document.createTextNode(
-            "Phases (CPU:8,IO:4)"
-          )
-        );
+  function formatPhases(phases) {
+    if (!phases || phases.length === 0) return "—";
+    return phases
+      .map(function (p) { return p.type + "-" + p.duration; })
+      .join(" → ");
+  }
 
-        var phasesInput =
-          document.createElement(
-            "input"
-          );
+  function validateTask(task) {
+    var errors = [];
 
-        phasesInput.type =
-          "text";
-        phasesInput.className =
-          "inline-input inline-phases";
-        phasesInput.placeholder =
-          "CPU:8,IO:4,CPU:3";
-        phasesInput.value =
-          (task.phases || [])
-            .map(
-              function (phase) {
-                return (
-                  phase.type +
-                  ":" +
-                  phase.duration
-                );
-              }
-            )
-            .join(",");
+    if (task.id === null || task.id === undefined || task.id === "") {
+      errors.push({ field: "Task ID", message: "Task ID is required." });
+    }
 
-        phasesInput.addEventListener(
-          "input",
-          function () {
-            task.phases =
-              parsePhasesString(
-                phasesInput.value
-              );
-          }
-        );
+    if (task.arrival === null || task.arrival === undefined) {
+      errors.push({ field: "Arrival", message: "Arrival time is required." });
+    } else if (task.arrival < 0) {
+      errors.push({ field: "Arrival", message: "Arrival must be >= 0." });
+    }
 
-        phasesLabel.appendChild(
-          phasesInput
-        );
+    if (task.deadline === null || task.deadline === undefined) {
+      errors.push({ field: "Deadline", message: "Deadline is required." });
+    } else if (task.deadline <= (task.arrival || 0)) {
+      errors.push({ field: "Deadline", message: "Deadline must be greater than arrival." });
+    }
 
-        row.appendChild(
-          phasesLabel
-        );
+    if (task.period === null || task.period === undefined) {
+      errors.push({ field: "Period", message: "Period is required for real-time analysis." });
+    } else if (task.period <= 0) {
+      errors.push({ field: "Period", message: "Period must be greater than zero." });
+    }
 
-        var deleteButton =
-          document.createElement(
-            "button"
-          );
+    if (task.priority === null || task.priority === undefined) {
+      errors.push({ field: "Priority", message: "Priority is required." });
+    } else if (task.priority < 1) {
+      errors.push({ field: "Priority", message: "Priority must be >= 1." });
+    }
 
-        deleteButton.type =
-          "button";
-        deleteButton.className =
-          "btn-danger";
-        deleteButton.textContent =
-          "Remove";
-
-        deleteButton.addEventListener(
-          "click",
-          function () {
-            window.__inlineWorkload.splice(
-              index,
-              1
-            );
-
-            renderInlineTaskList();
-          }
-        );
-
-        row.appendChild(
-          deleteButton
-        );
-
-        list.appendChild(
-          row
-        );
+    if (!task.phases || task.phases.length === 0) {
+      errors.push({ field: "Phases", message: "At least one CPU phase is required." });
+    } else {
+      var hasCpu = task.phases.some(function (p) { return p.type === "CPU"; });
+      if (!hasCpu) {
+        errors.push({ field: "Phases", message: "At least one CPU phase must exist." });
       }
-    );
-  }
-
-  function bindInlineEditor() {
-    var selector =
-      document.getElementById(
-        "input-workload"
-      );
-
-    var addButton =
-      document.getElementById(
-        "btn-add-task"
-      );
-
-    var clearButton =
-      document.getElementById(
-        "btn-clear-workload"
-      );
-
-    var editor =
-      document.getElementById(
-        "inline-workload-editor"
-      );
-
-    function showEditor(visible) {
-      if (!editor) {
-        return;
-      }
-
-      if (editor.classList) {
-        editor.classList.toggle(
-          "open",
-          visible
-        );
-
-        editor.hidden =
-          !visible;
-      } else {
-        editor.style.display =
-          visible
-            ? "block"
-            : "none";
+      var badPhases = task.phases.filter(function (p) { return p.duration <= 0; });
+      if (badPhases.length > 0) {
+        errors.push({ field: "Phases", message: "Phase duration must be > 0." });
       }
     }
 
-    if (selector) {
-      selector.addEventListener(
-        "change",
-        function () {
-          showEditor(
-            selector.value ===
-              "inline"
-          );
-        }
-      );
+    return { valid: errors.length === 0, errors: errors };
+  }
+
+  function validateTaskUniqueness(task) {
+    var duplicate = window.__inlineWorkload.some(function (t) {
+      return t.id === task.id;
+    });
+    if (duplicate) {
+      return {
+        valid: false,
+        errors: [{ field: "Task ID", message: "Task ID " + task.id + " already exists." }]
+      };
     }
-
-    if (addButton) {
-      addButton.addEventListener(
-        "click",
-        function () {
-          window.__inlineWorkload.push(
-            emptyInlineTask()
-          );
-
-          if (selector) {
-            selector.value =
-              "inline";
-          }
-
-          showEditor(true);
-          renderInlineTaskList();
-        }
-      );
-    }
-
-    if (clearButton) {
-      clearButton.addEventListener(
-        "click",
-        function () {
-          window.__inlineWorkload =
-            [];
-
-          renderInlineTaskList();
-
-          if (selector) {
-            selector.value =
-              "examples/workloads/basic_workload.txt";
-          }
-
-          showEditor(false);
-        }
-      );
-    }
-
-    renderInlineTaskList();
+    return { valid: true, errors: [] };
   }
 
   /*
    * ---------------------------------------------------------------
-   * REQUEST PAYLOAD
+   * TASK CREATION FORM
    * ---------------------------------------------------------------
    */
 
-  function formPayload() {
-    var schedulerElement =
-      document.getElementById(
-        "input-scheduler"
-      );
-
-    var workloadElement =
-      document.getElementById(
-        "input-workload"
-      );
-
-    var coresElement =
-      document.getElementById(
-        "input-cores"
-      );
-
-    var quantumElement =
-      document.getElementById(
-        "input-quantum-value"
-      );
-
-    var nameElement =
-      document.getElementById(
-        "input-name"
-      );
-
-    var descriptionElement =
-      document.getElementById(
-        "input-description"
-      );
-
-    var scheduler =
-      schedulerElement &&
-      schedulerElement.value
-        ? schedulerElement.value
-        : "phase17";
-
-    var workload =
-      workloadElement
-        ? workloadElement.value
-        : null;
-
-    var coresValue =
-      coresElement
-        ? String(
-            coresElement.value
-          ).trim()
-        : "";
-
-    var cores =
-      coresValue === ""
-        ? 1
-        : parseInt(
-            coresValue,
-            10
-          );
-
-    var quantumValue =
-      quantumElement
-        ? String(
-            quantumElement.value
-          ).trim()
-        : "";
-
-    var payload = {
-      scheduler:
-        scheduler,
-      cores:
-        cores
+  function readTaskForm() {
+    return {
+      id: intOrNull(getVal("task-id")),
+      arrival: intOrNull(getVal("task-arrival")),
+      deadline: intOrNull(getVal("task-deadline")),
+      period: intOrNull(getVal("task-period")),
+      priority: intOrNull(getVal("task-priority")),
+      phases: parsePhasesString(getVal("task-phases"))
     };
-
-    if (
-      scheduler === "rr" &&
-      quantumValue !== ""
-    ) {
-      payload.quantum =
-        parseInt(
-          quantumValue,
-          10
-        );
-    }
-
-    var name =
-      nameElement &&
-      nameElement.value &&
-      String(
-        nameElement.value
-      ).trim() !== ""
-        ? String(
-            nameElement.value
-          ).trim()
-        : null;
-
-    var description =
-      descriptionElement &&
-      descriptionElement.value &&
-      String(
-        descriptionElement.value
-      ).trim() !== ""
-        ? String(
-            descriptionElement.value
-          ).trim()
-        : null;
-
-    if (name) {
-      payload.experimentName =
-        name;
-    }
-
-    if (description) {
-      payload.description =
-        description;
-    }
-
-    if (
-      workload ===
-      "inline"
-    ) {
-      payload.workload = {
-        tasks:
-          window.__inlineWorkload
-            .slice()
-      };
-    } else if (
-      workload &&
-      workload !== ""
-    ) {
-      payload.workload = {
-        file:
-          workload
-      };
-    } else {
-      payload.workload = {};
-    }
-
-    return payload;
   }
 
-  function showValidationErrors(
-    validation
-  ) {
-    if (!formErrors) {
-      return;
-    }
+  function getVal(id) {
+    var el = document.getElementById(id);
+    return el ? el.value : "";
+  }
+
+  function showTaskFormErrors(validation) {
+    if (!formErrors) return;
 
     formErrors.textContent = "";
 
-    if (
-      !validation ||
-      validation.valid
-    ) {
+    if (!validation || validation.valid) {
       formErrors.hidden = true;
       return;
     }
 
     formErrors.hidden = false;
 
-    var heading =
-      document.createElement(
-        "strong"
-      );
+    var heading = document.createElement("strong");
+    heading.textContent = "TASK VALIDATION ERROR";
+    formErrors.appendChild(heading);
 
-    heading.textContent =
-      "Configuration requires attention before submission:";
+    var list = document.createElement("ul");
+    validation.errors.forEach(function (error) {
+      var item = document.createElement("li");
+      item.textContent = error.field + ": " + error.message;
+      list.appendChild(item);
+    });
+    formErrors.appendChild(list);
+  }
 
-    formErrors.appendChild(
-      heading
-    );
+  function showValidationErrors(validation) {
+    var el = document.getElementById("form-errors");
+    if (!el) return;
 
-    var list =
-      document.createElement(
-        "ul"
-      );
+    el.textContent = "";
 
-    validation.errors.forEach(
-      function (error) {
-        var item =
-          document.createElement(
-            "li"
-          );
+    if (!validation || validation.valid) {
+      el.hidden = true;
+      return;
+    }
 
-        item.textContent =
-          error.field +
-          ": " +
-          error.message;
+    el.hidden = false;
 
-        list.appendChild(
-          item
-        );
+    var heading = document.createElement("strong");
+    heading.textContent = "Configuration requires attention before submission:";
+    el.appendChild(heading);
+
+    var list = document.createElement("ul");
+    validation.errors.forEach(function (error) {
+      var item = document.createElement("li");
+      item.textContent = error.field + ": " + error.message;
+      list.appendChild(item);
+    });
+    el.appendChild(list);
+  }
+
+  function addTaskFromForm() {
+    var list = document.getElementById("inline-task-list");
+    if (!list) return;
+
+    var row = document.createElement("div");
+    row.setAttribute("class", "inline-task-row");
+
+    var keys = ["id", "arrival", "priority", "deadline", "period", "wcet", "phases"];
+
+    keys.forEach(function (key) {
+      var wrapper = document.createElement("div");
+      wrapper.setAttribute("class", "inline-task-cell");
+
+      var input = document.createElement("input");
+      input.setAttribute("type", "text");
+      input.setAttribute("class", "inline-task-input");
+      input.setAttribute("data-field", key);
+      input.setAttribute("placeholder", key);
+
+      input.addEventListener("input", function () {
+        syncInlineWorkloadFromDom();
+      });
+
+      wrapper.appendChild(input);
+      row.appendChild(wrapper);
+    });
+
+    list.appendChild(row);
+
+    renderWorkloadTable();
+    renderWorkloadSummary();
+    updateConfigStrip();
+  }
+
+  function syncInlineWorkloadFromDom() {
+    var list = document.getElementById("inline-task-list");
+    if (!list) return;
+
+    var rows = [];
+    for (var i = 0; i < list.children.length; i++) {
+      var child = list.children[i];
+      if ((child.className || "").split(/\s+/).indexOf("inline-task-row") >= 0) {
+        rows.push(child);
       }
-    );
+    }
 
-    formErrors.appendChild(
-      list
-    );
+    var tasks = [];
+    rows.forEach(function (row) {
+      var inputs = [];
+      for (var j = 0; j < row.children.length; j++) {
+        var wrapper = row.children[j];
+        for (var k = 0; k < wrapper.children.length; k++) {
+          if (
+            wrapper.children[k].tagName === "input" ||
+            wrapper.children[k].tagName === "INPUT"
+          ) {
+            inputs.push(wrapper.children[k]);
+          }
+        }
+      }
+
+      if (inputs.length < 7) return;
+
+      var task = {
+        id: intOrNull(inputs[0].value),
+        arrival: intOrNull(inputs[1].value),
+        priority: intOrNull(inputs[2].value),
+        deadline: intOrNull(inputs[3].value),
+        period: intOrNull(inputs[4].value),
+        wcet: intOrNull(inputs[5].value),
+        phases: parsePhasesString(inputs[6].value)
+      };
+
+      if (task.id !== null) {
+        tasks.push(task);
+      }
+    });
+
+    window.__inlineWorkload = tasks;
+  }
+
+  function autoIncrementTaskId() {
+    var maxId = 0;
+    window.__inlineWorkload.forEach(function (t) {
+      if (t.id !== null && t.id > maxId) maxId = t.id;
+    });
+    var idInput = document.getElementById("task-id");
+    if (idInput) idInput.value = maxId + 1;
+  }
+
+  function deleteTask(index) {
+    window.__inlineWorkload.splice(index, 1);
+    renderWorkloadTable();
+    renderWorkloadSummary();
+    renderInlineTaskList();
+    updateConfigStrip();
+  }
+
+  function clearAllTasks() {
+    window.__inlineWorkload = [];
+    renderWorkloadTable();
+    renderWorkloadSummary();
+    renderInlineTaskList();
+    updateConfigStrip();
+    setState("idle", "Workload cleared", "All tasks removed.");
+  }
+
+  function renderInlineTaskList() {
+    var list = document.getElementById("inline-task-list");
+    if (!list) return;
+
+    list.innerHTML = "";
+
+    window.__inlineWorkload.forEach(function (task) {
+      var row = document.createElement("div");
+      row.setAttribute("class", "inline-task-row");
+
+      var keys = ["id", "arrival", "priority", "deadline", "period", "wcet", "phases"];
+
+      keys.forEach(function (key) {
+        var wrapper = document.createElement("div");
+        wrapper.setAttribute("class", "inline-task-cell");
+
+        var input = document.createElement("input");
+        input.setAttribute("type", "text");
+        input.setAttribute("class", "inline-task-input");
+        input.setAttribute("data-field", key);
+        input.value = key === "phases"
+          ? (task.phases || []).map(function (p) { return p.type + ":" + p.duration; }).join(",")
+          : (task[key] !== null && task[key] !== undefined ? String(task[key]) : "");
+
+        input.addEventListener("input", function () {
+          syncInlineWorkloadFromDom();
+        });
+
+        wrapper.appendChild(input);
+        row.appendChild(wrapper);
+      });
+
+      list.appendChild(row);
+    });
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * WORKLOAD TABLE
+   * ---------------------------------------------------------------
+   */
+
+  function renderWorkloadTable() {
+    var container = document.getElementById("workload-table-container");
+    var badge = document.getElementById("task-count-badge");
+
+    if (!container) return;
+
+    container.textContent = "";
+
+    if (badge) {
+      badge.textContent = window.__inlineWorkload.length + " TASKS";
+    }
+
+    if (window.__inlineWorkload.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "No tasks defined. Use the form above to create your first task.";
+      container.appendChild(empty);
+      return;
+    }
+
+    var table = document.createElement("table");
+    table.className = "workload-table";
+
+    var thead = document.createElement("thead");
+    var headerRow = document.createElement("tr");
+    ["ID", "ARRIVAL", "DEADLINE", "PERIOD", "PRIORITY", "EXECUTION", ""].forEach(function (h) {
+      var th = document.createElement("th");
+      th.textContent = h;
+      headerRow.appendChild(th);
+    });
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    var tbody = document.createElement("tbody");
+    window.__inlineWorkload.forEach(function (task, index) {
+      var tr = document.createElement("tr");
+
+      var tdId = document.createElement("td");
+      tdId.textContent = "T" + task.id;
+      tdId.className = "task-id-cell";
+      tr.appendChild(tdId);
+
+      var tdArrival = document.createElement("td");
+      tdArrival.textContent = task.arrival;
+      tr.appendChild(tdArrival);
+
+      var tdDeadline = document.createElement("td");
+      tdDeadline.textContent = task.deadline;
+      tr.appendChild(tdDeadline);
+
+      var tdPeriod = document.createElement("td");
+      tdPeriod.textContent = task.period;
+      tr.appendChild(tdPeriod);
+
+      var tdPriority = document.createElement("td");
+      tdPriority.textContent = task.priority;
+      tr.appendChild(tdPriority);
+
+      var tdPhases = document.createElement("td");
+      tdPhases.textContent = formatPhases(task.phases);
+      tdPhases.className = "phases-cell";
+      tr.appendChild(tdPhases);
+
+      var tdActions = document.createElement("td");
+      tdActions.className = "actions-cell";
+
+      var deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "btn-danger btn-small";
+      deleteBtn.textContent = "DELETE";
+      deleteBtn.addEventListener("click", function () {
+        deleteTask(index);
+      });
+      tdActions.appendChild(deleteBtn);
+
+      tr.appendChild(tdActions);
+      tbody.appendChild(tr);
+    });
+
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * WORKLOAD SUMMARY
+   * ---------------------------------------------------------------
+   */
+
+  function renderWorkloadSummary() {
+    var container = document.getElementById("workload-summary-container");
+    if (!container) return;
+
+    container.textContent = "";
+
+    if (window.__inlineWorkload.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Create tasks to see the workload summary.";
+      container.appendChild(empty);
+      return;
+    }
+
+    var tasks = window.__inlineWorkload;
+    var coresEl = document.getElementById("input-cores");
+    var cores = coresEl ? parseInt(coresEl.value, 10) || 1 : 1;
+
+    var totalCpu = 0;
+    var totalIo = 0;
+    tasks.forEach(function (t) {
+      (t.phases || []).forEach(function (p) {
+        if (p.type === "CPU") totalCpu += p.duration;
+        if (p.type === "IO") totalIo += p.duration;
+      });
+    });
+
+    var maxDeadline = 0;
+    tasks.forEach(function (t) {
+      if (t.deadline && t.deadline > maxDeadline) maxDeadline = t.deadline;
+    });
+
+    var utilization = maxDeadline > 0 ? totalCpu / (maxDeadline * cores) : 0;
+
+    var hasPeriodic = tasks.some(function (t) { return t.period !== null && t.period > 0; });
+    var isMulticore = cores > 1;
+
+    var items = [
+      { label: "Tasks", value: tasks.length, source: "INPUT" },
+      { label: "Cores", value: cores, source: "INPUT" },
+      { label: "Total CPU Demand", value: totalCpu, source: "DERIVED" },
+      { label: "Total I/O Demand", value: totalIo, source: "DERIVED" },
+      { label: "CPU / I/O Ratio", value: totalIo > 0 ? (totalCpu / totalIo).toFixed(2) : "∞", source: "DERIVED" },
+      { label: "Utilization", value: (utilization * 100).toFixed(1) + "%", source: "DERIVED" },
+      { label: "Workload Type", value: (hasPeriodic ? "REAL-TIME " : "") + (isMulticore ? "MULTICORE" : "SINGLE-CORE"), source: "INPUT" }
+    ];
+
+    items.forEach(function (item) {
+      var card = document.createElement("div");
+      card.className = "kpi-card";
+
+      var label = document.createElement("span");
+      label.className = "kpi-label";
+      label.textContent = item.label;
+
+      var value = document.createElement("span");
+      value.className = "kpi-value";
+      value.textContent = item.value;
+
+      var source = document.createElement("span");
+      source.className = "kpi-source";
+      source.textContent = item.source;
+
+      card.appendChild(label);
+      card.appendChild(value);
+      card.appendChild(source);
+      container.appendChild(card);
+    });
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * CONFIGURATION STRIP
+   * ---------------------------------------------------------------
+   */
+
+  function updateConfigStrip() {
+    var workloadConfig = document.getElementById("config-workload");
+    var schedulerConfig = document.getElementById("config-scheduler");
+    var coresConfig = document.getElementById("config-cores");
+
+    if (workloadConfig) {
+      var count = window.__inlineWorkload.length;
+      workloadConfig.textContent = count + " task" + (count !== 1 ? "s" : "");
+    }
+
+    if (schedulerConfig) {
+      var schedEl = document.getElementById("input-scheduler");
+      var sched = schedEl ? schedEl.value : "gedf";
+      schedulerConfig.textContent = M.schedulerLabel(sched) + " \u2192 " + sched;
+    }
+
+    if (coresConfig) {
+      var coresEl = document.getElementById("input-cores");
+      coresConfig.textContent = coresEl ? coresEl.value : "1";
+    }
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * FORM PAYLOAD
+   * ---------------------------------------------------------------
+   */
+
+  function formPayload() {
+    var schedulerElement = document.getElementById("input-scheduler");
+    var coresElement = document.getElementById("input-cores");
+    var quantumElement = document.getElementById("input-quantum-value");
+
+    var scheduler = schedulerElement && schedulerElement.value ? schedulerElement.value : "gedf";
+
+    var coresValue = coresElement ? String(coresElement.value).trim() : "";
+    var cores = coresValue === "" ? 1 : parseInt(coresValue, 10);
+
+    var quantumValue = quantumElement ? String(quantumElement.value).trim() : "";
+
+    var payload = { scheduler: scheduler, cores: cores };
+
+    if (scheduler === "rr" && quantumValue !== "") {
+      payload.quantum = parseInt(quantumValue, 10);
+    }
+
+    if (window.__inlineWorkload.length > 0) {
+      payload.workload = { tasks: window.__inlineWorkload.slice() };
+    } else {
+      payload.workload = { file: "examples/workloads/basic_workload.txt" };
+    }
+
+    return payload;
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * SCHEDULER QUANTUM VISIBILITY
+   * ---------------------------------------------------------------
+   */
+
+  function bindQuantumToggle() {
+    var selector = document.getElementById("input-scheduler");
+    var quantumField = document.getElementById("input-quantum");
+
+    if (!selector || !quantumField) return;
+
+    function toggleQuantum() {
+      var isRR = selector.value === "rr" || selector.value === "rr4";
+      quantumField.hidden = !isRR;
+    }
+
+    if (selector.addEventListener) {
+      selector.addEventListener("change", toggleQuantum);
+    } else if (selector.attachEvent) {
+      selector.attachEvent("onchange", toggleQuantum);
+    }
+
+    toggleQuantum();
   }
 
   /*
@@ -1225,103 +848,184 @@
    */
 
   function checkHealth(onReady) {
-    var pill =
-      document.getElementById(
-        "server-status"
-      );
+    var pill = document.getElementById("server-status");
+    var text = document.getElementById("server-status-text");
 
-    var text =
-      document.getElementById(
-        "server-status-text"
-      );
-
-    if (!pill || !text) {
-      return Promise.resolve(false);
-    }
+    if (!pill || !text) return Promise.resolve(false);
 
     return client
       .getHealth()
-      .then(
-        function (health) {
-          var online =
-            health &&
-            health.status ===
-              "ok";
+      .then(function (health) {
+        var online = health && health.status === "ok";
 
-          pill.setAttribute(
-            "data-state",
-            online
-              ? "ok"
-              : "error"
-          );
+        pill.setAttribute("data-state", online ? "ok" : "error");
+        text.textContent = online ? "API: online" : "API: error";
 
-          text.textContent =
-            online
-              ? "API: online"
-              : "API: error";
-
-          if (footerApi) {
-            footerApi.textContent =
-              "API: " +
-              (
-                online
-                  ? "online"
-                  : "error"
-              ) +
-              " (health status: " +
-              (
-                health &&
-                health.status
-                  ? health.status
-                  : "unknown"
-              ) +
-              ")";
-          }
-
-          if (runButton) {
-            runButton.disabled =
-              false;
-          }
-
-          if (online && typeof onReady === "function") {
-            onReady();
-          }
-
-          return online;
+        if (footerApi) {
+          footerApi.textContent = "API: " + (online ? "online" : "error") +
+            " (health status: " + (health && health.status ? health.status : "unknown") + ")";
         }
-      )
-      .catch(
-        function (error) {
-          pill.setAttribute(
-            "data-state",
-            "error"
-          );
 
-          text.textContent =
-            "API: offline";
+        if (runButton) runButton.disabled = false;
 
-          if (footerApi) {
-            footerApi.textContent =
-              "API: offline";
-          }
+        if (online && typeof onReady === "function") onReady();
 
-          if (runButton) {
-            runButton.disabled =
-              false;
-          }
+        return online;
+      })
+      .catch(function (error) {
+        pill.setAttribute("data-state", "error");
+        text.textContent = "API: offline";
 
-          setState(
-            "error",
-            "API offline",
-            error &&
-            error.message
-              ? error.message
-              : "Could not reach the AHS-RTOS API."
-          );
+        if (footerApi) footerApi.textContent = "API: offline";
 
-          return false;
-        }
-      );
+        if (runButton) runButton.disabled = false;
+
+        setState("error", "API offline",
+          error && error.message ? error.message : "Could not reach the AHS-RTOS API.");
+
+        return false;
+      });
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * SCHEDULER CATALOG
+   * ---------------------------------------------------------------
+   */
+
+  function refreshSchedulerCatalogFromServer() {
+    return client
+      .getSchedulers()
+      .then(function (response) {
+        var catalog = Array.isArray(response)
+          ? response
+          : response && Array.isArray(response.schedulers)
+            ? response.schedulers
+            : [];
+
+        M.refreshSchedulers(catalog);
+        populateSchedulerSelects();
+      })
+      .catch(function () {});
+  }
+
+  function populateSchedulerSelects() {
+    var schedulerIds = M.supportedSchedulers();
+    var selects = ["input-scheduler", "input-schedulers-compare"];
+
+    selects.forEach(function (id) {
+      var select = document.getElementById(id);
+      if (!select) return;
+
+      var currentValue = select.value;
+
+      while (select.firstChild) {
+        select.removeChild(select.firstChild);
+      }
+
+      schedulerIds.forEach(function (schedId) {
+        var option = document.createElement("option");
+        option.value = schedId;
+        option.textContent = M.schedulerLabel(schedId) || schedId;
+        if (schedId === "gedf") option.selected = true;
+        select.appendChild(option);
+      });
+
+      if (currentValue) select.value = currentValue;
+    });
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * NAV LABELS
+   * ---------------------------------------------------------------
+   */
+
+  function updateNavLabels(raw) {
+    var modeEl = document.getElementById("experiment-mode-badge");
+    var navExp = document.getElementById("nav-current-experiment");
+    var simulatorMode = document.getElementById("simulator-mode");
+
+    var mode = raw ? raw.mode : null;
+    var label = mode ? M.schedulerLabel(mode) : null;
+    var expId = raw ? raw.experiment_id : null;
+
+    if (modeEl) {
+      modeEl.textContent = label ? label.toUpperCase() : "NO EXPERIMENT";
+    }
+
+    if (navExp) {
+      if (expId && label) {
+        navExp.textContent = expId + " " + label;
+      } else if (expId) {
+        navExp.textContent = expId;
+      } else {
+        navExp.textContent = label || "idle";
+      }
+    }
+
+    if (simulatorMode) {
+      simulatorMode.textContent = mode ? mode.toUpperCase() + " \u2014 REPLAY" : "NO DATA";
+    }
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * VIEW RENDERING
+   * ---------------------------------------------------------------
+   */
+
+  function clearViews() {
+    Object.keys(VIEWS).forEach(function (id) {
+      var holder = document.getElementById(id);
+      if (holder) holder.textContent = "";
+    });
+
+    EXTRA_SECTIONS.forEach(function (section) {
+      var holder = document.getElementById(section.id);
+      if (holder) holder.textContent = "";
+    });
+  }
+
+  function clearCurrentResult() {
+    var overviewStatus = document.getElementById("overview-result-status");
+    if (overviewStatus) overviewStatus.textContent = "WAITING";
+
+    var finalVerdict = document.getElementById("final-verdict");
+    if (finalVerdict) finalVerdict.textContent = "WAITING";
+
+    var coreStatus = document.getElementById("core-system-status");
+    if (coreStatus) coreStatus.textContent = "WAITING";
+  }
+
+  function renderAll(raw) {
+    Object.keys(VIEWS).forEach(function (id) {
+      var entry = VIEWS[id];
+      var holder = document.getElementById(id);
+
+      if (!holder || !entry) return;
+
+      try {
+        var modelData = entry.model(raw);
+        holder.textContent = "";
+        holder.appendChild(entry.render(modelData));
+      } catch (error) {
+        console.warn("Render failed for " + id, error);
+      }
+    });
+
+    EXTRA_SECTIONS.forEach(function (section) {
+      var holder = document.getElementById(section.id);
+      if (!holder) return;
+
+      try {
+        var modelData = section.model(raw);
+        holder.textContent = "";
+        holder.appendChild(section.render(modelData));
+      } catch (error) {
+        console.warn("Render failed for " + section.id, error);
+      }
+    });
   }
 
   /*
@@ -1331,578 +1035,304 @@
    */
 
   function decisionCards(raw) {
-    var classification =
-      M.classifyWorkload(raw);
-
-    var flow =
-      M.normalizeDecisionFlow(raw);
-
-    var adaptive =
-      classification.engine &&
-      classification.engine.adaptive;
-
-    var hybrid =
-      classification.engine &&
-      classification.engine.hybrid;
+    var classification = M.classifyWorkload(raw);
+    var flow = M.normalizeDecisionFlow(raw);
+    var adaptive = classification.engine && classification.engine.adaptive;
+    var hybrid = classification.engine && classification.engine.hybrid;
 
     var cards = [];
+    var classLabels = classification.labels || [];
+    var classReason = classification.note || "";
 
-    var classLabels =
-      classification.labels || [];
-
-    var classReason =
-      classification.note || "";
-
-    if (
-      classification.rationale &&
-      classification.rationale.length > 0
-    ) {
-      classReason =
-        classReason +
-        " " +
-        classification.rationale.join(
-          " "
-        );
+    if (classification.rationale && classification.rationale.length > 0) {
+      classReason = classReason + " " + classification.rationale.join(" ");
     }
 
     cards.push({
       label: "WORKLOAD CLASS",
-      value:
-        classification.type ||
-        M.NA,
-      reason:
-        classReason
+      value: classification.type || M.NA,
+      reason: classReason
     });
 
-    var realTimeValue =
-      classLabels.indexOf(
-        "PERIODIC REAL-TIME PROFILE"
-      ) !== -1
-        ? "PERIODIC REAL-TIME"
-        : adaptive &&
-            adaptive.classification &&
-            adaptive.classification.valid ===
-              true
-          ? adaptive.classification.type
-          : classification.type ||
-            M.NA;
+    var realTimeValue = classLabels.indexOf("PERIODIC REAL-TIME PROFILE") !== -1
+      ? "PERIODIC REAL-TIME"
+      : adaptive && adaptive.classification && adaptive.classification.valid === true
+        ? adaptive.classification.type
+        : classification.type || M.NA;
 
-    var realTimeReason =
-      adaptive &&
-      adaptive.classification
-        ? (
-            adaptive.classification
-              .valid === true
-            ? "Engine classification (adaptive): " +
-              String(
-                adaptive.classification
-                  .computeMix || M.NA
-              ) +
-              " — real_time_present=" +
-              (
-                adaptive.classification
-                  .realTimePresent === true
-                  ? "yes"
-                  : "no"
-              ) +
-              "."
-            : "Engine classification was reported invalid by the API."
-          )
-        : "No engine (adaptive) classification was returned; the profile is dashboard-derived from the task definitions.";
+    var realTimeReason = adaptive && adaptive.classification
+      ? (adaptive.classification.valid === true
+          ? "Engine classification (adaptive): " +
+            String(adaptive.classification.computeMix || M.NA) +
+            " \u2014 real_time_present=" +
+            (adaptive.classification.realTimePresent === true ? "yes" : "no") + "."
+          : "Engine classification was reported invalid by the API.")
+      : "No engine (adaptive) classification was returned; the profile is dashboard-derived from the task definitions.";
 
     cards.push({
       label: "REAL-TIME PROFILE",
-      value:
-        realTimeValue,
-      reason:
-        realTimeReason
+      value: realTimeValue,
+      reason: realTimeReason
     });
 
-    var schedulerReason =
-      flow &&
-      flow.recommendation &&
-      flow.selectedScheduler &&
-      flow.selectedScheduler !==
-        flow.recommendation
-        ? "The adaptive engine recommended " +
-          M.schedulerLabel(
-            flow.recommendation
-          ) +
+    var schedulerReason = flow && flow.recommendation && flow.selectedScheduler &&
+      flow.selectedScheduler !== flow.recommendation
+        ? "The adaptive engine recommended " + M.schedulerLabel(flow.recommendation) +
           "; the experiment executed with the requested scheduler."
-        : hybrid &&
-            hybrid.selectedPolicy
-          ? "Hybrid engine selected policy: " +
-            String(
-              hybrid.selectedPolicy
-            ) +
-            " — " +
-            (
-              hybrid.decisionReason ||
-              "reason returned by the engine."
-            )
+        : hybrid && hybrid.selectedPolicy
+          ? "Hybrid engine selected policy: " + String(hybrid.selectedPolicy) +
+            " \u2014 " + (hybrid.decisionReason || "reason returned by the engine.")
           : "The engine executed with the scheduler requested in the experiment.";
 
     cards.push({
       label: "SELECTED SCHEDULER",
-      value:
-        flow &&
-        flow.selectedScheduler
-          ? M.schedulerLabel(
-              flow.selectedScheduler
-            )
-          : M.NA,
-      reason:
-        schedulerReason
+      value: flow && flow.selectedScheduler ? M.schedulerLabel(flow.selectedScheduler) : M.NA,
+      reason: schedulerReason
     });
 
-    var feasibility =
-      classification.engine &&
-      classification.engine.feasibility;
+    var feasibility = classification.engine && classification.engine.feasibility;
 
     cards.push({
       label: "FEASIBILITY",
-      value:
-        feasibility || M.NA,
-      reason:
-        feasibility
-          ? "Analytical verdict returned by the Phase 17 feasibility check; distinct from the execution result."
-          : "No feasibility verdict was returned for this run mode."
+      value: feasibility || M.NA,
+      reason: feasibility
+        ? "Analytical verdict returned by the feasibility check; distinct from the execution result."
+        : "No feasibility verdict was returned for this run mode."
     });
 
     return cards;
   }
 
   function renderLabPanels(raw) {
-    var eventStream =
-      document.getElementById(
-        "event-stream"
-      );
-
-    var eventStatus =
-      document.getElementById(
-        "event-stream-status"
-      );
+    var eventStream = document.getElementById("event-stream");
+    var eventStatus = document.getElementById("event-stream-status");
 
     if (eventStream) {
       eventStream.textContent = "";
-
-      eventStream.appendChild(
-        R.renderEventConsole(
-          M.buildExecutionEvents(raw)
-        )
-      );
+      eventStream.appendChild(R.renderEventConsole(M.buildExecutionEvents(raw)));
     }
 
-    if (eventStatus) {
-      eventStatus.textContent =
-        "REPLAY — RECORDED RESULT";
-    }
+    if (eventStatus) eventStatus.textContent = "REPLAY \u2014 RECORDED RESULT";
 
-    var taskStates =
-      document.getElementById(
-        "task-states"
-      );
-
-    var taskStateStatus =
-      document.getElementById(
-        "task-state-status"
-      );
+    var taskStates = document.getElementById("task-states");
+    var taskStateStatus = document.getElementById("task-state-status");
 
     if (taskStates) {
       taskStates.textContent = "";
-
-      taskStates.appendChild(
-        R.renderTaskLanes({
-          tasks:
-            M.normalizeTaskExecution(
-              raw
-            ),
-
-          totalTime:
-            M.normalizeTimeline(
-              raw
-            ).totalTime
-        })
-      );
+      taskStates.appendChild(R.renderTaskLanes({
+        tasks: M.normalizeTaskExecution(raw),
+        totalTime: M.normalizeTimeline(raw).totalTime
+      }));
     }
 
-    if (taskStateStatus) {
-      taskStateStatus.textContent =
-        "AUTHORITATIVE LIFECYCLE";
-    }
+    if (taskStateStatus) taskStateStatus.textContent = "AUTHORITATIVE LIFECYCLE";
 
-    var taskPoolCards =
-      document.getElementById(
-        "task-pool-cards"
-      );
-
+    var taskPoolCards = document.getElementById("task-pool-cards");
     if (taskPoolCards) {
       taskPoolCards.textContent = "";
-
-      taskPoolCards.appendChild(
-        R.renderTaskPool(raw)
-      );
+      taskPoolCards.appendChild(R.renderTaskPool(raw));
     }
 
-    var readyQueueStrip =
-      document.getElementById(
-        "ready-queue-strip"
-      );
-
+    var readyQueueStrip = document.getElementById("ready-queue-strip");
     if (readyQueueStrip) {
       readyQueueStrip.textContent = "";
-
-      readyQueueStrip.appendChild(
-        R.renderReadyQueue(raw)
-      );
+      readyQueueStrip.appendChild(R.renderReadyQueue(raw));
     }
 
-    var taskPoolStatus =
-      document.getElementById(
-        "task-pool-status"
-      );
-
+    var taskPoolStatus = document.getElementById("task-pool-status");
     if (taskPoolStatus) {
-      var consoleModel =
-        M.buildExecutionEvents(raw);
-
-      taskPoolStatus.textContent =
-        consoleModel.executed
-          ? (
-              consoleModel.events.length > 0 &&
-              consoleModel.events.some(
-                function (event) {
-                  return (
-                    event.source ===
-                    "execution.events"
-                  );
-                }
-              )
-                ? "AUTHORITATIVE EVENT STREAM"
-                : "RECONSTRUCTED LIFECYCLE"
-            )
-          : "EXECUTION SKIPPED";
+      var consoleModel = M.buildExecutionEvents(raw);
+      taskPoolStatus.textContent = consoleModel.executed
+        ? (consoleModel.events.length > 0 &&
+            consoleModel.events.some(function (e) { return e.source === "execution.events"; })
+              ? "AUTHORITATIVE EVENT STREAM"
+              : "RECONSTRUCTED LIFECYCLE")
+        : "EXECUTION SKIPPED";
     }
 
-    var simulatorMode =
-      document.getElementById(
-        "simulator-mode"
-      );
-
-    if (simulatorMode) {
-      simulatorMode.textContent =
-        "PHASE17 — REPLAY";
-    }
-
-    var simulationClock =
-      document.getElementById(
-        "simulation-clock"
-      );
-
+    var simulationClock = document.getElementById("simulation-clock");
     if (simulationClock) {
-      simulationClock.textContent =
-        "T=" +
-        String(
-          M.normalizeTimeline(
-            raw
-          ).totalTime
-        );
+      simulationClock.textContent = "T=" + String(M.normalizeTimeline(raw).totalTime);
     }
 
-    var decisionHost =
-      document.getElementById(
-        "decision-board-host"
-      );
-
+    var decisionHost = document.getElementById("decision-board-host");
     if (decisionHost) {
       decisionHost.textContent = "";
-
-      decisionHost.appendChild(
-        R.renderDecisionBoard(
-          decisionCards(raw)
-        )
-      );
+      decisionHost.appendChild(R.renderDecisionBoard(decisionCards(raw)));
     }
 
-    var workloadConfig =
-      document.getElementById(
-        "config-workload"
-      );
-
-    var schedulerConfig =
-      document.getElementById(
-        "config-scheduler"
-      );
-
-    var coresConfig =
-      document.getElementById(
-        "config-cores"
-      );
+    var workloadConfig = document.getElementById("config-workload");
+    var schedulerConfig = document.getElementById("config-scheduler");
+    var coresConfig = document.getElementById("config-cores");
 
     if (workloadConfig) {
-      workloadConfig.textContent =
-        raw.workload_source ||
-        M.NA;
+      var taskCount = M.normalizeOverview(raw).taskCount;
+      workloadConfig.textContent = taskCount + " task" + (taskCount !== 1 ? "s" : "");
     }
 
     if (schedulerConfig) {
       schedulerConfig.textContent =
-        M.schedulerLabel(
-          raw.mode
-        ) +
-        (
-          raw.scheduler &&
-          raw.scheduler !==
-            raw.mode
-            ? " → " +
-              raw.scheduler
-            : ""
-        );
+        M.schedulerLabel(raw.mode) + " \u2192 " + raw.scheduler;
     }
 
     if (coresConfig) {
-      coresConfig.textContent =
-        String(
-          raw.core_count
-        );
+      coresConfig.textContent = raw.core_count;
     }
+  }
 
-    var modeBadge =
-      document.getElementById(
-        "experiment-mode-badge"
-      );
+  /*
+   * ---------------------------------------------------------------
+   * HISTORY
+   * ---------------------------------------------------------------
+   */
 
-    if (modeBadge) {
-      modeBadge.textContent =
-        raw.mode
-          ? String(
-              raw.mode
-            ).toUpperCase()
-          : "NO EXPERIMENT";
-    }
+  function addHistoryEntry(raw, name) {
+    if (!window.__ahsHistory) window.__ahsHistory = [];
 
-    var flowValues = {
-      "flow-task-value":
-        String(
-          raw.workload &&
-          raw.workload.task_count
-        ) +
-        " task(s) · " +
-        (
-          raw.workload_source ||
-          M.NA
-        ),
+    state.historyCounter++;
 
-      "flow-classification-value":
-        decisionCards(raw)[0]
-          .value,
-
-      "flow-analysis-value":
-        analysisFlowValue(
-          raw
-        ),
-
-      "flow-scheduler-value":
-        M.schedulerLabel(
-          raw.mode
-        ) +
-        (
-          raw.scheduler &&
-          raw.scheduler !==
-            raw.mode
-            ? " (" +
-              raw.scheduler +
-              ")"
-            : ""
-        ),
-
-      "flow-core-value":
-        String(
-          raw.core_count
-        ) +
-        " core(s)",
-
-      "flow-execution-value":
-        "T=" +
-        String(
-          raw.execution &&
-          raw.execution.total_time
-        ) +
-        " · busy " +
-        String(
-          raw.execution &&
-          raw.execution.cpu_busy_time
-        ),
-
-      "flow-result-value":
-        String(
-          raw.execution &&
-          raw.execution.deadlines &&
-          raw.execution.deadlines
-            .met_count
-        ) +
-        "/" +
-        String(
-          raw.workload &&
-          raw.workload.task_count
-        ) +
-        " met · " +
-        String(
-          raw.execution &&
-          raw.execution.deadlines &&
-          raw.execution.deadlines.missed
-        ) +
-        " missed"
-    };
-
-    Object.keys(flowValues).forEach(
-      function (id) {
-        var node =
-          document.getElementById(
-            id
-          );
-
-        if (node) {
-          node.textContent =
-            flowValues[id];
-        }
-      }
-    );
+    window.__ahsHistory.push({
+      id: state.historyCounter,
+      name: name || "Run " + state.historyCounter,
+      raw: raw,
+      timestamp: new Date().toISOString()
+    });
 
     renderHistory();
   }
 
-  function analysisFlowValue(raw) {
-    var analysis =
-      M.normalizeAnalysis(raw);
-
-    var parts = [];
-
-    [
-      ["edf", "EDF"],
-      ["rm", "RM"],
-      ["gedf", "G-EDF"]
-    ].forEach(function (entry) {
-      var block =
-        analysis[entry[0]];
-
-      if (
-        block &&
-        block.status &&
-        block.status !==
-          M.NA
-      ) {
-        parts.push(
-          entry[1] +
-            ": " +
-            block.status
-        );
-      }
-    });
-
-    return parts.length > 0
-      ? parts.join(" · ")
-      : "no analyzer results";
-  }
-
   function renderHistory() {
-    var history =
-      document.getElementById(
-        "experiment-history"
-      );
+    var history = document.getElementById("experiment-history");
+    if (!history) return;
 
-    if (!history) {
-      return;
-    }
-
-    var entries =
-      window.__ahsHistory || [];
-
+    var entries = window.__ahsHistory || [];
     history.textContent = "";
 
-    var heading =
-      document.createElement(
-        "strong"
-      );
-
-    heading.textContent =
-      "EXECUTION HISTORY (" +
-      entries.length +
-      ")";
-
-    history.appendChild(
-      heading
-    );
-
-    history.appendChild(
-      R.renderHistory(
-        entries
-      )
-    );
-
+    var heading = document.createElement("strong");
+    heading.textContent = "EXECUTION HISTORY (" + entries.length + ")";
+    history.appendChild(heading);
+    history.appendChild(R.renderHistory(entries));
     bindHistoryViewButtons();
   }
 
   function bindHistoryViewButtons() {
-    var history =
-      document.getElementById(
-        "experiment-history"
-      );
+    var history = document.getElementById("experiment-history");
+    if (!history) return;
 
-    if (!history) {
-      return;
-    }
-
-    var buttons =
-      history.querySelectorAll(
-        "[data-history-view]"
-      );
-
-    for (
-      var i = 0;
-      i < buttons.length;
-      i++
-    ) {
+    var buttons = history.querySelectorAll("[data-history-view]");
+    for (var i = 0; i < buttons.length; i++) {
       var button = buttons[i];
+      if (button.__historyBound) continue;
+      button.__historyBound = true;
 
-      if (
-        button.__historyBound
-      ) {
-        continue;
+      button.addEventListener("click", function () {
+        var index = Number(this.getAttribute("data-history-view"));
+        var entries = window.__ahsHistory || [];
+        var entry = entries[index - 1];
+        if (!entry || !entry.raw) return;
+        showResult(entry.raw, entry.name || null);
+      });
+    }
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * SCHEDULER ANALYSIS DISPLAY
+   * ---------------------------------------------------------------
+   */
+
+  function renderSchedulerAnalysis(raw) {
+    var analysisContainer = document.getElementById("analysis-container");
+    if (!analysisContainer) return;
+
+    analysisContainer.textContent = "";
+
+    var analysis = M.normalizeAnalysis(raw);
+    if (!analysis || !analysis.analyzers) return;
+
+    analysis.analyzers.forEach(function (analyzer) {
+      var card = document.createElement("div");
+      card.className = "analysis-card";
+
+      var name = document.createElement("div");
+      name.className = "analysis-name";
+      name.textContent = analyzer.name || analyzer.scheduler;
+      card.appendChild(name);
+
+      var feasibility = document.createElement("div");
+      feasibility.className = "analysis-feasibility " +
+        (analyzer.schedulable ? "feasible" : "not-feasible");
+      feasibility.textContent = analyzer.schedulable ? "SCHEDULABLE" : "NOT SCHEDULABLE";
+      card.appendChild(feasibility);
+
+      if (analyzer.utilization !== undefined) {
+        var util = document.createElement("div");
+        util.className = "analysis-utilization";
+        util.textContent = "Utilization: " + (analyzer.utilization * 100).toFixed(1) + "%";
+        card.appendChild(util);
       }
 
-      button.__historyBound =
-        true;
+      if (analyzer.reason) {
+        var reason = document.createElement("div");
+        reason.className = "analysis-reason";
+        reason.textContent = analyzer.reason;
+        card.appendChild(reason);
+      }
 
-      button.addEventListener(
-        "click",
-        function () {
-          var index =
-            Number(
-              this.getAttribute(
-                "data-history-view"
-              )
-            );
+      analysisContainer.appendChild(card);
+    });
+  }
 
-          var entries =
-            window.__ahsHistory ||
-            [];
+  /*
+   * ---------------------------------------------------------------
+   * SUITABILITY BARS
+   * ---------------------------------------------------------------
+   */
 
-          var entry =
-            entries[index - 1];
+  function renderSuitability(raw) {
+    var container = document.getElementById("suitability-container");
+    if (!container) return;
 
-          if (!entry || !entry.raw) {
-            return;
-          }
+    container.textContent = "";
 
-          showResult(
-            entry.raw,
-            entry.name ||
-              null
-          );
-        }
-      );
-    }
+    var analysis = M.normalizeAnalysis(raw);
+    if (!analysis || !analysis.analyzers) return;
+
+    var items = analysis.analyzers
+      .filter(function (a) { return a.utilization !== undefined; })
+      .map(function (a) {
+        var schedulable = a.schedulable;
+        var score = schedulable ? Math.max(20, Math.round((1 - (a.utilization || 0)) * 100)) : 0;
+        return { name: a.name || a.scheduler, score: score, schedulable: schedulable };
+      })
+      .sort(function (a, b) { return b.score - a.score; });
+
+    items.forEach(function (item) {
+      var row = document.createElement("div");
+      row.className = "suitability-row";
+
+      var label = document.createElement("span");
+      label.className = "suitability-label";
+      label.textContent = item.name;
+
+      var barTrack = document.createElement("div");
+      barTrack.className = "suitability-bar-track";
+
+      var barFill = document.createElement("div");
+      barFill.className = "suitability-bar-fill" + (item.schedulable ? "" : " not-feasible");
+      barFill.style.width = item.score + "%";
+
+      barTrack.appendChild(barFill);
+
+      var score = document.createElement("span");
+      score.className = "suitability-score";
+      score.textContent = item.schedulable ? item.score + "%" : "INELIGIBLE";
+
+      row.appendChild(label);
+      row.appendChild(barTrack);
+      row.appendChild(score);
+      container.appendChild(row);
+    });
   }
 
   /*
@@ -1912,274 +1342,124 @@
    */
 
   function showResult(raw, name) {
-    state.lastRaw =
-      raw;
-
-    window.__lastAhsRaw =
-      raw;
+    state.lastRaw = raw;
+    window.__lastAhsRaw = raw;
 
     renderAll(raw);
 
-    try {
-      R.buildReplayFromRaw(
-        raw
-      );
-    } catch (error) {
-      console.warn(
-        "Replay initialization failed",
-        error
-      );
-    }
-
+    try { R.buildReplayFromRaw(raw); } catch (e) { console.warn("Replay init failed", e); }
     bindReplayControlsOnce();
     bindReplayConsole();
-
-    try {
-      R.replayReset();
-    } catch (error) {
-      console.warn(
-        "Replay reset failed",
-        error
-      );
-    }
+    try { R.replayReset(); } catch (e) { console.warn("Replay reset failed", e); }
 
     renderLabPanels(raw);
+    renderSchedulerAnalysis(raw);
+    renderSuitability(raw);
 
-    var responseState =
-      M.stateOf(raw);
+    var responseState = M.stateOf(raw);
 
-    if (
-      responseState ===
-      "empty"
-    ) {
-      setState(
-        "empty",
-        "No experiment data",
-        "The workload produced no execution data."
-      );
+    if (responseState === "empty") {
+      setState("empty", "No experiment data", "The workload produced no execution data.");
     } else {
-      setState(
-        "success",
-        "Experiment complete",
-        "Rendered from the authoritative API response."
-      );
+      setState("success", "Experiment complete", "Rendered from the authoritative API response.");
     }
 
-    try {
-      addHistoryEntry(
-        raw,
-        name
-      );
-    } catch (error) {
-      console.warn(
-        "History update failed",
-        error
-      );
-    }
+    try { addHistoryEntry(raw, name); } catch (e) { console.warn("History update failed", e); }
+    try { updateNavLabels(raw); } catch (e) { console.warn("Nav update failed", e); }
 
-    try {
-      updateNavLabels(
-        raw
-      );
-    } catch (error) {
-      console.warn(
-        "Navigation update failed",
-        error
-      );
-    }
+    try { R.replayReset(); R.startReplay(); } catch (e) { console.warn("Replay start failed", e); }
 
-    try {
-      R.replayReset();
-      R.startReplay();
-    } catch (error) {
-      console.warn(
-        "Replay start failed",
-        error
-      );
-    }
-
-    setActiveArea("live");
+    setActiveArea("execution");
   }
 
   function runExperiment() {
-    if (
-      state.running ||
-      state.comparing
-    ) {
-      return;
-    }
+    if (state.running || state.comparing) return;
 
-    var payload =
-      formPayload();
+    var payload = formPayload();
 
-    var validation =
-      M.validateRequest(
-        payload
-      );
+    var validation = M.validateRequest(payload);
 
-    if (
-      validation.valid &&
-      payload.scheduler ===
-        "rr"
-    ) {
-      var quantumOkay =
-        typeof payload.quantum ===
-          "number" &&
-        isFinite(
-          payload.quantum
-        ) &&
-        Math.floor(
-          payload.quantum
-        ) ===
-          payload.quantum &&
+    if (validation.valid && payload.scheduler === "rr") {
+      var quantumOkay = typeof payload.quantum === "number" &&
+        isFinite(payload.quantum) &&
+        Math.floor(payload.quantum) === payload.quantum &&
         payload.quantum >= 1;
 
       if (!quantumOkay) {
         validation = {
           valid: false,
-          errors: validation.errors.concat([
-            {
-              field: "quantum",
-              code:
-                "quantum_required_for_round_robin",
-              message:
-                "The round-robin scheduler requires a positive integer quantum."
-            }
-          ])
+          errors: validation.errors.concat([{
+            field: "quantum",
+            code: "quantum_required_for_round_robin",
+            message: "The round-robin scheduler requires a positive integer quantum."
+          }])
         };
       }
     }
 
-    showValidationErrors(
-      validation
-    );
-
     if (!validation.valid) {
+      showValidationErrors(validation);
       setState(
         "validation",
         "Configuration invalid",
         "The experiment was not submitted: " +
           validation.errors.length +
-          " configuration issue(s) — see the control panel."
+          " configuration issue(s) \u2014 see the control panel."
       );
 
       return;
     }
 
-    state.running =
-      true;
-
-    if (runButton) {
-      runButton.disabled =
-        true;
-    }
+    state.running = true;
+    if (runButton) runButton.disabled = true;
 
     clearCurrentResult();
     clearViews();
 
-    setState(
-      "loading",
-      "Running experiment…",
-      "Requesting the experiment from the AHS-RTOS API and waiting for the authoritative result."
-    );
+    setState("loading", "Running experiment\u2026",
+      "Requesting the experiment from the AHS-RTOS API and waiting for the authoritative result.");
 
-    state.lastRequest =
-      payload;
+    state.lastRequest = payload;
 
     client
-      .postExperiment(
-        payload
-      )
-      .then(
-        function (raw) {
-          state.running =
-            false;
+      .postExperiment(payload)
+      .then(function (raw) {
+        state.running = false;
+        if (runButton) runButton.disabled = false;
 
-          if (runButton) {
-            runButton.disabled =
-              false;
-          }
-
-          if (
-            !raw ||
-            typeof raw !==
-              "object"
-          ) {
-            clearCurrentResult();
-            clearViews();
-            setState(
-              "error",
-              "Experiment failed",
-              "The API returned an empty or malformed experiment result."
-            );
-
-            return;
-          }
-
-          var responseState =
-            M.stateOf(raw);
-
-          if (
-            responseState ===
-            "error"
-          ) {
-            clearCurrentResult();
-            clearViews();
-            setState(
-              "error",
-              "Experiment failed",
-              "The API response could not be interpreted as an experiment result."
-            );
-
-            return;
-          }
-
-          showResult(raw, payload.experimentName || null);
-        }
-      )
-      .catch(
-        function (error) {
-          state.running =
-            false;
-
-          if (runButton) {
-            runButton.disabled =
-              false;
-          }
-
+        if (!raw || typeof raw !== "object") {
           clearCurrentResult();
           clearViews();
-
-          var code =
-            error &&
-            error.code
-              ? error.code
-              : "request_failed";
-
-          var field =
-            error &&
-            error.field
-              ? " on '" +
-                error.field +
-                "'"
-              : "";
-
-          setState(
-            "error",
-            "Experiment rejected",
-            (
-              error &&
-              error.message
-                ? error.message
-                : "The API request failed."
-            ) +
-              " [" +
-              code +
-              field +
-              "]"
-          );
+          setState("error", "Experiment failed",
+            "The API returned an empty or malformed experiment result.");
+          return;
         }
-      );
+
+        var responseState = M.stateOf(raw);
+        if (responseState === "error") {
+          clearCurrentResult();
+          clearViews();
+          setState("error", "Experiment failed",
+            "The API response could not be interpreted as an experiment result.");
+          return;
+        }
+
+        showResult(raw, payload.experimentName || null);
+      })
+      .catch(function (error) {
+        state.running = false;
+        if (runButton) runButton.disabled = false;
+
+        clearCurrentResult();
+        clearViews();
+
+        var code = error && error.code ? error.code : "request_failed";
+        var field = error && error.field ? " on '" + error.field + "'" : "";
+
+        setState("error", "Experiment rejected",
+          (error && error.message ? error.message : "The API request failed.") +
+            " [" + code + field + "]");
+      });
   }
 
   /*
@@ -2189,663 +1469,292 @@
    */
 
   function runComparison() {
-    if (
-      state.running ||
-      state.comparing
-    ) {
-      return;
-    }
+    if (state.running || state.comparing) return;
 
-    var selector =
-      document.getElementById(
-        "input-schedulers-compare"
-      );
+    var selector = document.getElementById("input-schedulers-compare");
+    var status = document.getElementById("comparison-status");
+    var runButtonElement = document.getElementById("btn-run-comparison");
+    var formCompareButton = document.getElementById("btn-compare");
 
-    var status =
-      document.getElementById(
-        "comparison-status"
-      );
-
-    var runButtonElement =
-      document.getElementById(
-        "btn-run-comparison"
-      );
-
-    var formCompareButton =
-      document.getElementById(
-        "btn-compare"
-      );
-
-    if (!selector) {
-      return;
-    }
+    if (!selector) return;
 
     var schedulers = [];
-
-    var options =
-      selector.options ||
-      [];
-
-    for (
-      var i = 0;
-      i < options.length;
-      i++
-    ) {
-      if (
-        options[i].selected
-      ) {
-        schedulers.push(
-          options[i].value
-        );
-      }
+    var options = selector.options || [];
+    for (var i = 0; i < options.length; i++) {
+      if (options[i].selected) schedulers.push(options[i].value);
     }
 
     if (schedulers.length === 0) {
-      if (status) {
-        status.textContent =
-          "SELECT AT LEAST ONE SCHEDULER";
-      }
-
+      if (status) status.textContent = "SELECT AT LEAST ONE SCHEDULER";
       return;
     }
 
-    var base =
-      formPayload();
+    state.comparing = true;
 
-    delete base.scheduler;
-    delete base.quantum;
-    delete base.experimentName;
-    delete base.description;
+    if (runButtonElement) runButtonElement.disabled = true;
+    if (formCompareButton) formCompareButton.disabled = true;
+    if (status) status.textContent = "RUNNING " + schedulers.length + " SCHEDULERS\u2026";
 
+    var basePayload = formPayload();
     var runs = [];
 
-    schedulers.forEach(
-      function (scheduler) {
-        var payload = {};
-
-        Object.keys(base).forEach(
-          function (key) {
-            payload[key] =
-              base[key];
-          }
-        );
-
-        payload.scheduler =
-          scheduler;
-
-        if (
-          scheduler === "rr" &&
-          base.cores
-        ) {
-          var quantumElement =
-            document.getElementById(
-              "input-quantum-value"
-            );
-
-          var quantumValue =
-            quantumElement
-              ? String(
-                  quantumElement.value
-                ).trim()
-              : "";
-
-          if (quantumValue !== "") {
-            payload.quantum =
-              parseInt(
-                quantumValue,
-                10
-              );
-          }
-        }
-
-        runs.push({
-          scheduler: scheduler,
-          payload: payload
-        });
-      }
-    );
-
-    state.comparing =
-      true;
-
-    if (status) {
-      status.textContent =
-        "RUNNING " +
-        schedulers.length +
-        " EXPERIMENT(S)";
-    }
-
-    if (runButtonElement) {
-      runButtonElement.disabled =
-        true;
-    }
-
-    if (formCompareButton) {
-      formCompareButton.disabled =
-        true;
-    }
-
-    var container =
-      document.getElementById(
-        "comparison-container"
-      );
-
-    if (container) {
-      container.textContent = "";
-    }
-
-    var completed =
-      0;
-
-    var results = [];
-
-    function next() {
-      if (completed >= runs.length) {
-        finishComparison(
-          runs,
-          results
-        );
-
+    function runNext(index) {
+      if (index >= schedulers.length) {
+        finishComparison();
         return;
       }
 
-      var run =
-        runs[completed];
+      var schedulerPayload = JSON.parse(JSON.stringify(basePayload));
+      schedulerPayload.scheduler = schedulers[index];
 
-      if (status) {
-        status.textContent =
-          "RUNNING " +
-          (completed + 1) +
-          "/" +
-          runs.length +
-          " — " +
-          M.schedulerLabel(
-            run.scheduler
-          );
-      }
+      if (status) status.textContent = "RUNNING " + schedulers[index] + " (" + (index + 1) + "/" + schedulers.length + ")";
 
       client
-        .postExperiment(
-          run.payload
-        )
-        .then(
-          function (raw) {
-            results.push({
-              scheduler:
-                run.scheduler,
-              raw:
-                raw
-            });
-
-            completed += 1;
-            next();
-          }
-        )
-        .catch(
-          function (error) {
-            results.push({
-              scheduler:
-                run.scheduler,
-              error: true,
-              message:
-                error &&
-                error.message
-                  ? error.message
-                  : "The API request failed."
-            });
-
-            completed += 1;
-            next();
-          }
-        );
+        .postExperiment(schedulerPayload)
+        .then(function (raw) {
+          runs.push({ scheduler: schedulers[index], raw: raw });
+          runNext(index + 1);
+        })
+        .catch(function (error) {
+          console.warn("Comparison run failed for " + schedulers[index], error);
+          runs.push({ scheduler: schedulers[index], raw: null, error: true, message: String(error) });
+          runNext(index + 1);
+        });
     }
 
-    next();
-  }
+    function finishComparison() {
+      state.comparing = false;
+      if (runButtonElement) runButtonElement.disabled = false;
+      if (formCompareButton) formCompareButton.disabled = false;
 
-  function finishComparison(
-    runs,
-    results
-  ) {
-    state.comparing =
-      false;
+      var aggregated = M.aggregateComparison(runs);
 
-    var status =
-      document.getElementById(
-        "comparison-status"
-      );
+      state.comparison = aggregated;
 
-    var runButtonElement =
-      document.getElementById(
-        "btn-run-comparison"
-      );
-
-    var formCompareButton =
-      document.getElementById(
-        "btn-compare"
-      );
-
-    var model =
-      M.aggregateComparison(
-        results
-      );
-
-    state.comparison =
-      model;
-
-    if (status) {
-      var failed =
-        results.filter(
-          function (run) {
-            return run.error;
-          }
-        ).length;
-
-      var announcement =
-        failed > 0
-          ? "COMPLETE — " +
-            failed +
-            " RUN(S) FAILED"
-          : "COMPLETE — " +
-            results.length +
-            " RUN(S)";
-
-      if (
-        model.winner &&
-        failed === 0
-      ) {
-        announcement +=
-          " — RECOMMENDED: " +
-          M.schedulerLabel(
-            model.winner
-          );
-      } else if (
-        model.tie &&
-        failed === 0
-      ) {
-        announcement +=
-          " — NO CLEAR WINNER";
+      var container = document.getElementById("comparison-container");
+      if (container) {
+        container.textContent = "";
+        container.appendChild(R.renderComparison(aggregated));
       }
 
-      status.textContent =
-        announcement;
+      var statusText = "COMPLETE \u2014 " + runs.length + " RUNS";
+      if (aggregated.winner) {
+        statusText += " \u2014 RECOMMENDED: " +
+          (aggregated.rows && aggregated.rows.find
+            ? (aggregated.rows.find(function (r) { return r.scheduler === aggregated.winner; }) || {}).schedulerName || aggregated.winner
+            : aggregated.winner);
+      }
+      if (status) status.textContent = statusText;
+
+      renderSuitabilityFromComparison(aggregated);
     }
 
-    if (runButtonElement) {
-      runButtonElement.disabled =
-        false;
-    }
+    runNext(0);
+  }
 
-    if (formCompareButton) {
-      formCompareButton.disabled =
-        false;
-    }
+  function renderSuitabilityFromComparison(aggregated) {
+    var container = document.getElementById("suitability-container");
+    if (!container || !aggregated || !aggregated.rows) return;
 
-    var model =
-      M.aggregateComparison(
-        results
-      );
+    container.textContent = "";
 
-    state.comparison =
-      model;
+    aggregated.rows.forEach(function (row) {
+      var score = row.suitability !== undefined ? Math.round(row.suitability) : 0;
 
-    var container =
-      document.getElementById(
-        "comparison-container"
-      );
+      var r = document.createElement("div");
+      r.className = "suitability-row";
 
-    if (container) {
-      container.textContent = "";
+      var label = document.createElement("span");
+      label.className = "suitability-label";
+      label.textContent = row.schedulerName || row.scheduler;
 
-      container.appendChild(
-        R.renderComparison(
-          model
-        )
-      );
-    }
+      var barTrack = document.createElement("div");
+      barTrack.className = "suitability-bar-track";
 
-    if (
-      runs.length >= 2 &&
-      model.winner
-    ) {
-      setState(
-        "success",
-        "Comparison complete",
-        "Best scheduler: " +
-          M.schedulerLabel(
-            model.winner
-          ) +
-          " — see the Comparison Lab."
-      );
-    } else if (
-      runs.length >= 2 &&
-      model.tie
-    ) {
-      setState(
-        "success",
-        "Comparison complete",
-        "No clear winner — the schedulers are within the 2% tolerance."
-      );
-    } else {
-      setState(
-        "success",
-        "Comparison complete",
-        "Results rendered; at least two successful runs are needed for a ranking."
-      );
-    }
+      var barFill = document.createElement("div");
+      barFill.className = "suitability-bar-fill" + (row.evaluable ? "" : " not-feasible");
+      barFill.style.width = score + "%";
 
-    setActiveArea("comparison");
+      barTrack.appendChild(barFill);
+
+      var scoreEl = document.createElement("span");
+      scoreEl.className = "suitability-score";
+      scoreEl.textContent = row.evaluable ? score + "%" : "INELIGIBLE";
+
+      r.appendChild(label);
+      r.appendChild(barTrack);
+      r.appendChild(scoreEl);
+      container.appendChild(r);
+    });
   }
 
   /*
    * ---------------------------------------------------------------
-   * FORM
+   * RESET / NEW EXPERIMENT
    * ---------------------------------------------------------------
    */
 
-  if (form) {
-    form.addEventListener(
-      "submit",
-      function (event) {
-        event.preventDefault();
+  function resetExperiment() {
+    window.__inlineWorkload = [];
+    state.lastRaw = null;
+    state.comparison = null;
+    state.historyCounter = 0;
+    window.__ahsHistory = [];
+    window.__lastAhsRaw = null;
 
-        runExperiment();
-      }
-    );
-  }
+    renderWorkloadTable();
+    renderWorkloadSummary();
+    updateConfigStrip();
+    clearCurrentResult();
+    clearViews();
+    updateNavLabels(null);
 
-  var compareButton =
-    document.getElementById(
-      "btn-compare"
-    );
+    var overviewStatus = document.getElementById("overview-result-status");
+    if (overviewStatus) overviewStatus.textContent = "WAITING";
 
-  if (compareButton) {
-    compareButton.addEventListener(
-      "click",
-      function () {
-        runComparison();
-      }
-    );
-  }
+    var comparisonStatus = document.getElementById("comparison-status");
+    if (comparisonStatus) comparisonStatus.textContent = "NOT RUN";
 
-  var runComparisonButton =
-    document.getElementById(
-      "btn-run-comparison"
-    );
+    var comparisonContainer = document.getElementById("comparison-container");
+    if (comparisonContainer) {
+      comparisonContainer.textContent = "";
+      var empty = document.createElement("div");
+      empty.className = "comparison-empty";
+      empty.innerHTML = "<strong>Comparison not executed</strong><span>Select schedulers and run the experiment comparison.</span>";
+      comparisonContainer.appendChild(empty);
+    }
 
-  if (runComparisonButton) {
-    runComparisonButton.addEventListener(
-      "click",
-      function () {
-        runComparison();
-      }
-    );
-  }
+    renderHistory();
 
-  var schedulerSelect =
-    document.getElementById(
-      "input-scheduler"
-    );
+    var simulatorMode = document.getElementById("simulator-mode");
+    if (simulatorMode) simulatorMode.textContent = "NO DATA";
 
-  if (schedulerSelect) {
-    schedulerSelect.addEventListener(
-      "change",
-      function () {
-        var quantumField =
-          document.getElementById(
-            "input-quantum"
-          );
+    var clock = document.getElementById("simulation-clock");
+    if (clock) clock.textContent = "T=0";
 
-        if (!quantumField) {
-          return;
-        }
+    setState("idle", "Ready", "Create tasks, build a workload, and run the AHS-RTOS engine.");
 
-        quantumField.hidden =
-          schedulerSelect.value !==
-          "rr";
-
-        if (quantumField.classList) {
-          quantumField.classList.toggle(
-            "open",
-            schedulerSelect.value ===
-              "rr"
-          );
-        } else {
-          quantumField.style.display =
-            schedulerSelect.value ===
-            "rr"
-              ? "block"
-              : "none";
-        }
-      }
-    );
+    setActiveArea("tasks");
   }
 
   /*
    * ---------------------------------------------------------------
-   * REPLAY CONSOLE REVEAL
+   * REPLAY CONTROLS
    * ---------------------------------------------------------------
-   *
-   * The event console reveals rows as the replay position passes
-   * their authoritative timestamps.  Nothing is generated here:
-   * rows exist only if the API provided the underlying data.
    */
+
+  function bindReplayControlsOnce() {
+    if (state.replayBound) return;
+    state.replayBound = true;
+
+    var play = document.getElementById("replay-play");
+    var pause = document.getElementById("replay-pause");
+    var reset = document.getElementById("replay-reset");
+    var step = document.getElementById("replay-step");
+    var speed = document.getElementById("replay-speed");
+
+    if (play) play.addEventListener("click", function () { R.startReplay(); });
+    if (pause) pause.addEventListener("click", function () { R.pauseReplay(); });
+    if (reset) reset.addEventListener("click", function () { R.replayReset(); });
+    if (step) step.addEventListener("click", function () { R.replayStep(); });
+    if (speed) speed.addEventListener("change", function () { R.replaySetSpeed(speed.value); });
+  }
 
   function bindReplayConsole() {
-    if (state.consoleBound) {
-      return;
-    }
-
+    if (state.consoleBound) return;
     state.consoleBound = true;
+  }
 
-    var eventStream =
-      document.getElementById(
-        "event-stream"
-      );
+  /*
+   * ---------------------------------------------------------------
+   * FORM BINDING
+   * ---------------------------------------------------------------
+   */
 
-    var simulatorMode =
-      document.getElementById(
-        "simulator-mode"
-      );
+  function bindForms() {
+    var taskForm = document.getElementById("task-form");
+    var addButton = document.getElementById("btn-add-task");
+    var clearAllButton = document.getElementById("btn-clear-all-tasks");
+    var experimentForm = document.getElementById("experiment-form");
 
-    if (eventStream && R.replaySubscribe) {
-      R.replaySubscribe(
-        function (currentTime) {
-          if (!eventStream) {
-            return;
-          }
-
-          var rows =
-            eventStream.querySelectorAll(
-              ".event-row"
-            );
-
-          for (
-            var i = 0;
-            i < rows.length;
-            i++
-          ) {
-            var row =
-              rows[i];
-
-            var time =
-              Number(
-                row.getAttribute(
-                  "data-time"
-                )
-              );
-
-            var lit =
-              !isNaN(time) &&
-              currentTime >= time;
-
-            row.classList
-              ? row.classList.toggle(
-                  "lit",
-                  lit
-                )
-              : (row.className = (
-                  "event-row" +
-                  (lit ? " lit" : "")
-                ));
-          }
-        }
-      );
+    if (taskForm) {
+      taskForm.addEventListener("submit", function (e) {
+        if (e.preventDefault) e.preventDefault();
+        addTaskFromForm();
+      });
     }
 
-    if (simulatorMode) {
-      simulatorMode.textContent =
-        "REPLAY";
+    if (addButton) {
+      addButton.addEventListener("click", function () {
+        addTaskFromForm();
+      });
+    }
+
+    if (clearAllButton) {
+      clearAllButton.addEventListener("click", function () {
+        clearAllTasks();
+      });
+    }
+
+    if (experimentForm) {
+      experimentForm.addEventListener("submit", function (e) {
+        if (e.preventDefault) e.preventDefault();
+        runExperiment();
+      });
+    }
+
+    if (runButton) {
+      runButton.addEventListener("click", function () {
+        runExperiment();
+      });
+    }
+
+    var compareButton = document.getElementById("btn-compare");
+    if (compareButton) {
+      compareButton.addEventListener("click", function () {
+        setActiveArea("comparison");
+      });
+    }
+
+    var runComparisonButton = document.getElementById("btn-run-comparison");
+    if (runComparisonButton) {
+      runComparisonButton.addEventListener("click", function () {
+        runComparison();
+      });
     }
   }
 
-  function initializeDashboard() {
-    if (state.initialized) {
-      return;
-    }
+  /*
+   * ---------------------------------------------------------------
+   * INITIALIZATION
+   * ---------------------------------------------------------------
+   */
 
+  function initializeDashboard() {
+    if (state.initialized) return;
     state.initialized = true;
 
-    setState(
-      "idle",
-      "Waiting for experiment",
-      "Ready to request an authoritative scheduling result."
-    );
-
     bindAreaNavigation();
-    bindInlineEditor();
+    bindForms();
+    bindQuantumToggle();
+
+    renderWorkloadTable();
+    renderWorkloadSummary();
+    updateConfigStrip();
+
+    setState("idle", "Ready", "Create tasks, build a workload, and run the AHS-RTOS engine.");
+
+    refreshSchedulerCatalogFromServer();
 
     checkHealth(function () {
       runExperiment();
     });
   }
 
-  initializeDashboard();
-
-  /*
-   * ---------------------------------------------------------------
-   * REPLAY CONTROLS
-   * ---------------------------------------------------------------
-   *
-   * main.js only forwards user commands.
-   *
-   * It does NOT calculate:
-   *   - READY
-   *   - RUNNING
-   *   - BLOCKED
-   *   - completion
-   *   - deadlines
-   *   - scheduling decisions
-   */
-
-  function startReplay() {
-    try {
-      if (
-        R &&
-        typeof R.startReplay ===
-          "function"
-      ) {
-        return R.startReplay();
-      }
-
-      if (
-        R &&
-        typeof R.replayPlay ===
-          "function"
-      ) {
-        return R.replayPlay();
-      }
-    } catch (error) {
-      console.warn(
-        "startReplay failed",
-        error
-      );
-    }
-
-    return false;
-  }
-
-  function bindReplayControlsOnce() {
-    if (
-      state.replayBound
-    ) {
-      return;
-    }
-
-    state.replayBound =
-      true;
-
-    var play =
-      document.getElementById(
-        "replay-play"
-      );
-
-    var pause =
-      document.getElementById(
-        "replay-pause"
-      );
-
-    var reset =
-      document.getElementById(
-        "replay-reset"
-      );
-
-    var step =
-      document.getElementById(
-        "replay-step"
-      );
-
-    var speed =
-      document.getElementById(
-        "replay-speed"
-      );
-
-    if (play) {
-      play.addEventListener(
-        "click",
-        function () {
-          R.replayPlay();
-        }
-      );
-    }
-
-    if (pause) {
-      pause.addEventListener(
-        "click",
-        function () {
-          R.replayPause();
-        }
-      );
-    }
-
-    if (reset) {
-      reset.addEventListener(
-        "click",
-        function () {
-          R.replayReset();
-        }
-      );
-    }
-
-    if (step) {
-      step.addEventListener(
-        "click",
-        function () {
-          R.replayStep();
-        }
-      );
-    }
-
-    if (speed) {
-      speed.addEventListener(
-        "change",
-        function () {
-          R.replaySetSpeed(
-            speed.value
-          );
-        }
-      );
-    }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeDashboard);
+  } else {
+    initializeDashboard();
   }
 
   /*
@@ -2857,25 +1766,18 @@
    * verification suite (tests/dashboard/js/unit_tests.js).
    */
 
-  window.AhsMain =
-    window.AhsMain || {};
+  window.AhsMain = window.AhsMain || {};
 
-  window.AhsMain.comparisonState =
-    function () {
-      return state.comparison;
-    };
+  window.AhsMain.comparisonState = function () {
+    return state.comparison;
+  };
 
-  window.AhsMain.areaState =
-    function () {
-      return AREA_STATE;
-    };
+  window.AhsMain.areaState = function () {
+    return AREA_STATE;
+  };
 
-  window.AhsMain.inlineWorkload =
-    function () {
-      return (
-        window.__inlineWorkload ||
-        []
-      );
-    };
+  window.AhsMain.inlineWorkload = function () {
+    return window.__inlineWorkload || [];
+  };
 
 })();

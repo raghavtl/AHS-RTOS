@@ -14,6 +14,7 @@ namespace api {
  * The experiment API surface is deliberately minimal:
  *
  *   GET  /health       -> 200 {"status":"ok"}
+ *   GET  /schedulers   -> 200 {"schedulers":[{"id":..,"name":..},...]}
  *   POST /experiments  -> 200 (Phase 18 JSON) | 400/500 error envelope
  *
  * The Phase 21 dashboard is hosted by the same server, so a single
@@ -38,6 +39,7 @@ private:
     [[nodiscard]] HttpResponse handleExperiment(
         const HttpRequest& request) const;
     [[nodiscard]] HttpResponse health() const;
+    [[nodiscard]] HttpResponse schedulers() const;
     [[nodiscard]] HttpResponse dashboardPage() const;
     [[nodiscard]] HttpResponse dashboardAsset(const HttpRequest& request) const;
     [[nodiscard]] std::string nextExperimentId() const;

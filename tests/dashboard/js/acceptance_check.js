@@ -136,7 +136,7 @@ function main() {
 
       check(
         "configuration strip reflects the engine run",
-        dom.indexOf("Global G-EDF") !== -1,
+        dom.indexOf("G-EDF → gedf") !== -1,
         "scheduler config missing"
       );
 

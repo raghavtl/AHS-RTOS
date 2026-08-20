@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "../application/SchedulerNames.h"
 #include "ApiErrors.h"
 #include "ApiJson.h"
 #include "StaticAssets.h"
@@ -69,11 +70,17 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
         if (request.target == "/experiments") {
             return methodNotAllowed("POST");
         }
+        if (request.target == "/schedulers") {
+            return schedulers();
+        }
     } else if (request.method == HttpMethod::POST) {
         if (request.target == "/experiments") {
             return handleExperiment(request);
         }
         if (request.target == "/health") {
+            return methodNotAllowed("GET");
+        }
+        if (request.target == "/schedulers") {
             return methodNotAllowed("GET");
         }
     } else {
@@ -83,6 +90,9 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
         }
         if (request.target == "/experiments") {
             return methodNotAllowed("POST");
+        }
+        if (request.target == "/schedulers") {
+            return methodNotAllowed("GET");
         }
     }
     return errorResponse(makeApiError(
@@ -142,6 +152,24 @@ std::string ApiController::nextExperimentId() const {
 HttpResponse ApiController::health() const {
     JsonValue document = JsonValue::makeObject();
     document.put("status", JsonValue::makeString("ok"));
+    HttpResponse response;
+    response.status = 200;
+    response.headers["Content-Type"] = kJsonContentType;
+    response.body = document.serialize() + "\n";
+    return response;
+}
+
+HttpResponse ApiController::schedulers() const {
+    JsonValue document = JsonValue::makeObject();
+    JsonValue list = JsonValue::makeArray();
+    for (const ahs::app::SchedulerDescriptor& entry :
+         ahs::app::publicSchedulers()) {
+        JsonValue item = JsonValue::makeObject();
+        item.put("id", JsonValue::makeString(entry.id));
+        item.put("name", JsonValue::makeString(entry.name));
+        list.push(item);
+    }
+    document.put("schedulers", list);
     HttpResponse response;
     response.status = 200;
     response.headers["Content-Type"] = kJsonContentType;

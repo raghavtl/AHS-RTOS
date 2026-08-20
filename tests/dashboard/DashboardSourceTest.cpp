@@ -120,6 +120,26 @@ TEST_F(DashboardSourceTest, ExperimentFormControlsExist) {
     EXPECT_TRUE(contains(index_, "experiment-form"));
 }
 
+TEST_F(DashboardSourceTest, CatalogDrivesThePublicSchedulerSurface) {
+    // The user-facing scheduler list must come from the engine catalog:
+    // client.js fetches GET /schedulers, model.js mirrors it, main.js
+    // rebuilds the selects from it, and index.html defaults to gedf.
+    EXPECT_TRUE(contains(clientJs_, "/schedulers"))
+        << "client.js must call GET /schedulers";
+    EXPECT_TRUE(contains(modelJs_, "refreshSchedulers"))
+        << "model.js must accept a server catalog";
+    EXPECT_TRUE(contains(modelJs_, "\"gedf\""))
+        << "model.js must know the gedf public id";
+    EXPECT_FALSE(contains(modelJs_, "\"phase17\""))
+        << "phase aliases must not be part of the public catalog";
+    EXPECT_TRUE(contains(mainJs_, "refreshSchedulerCatalogFromServer"))
+        << "main.js must bootstrap the catalog from the server";
+    EXPECT_TRUE(contains(index_, "value=\"gedf\""))
+        << "index.html must offer gedf";
+    EXPECT_FALSE(contains(index_, "Phase 13"))
+        << "index.html must not advertise legacy phase ids";
+}
+
 TEST_F(DashboardSourceTest, ClientReferencesTheRealEndpoints) {
     EXPECT_TRUE(contains(clientJs_, "/health"))
         << "client.js must call GET /health";
@@ -134,8 +154,10 @@ TEST_F(DashboardSourceTest, MainAutostartsTheReferenceExperiment) {
     EXPECT_TRUE(contains(mainJs_, "runExperiment"));
     EXPECT_TRUE(contains(mainJs_, "basic_workload.txt"))
         << "main.js must auto-run basic_workload on load";
-    EXPECT_TRUE(contains(mainJs_, "phase17"))
-        << "the default scheduler is phase17";
+    EXPECT_TRUE(contains(mainJs_, "getSchedulers"))
+        << "main.js must fetch the scheduler catalog from the server";
+    EXPECT_TRUE(contains(mainJs_, "\"gedf\""))
+        << "the default scheduler is gedf";
     EXPECT_TRUE(contains(mainJs_, "postExperiment"))
         << "main.js must drive the experiment via the API client";
 }

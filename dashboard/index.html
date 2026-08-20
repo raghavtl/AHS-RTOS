@@ -6,14 +6,11 @@
     name="viewport"
     content="width=device-width, initial-scale=1, viewport-fit=cover"
   >
-
   <meta
     name="description"
-    content="AHS-RTOS real-time scheduling experiment dashboard"
+    content="AHS-RTOS Real-Time Scheduler Control Center"
   >
-
-  <title>AHS-RTOS · Phase 21 Dashboard</title>
-
+  <title>AHS-RTOS · Scheduler Control Center</title>
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 
@@ -24,100 +21,68 @@
        ============================================================ -->
 
   <header class="topbar">
-
     <div class="brand">
       <span class="brand-mark">AHS</span>
-
       <div class="brand-text">
         <h1>AHS-RTOS</h1>
-        <span class="dashboard-name">AHS-RTOS Dashboard</span>
-        <p class="brand-sub">
-          Real-Time Scheduling Experiment Laboratory
-        </p>
+        <span class="dashboard-name">Real-Time Scheduler Control Center</span>
       </div>
     </div>
 
     <div class="header-right">
-
-      <div
-        class="server-status"
-        id="server-status"
-        data-state="unknown"
-        role="status"
-        aria-live="polite"
-      >
+      <div class="server-status" id="server-status" data-state="unknown" role="status" aria-live="polite">
         <span class="status-dot"></span>
-        <span id="server-status-text">
-          Checking API…
-        </span>
+        <span id="server-status-text">Checking API…</span>
       </div>
-
-      <div class="experiment-badge" id="experiment-mode-badge">
-        NO EXPERIMENT
-      </div>
-
+      <div class="experiment-badge" id="experiment-mode-badge">NO EXPERIMENT</div>
     </div>
-
   </header>
 
 
   <!-- ============================================================
-       PRIMARY NAVIGATION
+       SYSTEM STATUS BAR
        ============================================================ -->
 
-  <nav
-    class="app-nav"
-    id="app-nav"
-    role="navigation"
-    aria-label="Primary navigation"
-  >
-
-    <button
-      type="button"
-      class="nav-item active"
-      data-area="live"
-      id="nav-live"
-    >
-      <span class="nav-index">01</span>
-      <span>LIVE / REPLAY</span>
-    </button>
-
-    <button
-      type="button"
-      class="nav-item"
-      data-area="control"
-      id="nav-control"
-    >
-      <span class="nav-index">02</span>
-      <span>EXPERIMENTAL CONTROL</span>
-    </button>
-
-    <button
-      type="button"
-      class="nav-item"
-      data-area="comparison"
-      id="nav-comparison"
-    >
-      <span class="nav-index">03</span>
-      <span>COMPARISON LAB</span>
-    </button>
-
-    <div class="nav-spacer"></div>
-
-    <div class="global-status" id="global-status">
-      <span>
-        API:
-        <strong id="nav-api-status">checking</strong>
-      </span>
-
-      <span class="status-divider">|</span>
-
-      <span>
-        Experiment:
-        <strong id="nav-current-experiment">none</strong>
-      </span>
+  <section class="status-strip" id="status-strip" data-state="idle" aria-live="polite">
+    <span class="strip-icon" id="status-icon"></span>
+    <div class="strip-text">
+      <strong id="status-title">Ready</strong>
+      <span id="status-message">Create tasks, build a workload, and run the AHS-RTOS engine.</span>
     </div>
+  </section>
 
+
+  <!-- ============================================================
+       WORKFLOW PIPELINE
+       ============================================================ -->
+
+  <nav class="app-nav" id="app-nav" role="navigation" aria-label="Workflow steps">
+    <button type="button" class="nav-item active" data-area="tasks" id="nav-tasks">
+      <span class="nav-index">01</span>
+      <span>TASKS</span>
+    </button>
+    <button type="button" class="nav-item" data-area="analysis" id="nav-analysis">
+      <span class="nav-index">02</span>
+      <span>ANALYSIS</span>
+    </button>
+    <button type="button" class="nav-item" data-area="execution" id="nav-execution">
+      <span class="nav-index">03</span>
+      <span>EXECUTION</span>
+    </button>
+    <button type="button" class="nav-item" data-area="results" id="nav-results">
+      <span class="nav-index">04</span>
+      <span>RESULTS</span>
+    </button>
+    <button type="button" class="nav-item" data-area="comparison" id="nav-comparison">
+      <span class="nav-index">05</span>
+      <span>COMPARE</span>
+    </button>
+    <div class="nav-spacer"></div>
+    <div class="global-status" id="global-status">
+      <span>API: <strong id="nav-api-status">checking</strong></span>
+      <span class="status-divider">|</span>
+      <span>Engine: <strong id="nav-current-experiment">idle</strong></span>
+    </div>
   </nav>
 
 
@@ -125,887 +90,320 @@
 
 
     <!-- ============================================================
-         EXPERIMENT CONTROL
+         SECTION 1: TASK CREATION
          ============================================================ -->
 
-    <section
-      class="panel experiment-panel"
-      id="view-control"
-      aria-label="Experimental control"
-    >
+    <section class="panel-area area-active" id="area-tasks" aria-label="Task creation">
 
       <div class="section-heading">
-
         <div>
-          <span class="section-kicker">EXPERIMENTAL CONTROL</span>
-          <h2 class="panel-title">
-            Create Scheduling Experiment
-          </h2>
-
+          <span class="section-kicker">STEP 01</span>
+          <h2 class="panel-title">Create Workload</h2>
           <p class="panel-hint">
-            Define the workload and execution configuration.
-            The dashboard submits the request to the Phase 20 REST API.
+            Define real-time tasks for the AHS-RTOS engine.
+            Each task specifies arrival, deadline, priority, and CPU/I/O execution phases.
           </p>
         </div>
-
-        <div class="boundary-indicator">
-          DASHBOARD → REST API → ENGINE
-        </div>
-
+        <div class="boundary-indicator">TASK FORM → AHS-RTOS ENGINE</div>
       </div>
 
 
-      <!-- ========================================================
-           EXPERIMENT PIPELINE
-           ======================================================== -->
+      <!-- Task creation form -->
 
-      <div class="pipeline" id="experiment-pipeline">
+      <div class="task-creator" id="task-creator">
 
-        <div class="pipeline-step active" data-step="task">
-          <span class="pipeline-number">01</span>
-          <span class="pipeline-label">TASK</span>
-          <span class="pipeline-state">READY</span>
-        </div>
-
-        <div class="pipeline-connector"></div>
-
-        <div class="pipeline-step" data-step="classification">
-          <span class="pipeline-number">02</span>
-          <span class="pipeline-label">CLASSIFY</span>
-          <span class="pipeline-state">WAITING</span>
-        </div>
-
-        <div class="pipeline-connector"></div>
-
-        <div class="pipeline-step" data-step="analysis">
-          <span class="pipeline-number">03</span>
-          <span class="pipeline-label">ANALYZE</span>
-          <span class="pipeline-state">WAITING</span>
-        </div>
-
-        <div class="pipeline-connector"></div>
-
-        <div class="pipeline-step" data-step="scheduler">
-          <span class="pipeline-number">04</span>
-          <span class="pipeline-label">SCHEDULER</span>
-          <span class="pipeline-state">WAITING</span>
-        </div>
-
-        <div class="pipeline-connector"></div>
-
-        <div class="pipeline-step" data-step="cores">
-          <span class="pipeline-number">05</span>
-          <span class="pipeline-label">CORES</span>
-          <span class="pipeline-state">WAITING</span>
-        </div>
-
-        <div class="pipeline-connector"></div>
-
-        <div class="pipeline-step" data-step="execution">
-          <span class="pipeline-number">06</span>
-          <span class="pipeline-label">EXECUTE</span>
-          <span class="pipeline-state">WAITING</span>
-        </div>
-
-        <div class="pipeline-connector"></div>
-
-        <div class="pipeline-step" data-step="result">
-          <span class="pipeline-number">07</span>
-          <span class="pipeline-label">RESULT</span>
-          <span class="pipeline-state">WAITING</span>
-        </div>
-
-      </div>
-
-
-      <!-- ========================================================
-           EXPERIMENT FORM
-           ======================================================== -->
-
-      <form
-        id="experiment-form"
-        class="experiment-form"
-        novalidate
-      >
-
-        <div class="form-grid">
-
-          <!-- Experiment metadata -->
-
-          <div class="form-field">
-
-            <label for="input-name">
-              <span class="field-label">
-                Experiment Name
-              </span>
-
-              <span class="field-description">
-                Optional client-side label. The API accepts but does
-                not echo it.
-              </span>
-            </label>
-
-            <input
-              id="input-name"
-              type="text"
-              maxlength="80"
-              placeholder="e.g. g-edf sweep, run 03"
-              autocomplete="off"
-            >
-
+        <div class="creator-header">
+          <span class="section-kicker">NEW TASK</span>
+          <div class="creator-actions">
+            <button type="button" id="btn-add-task" class="btn-primary">+ CREATE TASK</button>
+            <button type="button" id="btn-clear-all-tasks" class="btn-danger">CLEAR ALL</button>
           </div>
+        </div>
 
+        <form id="task-form" class="task-form" novalidate>
+          <div class="form-grid task-grid">
 
-          <div class="form-field">
-
-            <label for="input-description">
-              <span class="field-label">
-                Description
-              </span>
-
-              <span class="field-description">
-                Optional client-side note. Display only.
-              </span>
-            </label>
-
-            <input
-              id="input-description"
-              type="text"
-              maxlength="160"
-              placeholder="e.g. 2-core comparison baseline"
-              autocomplete="off"
-            >
-
-          </div>
-
-
-          <!-- Workload -->
-
-          <div class="form-field field-wide">
-
-            <label for="input-workload">
-              <span class="field-label">
-                Workload Source
-              </span>
-
-              <span class="field-description">
-                Select an authoritative workload or construct one inline.
-              </span>
-            </label>
-
-            <select id="input-workload">
-
-              <option
-                value="examples/workloads/basic_workload.txt"
-                selected
-              >
-                basic_workload.txt
-              </option>
-
-              <option value="examples/workloads/balanced_cpu.txt">
-                balanced_cpu.txt
-              </option>
-
-              <option value="examples/workloads/io_heavy.txt">
-                io_heavy.txt
-              </option>
-
-              <option value="examples/workloads/equal_deadlines.txt">
-                equal_deadlines.txt
-              </option>
-
-              <option value="examples/workloads/equal_priorities.txt">
-                equal_priorities.txt
-              </option>
-
-              <option value="examples/workloads/imbalanced_cpu.txt">
-                imbalanced_cpu.txt
-              </option>
-
-              <option value="examples/workloads/single_task.txt">
-                single_task.txt
-              </option>
-
-              <option value="examples/workloads/empty_workload.txt">
-                empty_workload.txt
-              </option>
-
-              <option value="inline">
-                Inline Task Definition
-              </option>
-
-            </select>
-
-          </div>
-
-
-          <!-- Scheduler -->
-
-          <div class="form-field">
-
-            <label for="input-scheduler">
-              <span class="field-label">
-                Scheduler / Mode
-              </span>
-
-              <span class="field-description">
-                Scheduler requested from the verified engine.
-              </span>
-            </label>
-
-            <select id="input-scheduler">
-
-              <option value="lowestid">Lowest Task ID</option>
-              <option value="fcfs">FCFS</option>
-              <option value="sjf">SJF</option>
-              <option value="priority">Priority</option>
-              <option value="rr">Round Robin</option>
-              <option value="rr4">Round Robin Q=4</option>
-              <option value="edf">EDF</option>
-              <option value="rm">Rate Monotonic</option>
-              <option value="adaptive">Adaptive</option>
-              <option value="hybrid">Hybrid</option>
-              <option value="phase13">Phase 13</option>
-              <option value="phase14">Phase 14</option>
-              <option value="phase15">Phase 15</option>
-              <option value="phase16">Phase 16</option>
-
-              <option
-                value="phase17"
-                selected
-              >
-                Global G-EDF
-              </option>
-
-            </select>
-
-          </div>
-
-
-          <!-- Core count -->
-
-          <div class="form-field">
-
-            <label for="input-cores">
-
-              <span class="field-label">
-                Processor Cores
-              </span>
-
-              <span class="field-description">
-                Supported range: 1–64.
-              </span>
-
-            </label>
-
-            <input
-              id="input-cores"
-              type="number"
-              min="1"
-              max="64"
-              step="1"
-              value="2"
-              inputmode="numeric"
-            >
-
-          </div>
-
-
-          <!-- Quantum (round robin only) -->
-
-          <div
-            id="input-quantum"
-            class="form-field"
-            hidden
-          >
-
-            <label for="input-quantum">
-              <span class="field-label">
-                Quantum
-              </span>
-
-              <span class="field-description">
-                Time quantum for the round-robin scheduler
-                (engine default: 2).
-              </span>
-            </label>
-
-            <input
-              id="input-quantum-value"
-              type="number"
-              min="1"
-              step="1"
-              value="2"
-              inputmode="numeric"
-            >
-
-          </div>
-
-
-          <!-- Inline workload editor -->
-
-          <div
-            id="inline-workload-editor"
-            class="inline-workload-editor"
-            hidden
-          >
-
-            <div class="editor-header">
-
-              <div>
-                <span class="section-kicker">
-                  INLINE WORKLOAD
-                </span>
-
-                <h3>
-                  Task Definition
-                </h3>
-
-                <p>
-                  Define tasks explicitly before submitting them
-                  to the real experiment engine.
-                </p>
-              </div>
-
-              <div class="editor-actions">
-
-                <button
-                  type="button"
-                  id="btn-add-task"
-                  class="btn-secondary"
-                >
-                  + Add Task
-                </button>
-
-                <button
-                  type="button"
-                  id="btn-clear-workload"
-                  class="btn-danger"
-                >
-                  Clear
-                </button>
-
-              </div>
-
+            <div class="form-field">
+              <label for="task-id">
+                <span class="field-label">Task ID</span>
+              </label>
+              <input id="task-id" type="number" min="1" step="1" value="1" inputmode="numeric">
             </div>
 
-            <div
-              id="inline-task-list"
-              class="inline-task-list"
-              aria-live="polite"
-            ></div>
+            <div class="form-field">
+              <label for="task-arrival">
+                <span class="field-label">Arrival</span>
+              </label>
+              <input id="task-arrival" type="number" min="0" step="1" value="0" inputmode="numeric">
+            </div>
+
+            <div class="form-field">
+              <label for="task-deadline">
+                <span class="field-label">Deadline</span>
+              </label>
+              <input id="task-deadline" type="number" min="1" step="1" value="30" inputmode="numeric">
+            </div>
+
+            <div class="form-field">
+              <label for="task-period">
+                <span class="field-label">Period</span>
+              </label>
+              <input id="task-period" type="number" min="1" step="1" value="30" inputmode="numeric">
+            </div>
+
+            <div class="form-field">
+              <label for="task-priority">
+                <span class="field-label">Priority</span>
+              </label>
+              <input id="task-priority" type="number" min="1" step="1" value="1" inputmode="numeric">
+            </div>
+
+            <div class="form-field">
+              <label for="task-phases">
+                <span class="field-label">Execution Phases</span>
+                <span class="field-description">Format: CPU:5,IO:3,CPU:5</span>
+              </label>
+              <input id="task-phases" type="text" placeholder="CPU:5,IO:3,CPU:5" value="CPU:5,IO:3,CPU:5">
+            </div>
 
           </div>
 
-
-          <!-- Validation feedback -->
-
-          <div
-            id="form-errors"
-            class="form-errors"
-            hidden
-            aria-live="polite"
-          ></div>
-
-
-          <!-- Action -->
+          <div id="task-form-errors" class="form-errors" hidden aria-live="polite"></div>
 
           <div class="form-actions">
-
-            <button
-              type="submit"
-              class="btn-primary"
-              id="btn-run"
-            >
-              <span class="button-icon">▶</span>
-              Run Experiment
+            <button type="submit" class="btn-primary" id="btn-create-task">
+              <span class="button-icon">+</span> ADD TASK TO WORKLOAD
             </button>
-
-            <button
-              type="button"
-              class="btn-secondary"
-              id="btn-compare"
-            >
-              Compare Schedulers
-            </button>
-
           </div>
-
-        </div>
-
-      </form>
-
-
-      <!-- ========================================================
-           CURRENT EXPERIMENT CONFIGURATION
-           ======================================================== -->
-
-      <div
-        class="configuration-strip"
-        id="experiment-configuration"
-      >
-
-        <div class="configuration-item">
-          <span>Workload</span>
-          <strong id="config-workload">basic_workload.txt</strong>
-        </div>
-
-        <div class="configuration-item">
-          <span>Scheduler</span>
-          <strong id="config-scheduler">phase17 / G-EDF</strong>
-        </div>
-
-        <div class="configuration-item">
-          <span>Cores</span>
-          <strong id="config-cores">2</strong>
-        </div>
-
-        <div class="configuration-item">
-          <span>Engine</span>
-          <strong>AHS-RTOS</strong>
-        </div>
+        </form>
 
       </div>
 
 
-      <!-- History -->
+      <!-- Workload table -->
 
-      <div
-        id="experiment-history"
-        class="history-panel"
-      >
-        No experiment has been executed yet.
-      </div>
-
-    </section>
-
-
-    <!-- ============================================================
-         GLOBAL STATUS
-         ============================================================ -->
-
-    <section
-      class="status-strip"
-      id="status-strip"
-      data-state="idle"
-      aria-live="polite"
-    >
-
-      <span
-        class="strip-icon"
-        id="status-icon"
-      ></span>
-
-      <div class="strip-text">
-
-        <strong id="status-title">
-          Ready
-        </strong>
-
-        <span id="status-message">
-          Configure an experiment and press Run Experiment.
-        </span>
-
-      </div>
-
-    </section>
-
-
-    <!-- ============================================================
-         LIVE / REPLAY WORKSPACE
-         ============================================================ -->
-
-    <section
-      id="view-live"
-      class="workspace-section"
-      aria-label="Live execution and replay"
-    >
-
-
-      <!-- ========================================================
-           EXECUTION PIPELINE MONITOR
-           ======================================================== -->
-
-      <section
-        class="panel execution-flow-panel"
-        aria-label="Execution flow"
-      >
-
+      <section class="panel" id="view-workload" aria-label="Current workload">
         <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              EXECUTION FLOW
-            </span>
-
-            <h2 class="panel-title">
-              Experiment Lifecycle
-            </h2>
-
-            <p class="panel-hint">
-              Every stage represents information produced by the
-              experiment request, analysis, scheduler and execution
-              result. No engine logic is duplicated in the dashboard.
-            </p>
-          </div>
-
-          <div
-            class="flow-mode-badge"
-            id="flow-mode"
-          >
-            IDLE
-          </div>
-
-        </div>
-
-
-        <div
-          class="execution-flow"
-          id="execution-flow"
-        >
-
-          <article
-            class="flow-node"
-            data-flow-stage="task"
-          >
-            <span class="flow-node-number">01</span>
-            <span class="flow-node-title">TASK CREATED</span>
-            <span
-              class="flow-node-value"
-              id="flow-task-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              Workload definition
-            </span>
-          </article>
-
-          <div class="flow-arrow">→</div>
-
-          <article
-            class="flow-node"
-            data-flow-stage="classification"
-          >
-            <span class="flow-node-number">02</span>
-            <span class="flow-node-title">CLASSIFICATION</span>
-            <span
-              class="flow-node-value"
-              id="flow-classification-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              CPU / I/O / real-time profile
-            </span>
-          </article>
-
-          <div class="flow-arrow">→</div>
-
-          <article
-            class="flow-node"
-            data-flow-stage="analysis"
-          >
-            <span class="flow-node-number">03</span>
-            <span class="flow-node-title">ANALYSIS</span>
-            <span
-              class="flow-node-value"
-              id="flow-analysis-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              Schedulability
-            </span>
-          </article>
-
-          <div class="flow-arrow">→</div>
-
-          <article
-            class="flow-node"
-            data-flow-stage="scheduler"
-          >
-            <span class="flow-node-number">04</span>
-            <span class="flow-node-title">SCHEDULER</span>
-            <span
-              class="flow-node-value"
-              id="flow-scheduler-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              Selected policy
-            </span>
-          </article>
-
-          <div class="flow-arrow">→</div>
-
-          <article
-            class="flow-node"
-            data-flow-stage="cores"
-          >
-            <span class="flow-node-number">05</span>
-            <span class="flow-node-title">CORE ASSIGNMENT</span>
-            <span
-              class="flow-node-value"
-              id="flow-core-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              Multicore execution
-            </span>
-          </article>
-
-          <div class="flow-arrow">→</div>
-
-          <article
-            class="flow-node"
-            data-flow-stage="execution"
-          >
-            <span class="flow-node-number">06</span>
-            <span class="flow-node-title">EXECUTION</span>
-            <span
-              class="flow-node-value"
-              id="flow-execution-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              CPU / I/O / migration / steal
-            </span>
-          </article>
-
-          <div class="flow-arrow">→</div>
-
-          <article
-            class="flow-node"
-            data-flow-stage="result"
-          >
-            <span class="flow-node-number">07</span>
-            <span class="flow-node-title">RESULT</span>
-            <span
-              class="flow-node-value"
-              id="flow-result-value"
-            >
-              —
-            </span>
-            <span class="flow-node-detail">
-              Completion / deadlines
-            </span>
-          </article>
-
-        </div>
-
-      </section>
-
-
-      <!-- ========================================================
-           OVERVIEW
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-overview"
-        aria-label="Experiment overview"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">RESULT</span>
-            <h2 class="panel-title">
-              Experiment Overview
-            </h2>
-          </div>
-
-          <div
-            class="result-status"
-            id="overview-result-status"
-          >
-            WAITING
-          </div>
-
-        </div>
-
-        <div
-          class="kpi-grid view-holder"
-          id="overview-kpis"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           TASKS
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-tasks"
-        aria-label="Task workload"
-      >
-
-        <div class="section-heading">
-
           <div>
             <span class="section-kicker">WORKLOAD</span>
-
-            <h2 class="panel-title">
-              Task Definition &amp; Workload Profile
-            </h2>
-
-            <p class="panel-hint">
-              The task definitions below are the values supplied
-              to the AHS-RTOS engine.
-            </p>
+            <h2 class="panel-title">Task Workload</h2>
           </div>
-
-          <div
-            class="task-count-badge"
-            id="task-count-badge"
-          >
-            0 TASKS
-          </div>
-
+          <div class="task-count-badge" id="task-count-badge">0 TASKS</div>
         </div>
-
-        <div
-          id="tasks-container"
-          class="view-holder"
-        ></div>
-
+        <div id="workload-table-container" class="view-holder"></div>
       </section>
 
 
-      <!-- ========================================================
-           CLASSIFICATION / DECISION BOARD
-           ======================================================== -->
+      <!-- Workload summary -->
 
-      <section
-        class="panel"
-        id="view-decision"
-        aria-label="Scheduling decision"
-      >
-
+      <section class="panel" id="view-workload-summary" aria-label="Workload summary">
         <div class="section-heading">
-
           <div>
-            <span class="section-kicker">
-              ENGINE DECISION
-            </span>
-
-            <h2 class="panel-title">
-              Why This Scheduler?
-            </h2>
-
-            <p class="panel-hint">
-              Display authoritative analysis and adaptive/hybrid
-              decisions returned by the engine.
-            </p>
+            <span class="section-kicker">WORKLOAD SUMMARY</span>
+            <h2 class="panel-title">Workload Profile</h2>
           </div>
-
         </div>
-
-
-        <div
-          class="decision-grid view-holder"
-          id="decision-board-host"
-        ></div>
-
+        <div id="workload-summary-container" class="kpi-grid view-holder"></div>
       </section>
 
 
-      <!-- ========================================================
-           REPLAY / BLACK SIMULATOR
-           ======================================================== -->
+      <!-- Hidden backward-compat elements (used by test harness) -->
+      <input id="input-workload" type="hidden" value="inline">
+      <input id="input-name" type="hidden" value="">
+      <input id="input-description" type="hidden" value="">
+      <div id="inline-workload-editor" hidden></div>
+      <div id="inline-task-list"></div>
+      <div id="btn-clear-workload" class="hidden"></div>
+      <div id="form-errors" hidden aria-live="polite"></div>
 
-      <section
-        class="panel simulator-panel"
-        id="view-timeline"
-        aria-label="Execution simulator"
-      >
 
-        <div class="section-heading simulator-heading">
+      <!-- Configuration & Run -->
 
+      <section class="panel" id="view-run-config" aria-label="Engine configuration">
+        <div class="section-heading">
           <div>
-            <span class="section-kicker">
-              EXECUTION SIMULATOR
-            </span>
-
-            <h2 class="panel-title">
-              Live Execution / Deterministic Replay
-            </h2>
-
-            <p class="panel-hint">
-              The simulator visualizes authoritative execution
-              information returned by AHS-RTOS.
-            </p>
+            <span class="section-kicker">ENGINE CONFIGURATION</span>
+            <h2 class="panel-title">Scheduler &amp; Execution Settings</h2>
           </div>
-
-          <div class="simulator-status-group">
-
-            <span
-              id="simulator-mode"
-              class="simulator-mode"
-            >
-              NO DATA
-            </span>
-
-            <span
-              id="simulation-clock"
-              class="simulation-clock"
-            >
-              T=0
-            </span>
-
-          </div>
-
         </div>
 
+        <form id="experiment-form" class="experiment-form" novalidate>
+          <div class="form-grid">
 
-        <!-- Simulator controls -->
+            <div class="form-field">
+              <label for="input-scheduler">
+                <span class="field-label">Scheduler</span>
+              </label>
+              <select id="input-scheduler">
+                <option value="gedf" selected>G-EDF</option>
+                <option value="edf">EDF</option>
+                <option value="rm">Rate Monotonic</option>
+                <option value="priority">Priority</option>
+                <option value="fcfs">FCFS</option>
+                <option value="sjf">SJF</option>
+                <option value="rr">Round Robin</option>
+                <option value="rr4">Round Robin (Q=4)</option>
+                <option value="lowestid">Lowest-ID</option>
+                <option value="adaptive">Adaptive</option>
+                <option value="hybrid">Hybrid</option>
+              </select>
+            </div>
 
-        <div
-          id="timeline-controls"
-          class="replay-toolbar"
-        >
+            <div class="form-field">
+              <label for="input-cores">
+                <span class="field-label">Processor Cores</span>
+                <span class="field-description">Supported range: 1–64.</span>
+              </label>
+              <input id="input-cores" type="number" min="1" max="64" step="1" value="4" inputmode="numeric">
+            </div>
 
-          <button
-            type="button"
-            id="replay-play"
-            class="replay-button primary"
-          >
-            ▶ PLAY
-          </button>
+            <div class="form-field" id="input-quantum" hidden>
+              <label for="input-quantum-value">
+                <span class="field-label">Quantum</span>
+                <span class="field-description">Time quantum for round-robin (engine default: 2).</span>
+              </label>
+              <input id="input-quantum-value" type="number" min="1" step="1" value="2" inputmode="numeric">
+            </div>
 
-          <button
-            type="button"
-            id="replay-pause"
-            class="replay-button"
-          >
-            ❚❚ PAUSE
-          </button>
+          </div>
 
-          <button
-            type="button"
-            id="replay-reset"
-            class="replay-button"
-          >
-            ↺ RESET
-          </button>
+          <div class="form-actions">
+            <button type="button" class="btn-primary" id="btn-run">
+              <span class="button-icon">▶</span> START AHS-RTOS EXECUTION
+            </button>
+            <button type="button" class="btn-secondary" id="btn-compare">
+              Compare Schedulers
+            </button>
+          </div>
+        </form>
 
-          <button
-            type="button"
-            id="replay-step"
-            class="replay-button"
-          >
-            ▶| STEP
-          </button>
+        <div class="configuration-strip" id="experiment-configuration">
+          <div class="configuration-item">
+            <span>Workload</span>
+            <strong id="config-workload">0 tasks</strong>
+          </div>
+          <div class="configuration-item">
+            <span>Scheduler</span>
+            <strong id="config-scheduler">G-EDF</strong>
+          </div>
+          <div class="configuration-item">
+            <span>Cores</span>
+            <strong id="config-cores">4</strong>
+          </div>
+          <div class="configuration-item">
+            <span>Engine</span>
+            <strong>AHS-RTOS</strong>
+          </div>
+        </div>
+      </section>
 
+    </section>
+
+
+    <!-- ============================================================
+         SECTION 2: SCHEDULER ANALYSIS
+         ============================================================ -->
+
+    <section class="panel-area" id="area-analysis" aria-label="Scheduler analysis">
+
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">STEP 02</span>
+          <h2 class="panel-title">Scheduler Analysis</h2>
+          <p class="panel-hint">
+            Analytical results returned by the AHS-RTOS engine.
+            All feasibility and schedulability data comes from the real engine.
+          </p>
+        </div>
+      </div>
+
+
+      <!-- Scheduler Analysis (EDF / RM / G-EDF) -->
+
+      <section class="panel" id="view-analysis" aria-label="Scheduler analysis">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">SCHEDULER ANALYSIS</span>
+            <h2 class="panel-title">Feasibility &amp; Schedulability</h2>
+          </div>
+        </div>
+        <div id="analysis-container" class="analysis-grid view-holder"></div>
+      </section>
+
+
+      <!-- Scheduler Suitability -->
+
+      <section class="panel" id="view-suitability" aria-label="Scheduler suitability">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">SCHEDULER SUITABILITY</span>
+            <h2 class="panel-title">Workload-Specific Suitability</h2>
+            <p class="panel-hint">
+              Suitability is derived from real engine comparison results for this workload.
+              It represents how well each scheduler performed relative to the others,
+              not a universal ranking.
+            </p>
+          </div>
+        </div>
+        <div id="suitability-container" class="view-holder"></div>
+      </section>
+
+
+      <!-- Scheduler Decision / Selection Explanation -->
+
+      <section class="panel" id="view-decision" aria-label="Scheduler decision">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">SCHEDULER DECISION</span>
+            <h2 class="panel-title">Why This Scheduler?</h2>
+          </div>
+        </div>
+        <div class="decision-grid view-holder" id="decision-board-host"></div>
+      </section>
+
+    </section>
+
+
+    <!-- ============================================================
+         SECTION 3: LIVE ENGINE EXECUTION
+         ============================================================ -->
+
+    <section class="panel-area" id="area-execution" aria-label="Live execution">
+
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">STEP 03</span>
+          <h2 class="panel-title">AHS-RTOS Engine Execution</h2>
+          <p class="panel-hint">
+            The AHS-RTOS engine executes the workload and returns authoritative results.
+            The simulator visualizes the recorded engine events.
+          </p>
+        </div>
+      </div>
+
+
+      <!-- Simulator (Timeline + Controls) -->
+
+      <div class="simulator-status-group" style="display:flex;gap:12px;margin-bottom:12px;">
+        <span id="simulator-mode" class="simulator-mode">NO DATA</span>
+        <span id="simulation-clock" class="simulation-clock">T=0</span>
+      </div>
+
+      <section class="panel simulator-panel" id="view-timeline" aria-label="Execution simulator">
+        <div class="section-heading simulator-heading">
+          <div>
+            <span class="section-kicker">EXECUTION SIMULATOR</span>
+            <h2 class="panel-title">Live Execution / Deterministic Replay</h2>
+          </div>
+        </div>
+
+        <div id="timeline-controls" class="replay-toolbar">
+          <button type="button" id="replay-play" class="replay-button primary">▶ PLAY</button>
+          <button type="button" id="replay-pause" class="replay-button">❚❚ PAUSE</button>
+          <button type="button" id="replay-reset" class="replay-button">↺ RESET</button>
+          <button type="button" id="replay-step" class="replay-button">▶| STEP</button>
           <label class="speed-control">
             <span>SPEED</span>
-
             <select id="replay-speed">
               <option value="0.25">0.25×</option>
               <option value="0.5">0.5×</option>
@@ -1014,658 +412,302 @@
               <option value="4">4×</option>
             </select>
           </label>
-
           <div class="replay-toolbar-spacer"></div>
-
           <div class="replay-progress">
-            <span
-              id="replay-progress-label"
-            >
-              0%
-            </span>
-
+            <span id="replay-progress-label">0%</span>
             <div class="replay-progress-track">
-              <div
-                id="replay-progress-bar"
-                class="replay-progress-bar"
-                style="width:0%"
-              ></div>
+              <div id="replay-progress-bar" class="replay-progress-bar" style="width:0%"></div>
             </div>
           </div>
-
         </div>
-
-
-        <!-- ======================================================
-             SIMULATOR STAGE
-             ====================================================== -->
 
         <div class="simulator-stage">
-
           <div class="simulator-stage-header">
-
             <div>
-              <strong>
-                AHS-RTOS CORE EXECUTION
-              </strong>
-
-              <span>
-                Recorded engine activity
-              </span>
+              <strong>AHS-RTOS CORE EXECUTION</strong>
+              <span>Recorded engine activity</span>
             </div>
-
             <div class="simulator-legend">
-
-              <span>
-                <i class="legend-dot task-cpu"></i>
-                CPU
-              </span>
-
-              <span>
-                <i class="legend-dot task-io"></i>
-                I/O
-              </span>
-
-              <span>
-                <i class="legend-dot task-migrate"></i>
-                MIGRATION
-              </span>
-
-              <span>
-                <i class="legend-dot task-steal"></i>
-                STEAL
-              </span>
-
-              <span>
-                <i class="legend-dot task-complete"></i>
-                COMPLETE
-              </span>
-
+              <span><i class="legend-dot task-cpu"></i> CPU</span>
+              <span><i class="legend-dot task-io"></i> I/O</span>
+              <span><i class="legend-dot task-migrate"></i> MIGRATION</span>
+              <span><i class="legend-dot task-steal"></i> STEAL</span>
+              <span><i class="legend-dot task-complete"></i> COMPLETE</span>
             </div>
-
           </div>
-
-
-          <div
-            id="timeline-container"
-            class="black-simulator view-holder"
-          ></div>
-
+          <div id="timeline-container" class="black-simulator view-holder"></div>
         </div>
-
-
-        <!-- ======================================================
-             EVENT + STATE MONITORS
-             ====================================================== -->
-
-        <div class="monitor-grid">
-
-          <section class="monitor-panel">
-
-            <div class="monitor-header">
-
-              <div>
-                <span class="monitor-kicker">
-                  EXECUTION TRACE
-                </span>
-
-                <h3>
-                  Event Stream
-                </h3>
-              </div>
-
-              <span
-                id="event-stream-status"
-                class="monitor-status"
-              >
-                WAITING
-              </span>
-
-            </div>
-
-            <div
-              id="event-stream"
-              class="event-console"
-              aria-live="polite"
-            ></div>
-
-          </section>
-
-
-          <section class="monitor-panel">
-
-            <div class="monitor-header">
-
-              <div>
-                <span class="monitor-kicker">
-                  TASK MONITOR
-                </span>
-
-                <h3>
-                  Task State
-                </h3>
-              </div>
-
-              <span
-                id="task-state-status"
-                class="monitor-status"
-              >
-                WAITING
-              </span>
-
-            </div>
-
-            <div
-              id="task-states"
-              class="task-state-console"
-              aria-live="polite"
-            ></div>
-
-          </section>
-
-        </div>
-
-
-        <!-- ======================================================
-             TASK POOL + READY QUEUE
-             ====================================================== -->
-
-        <div id="task-pool-strip" class="task-pool-strip view-holder">
-
-          <div class="monitor-header">
-
-            <div>
-              <span class="monitor-kicker">
-                ENGINE TASK POOL
-              </span>
-
-              <h3>
-                Incoming Tasks &amp; Ready Queue
-              </h3>
-            </div>
-
-            <span
-              id="task-pool-status"
-              class="monitor-status"
-            >
-              WAITING
-            </span>
-
-          </div>
-
-          <div id="task-pool-cards" class="task-pool-cards"></div>
-
-          <div id="ready-queue-strip" class="ready-queue-strip"></div>
-
-        </div>
-
       </section>
 
+        <!-- Event + Task State Monitors -->
+        <div class="monitor-grid">
+          <section class="monitor-panel">
+            <div class="monitor-header">
+              <div>
+                <span class="monitor-kicker">EXECUTION TRACE</span>
+                <h3>Event Stream</h3>
+              </div>
+              <span id="event-stream-status" class="monitor-status">WAITING</span>
+            </div>
+            <div id="event-stream" class="event-console" aria-live="polite"></div>
+          </section>
+          <section class="monitor-panel">
+            <div class="monitor-header">
+              <div>
+                <span class="monitor-kicker">TASK MONITOR</span>
+                <h3>Task State</h3>
+              </div>
+              <span id="task-state-status" class="monitor-status">WAITING</span>
+            </div>
+            <div id="task-states" class="task-state-console" aria-live="polite"></div>
+          </section>
+        </div>
 
-      <!-- ========================================================
-           PER CORE
-           ======================================================== -->
+        <!-- Task Pool + Ready Queue -->
+        <div id="task-pool-strip" class="task-pool-strip view-holder">
+          <div class="monitor-header">
+            <div>
+              <span class="monitor-kicker">ENGINE TASK POOL</span>
+              <h3>Incoming Tasks &amp; Ready Queue</h3>
+            </div>
+            <span id="task-pool-status" class="monitor-status">WAITING</span>
+          </div>
+          <div id="task-pool-cards" class="task-pool-cards"></div>
+          <div id="ready-queue-strip" class="ready-queue-strip"></div>
+        </div>
 
-      <section
-        class="panel"
-        id="view-cores"
-        aria-label="Multicore execution"
-      >
 
+      <!-- Multicore Execution -->
+
+      <section class="panel" id="view-cores" aria-label="Multicore execution">
         <div class="section-heading">
-
           <div>
-            <span class="section-kicker">
-              MULTICORE ENGINE
-            </span>
-
-            <h2 class="panel-title">
-              Per-Core Execution
-            </h2>
-
+            <span class="section-kicker">MULTICORE ENGINE</span>
+            <h2 class="panel-title">Per-Core Execution</h2>
             <p class="panel-hint">
               CPU utilization, task assignment, migration and
               work-stealing information from the engine result.
             </p>
           </div>
-
-          <div
-            id="core-system-status"
-            class="result-status"
-          >
-            WAITING
-          </div>
-
+          <div id="core-system-status" class="result-status">WAITING</div>
         </div>
-
-        <div
-          class="core-grid view-holder"
-          id="cores-container"
-        ></div>
-
+        <div class="core-grid view-holder" id="cores-container"></div>
       </section>
 
 
-      <!-- ========================================================
-           UTILIZATION
-           ======================================================== -->
+      <!-- CPU / I/O Utilization -->
 
-      <section
-        class="panel"
-        id="view-utilization"
-        aria-label="Utilization"
-      >
-
+      <section class="panel" id="view-utilization" aria-label="Utilization">
         <div class="section-heading">
-
           <div>
-            <span class="section-kicker">
-              PERFORMANCE
-            </span>
-
-            <h2 class="panel-title">
-              CPU / I/O Utilization
-            </h2>
+            <span class="section-kicker">PERFORMANCE</span>
+            <h2 class="panel-title">CPU / I/O Utilization</h2>
           </div>
-
         </div>
-
-        <div
-          id="utilization-container"
-          class="visual-container view-holder"
-        ></div>
-
+        <div id="utilization-container" class="visual-container view-holder"></div>
       </section>
 
 
-      <!-- ========================================================
-           DEADLINES
-           ======================================================== -->
+      <!-- Migration / Work Stealing -->
 
-      <section
-        class="panel"
-        id="view-deadlines"
-        aria-label="Deadline analysis"
-      >
-
+      <section class="panel" id="view-migration" aria-label="Migration and work stealing">
         <div class="section-heading">
-
           <div>
-            <span class="section-kicker">
-              REAL-TIME GUARANTEE
-            </span>
-
-            <h2 class="panel-title">
-              Deadline Analysis
-            </h2>
-          </div>
-
-        </div>
-
-        <div
-          id="deadlines-container"
-          class="visual-container view-holder"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           REAL TIME ANALYSIS
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-analysis"
-        aria-label="Real-time analysis"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              ANALYSIS ENGINE
-            </span>
-
-            <h2 class="panel-title">
-              Scheduler Analysis
-            </h2>
-
+            <span class="section-kicker">MULTICORE BALANCING</span>
+            <h2 class="panel-title">Migration &amp; Work Stealing</h2>
             <p class="panel-hint">
-              Results returned by EDF, RM and G-EDF analysis.
+              Actual migration and stealing counters reported by the execution engine.
             </p>
           </div>
-
         </div>
-
-        <div
-          id="analysis-container"
-          class="analysis-grid view-holder"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           HYBRID
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-hybrid"
-        aria-label="Hybrid scheduling"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              ADAPTIVE ENGINE
-            </span>
-
-            <h2 class="panel-title">
-              Hybrid Scheduling Decision
-            </h2>
-
-          </div>
-
-        </div>
-
-        <div
-          id="hybrid-container"
-          class="visual-container view-holder"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           ADAPTIVE CLASSIFICATION
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-adaptive"
-        aria-label="Adaptive classification"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              WORKLOAD INTELLIGENCE
-            </span>
-
-            <h2 class="panel-title">
-              Adaptive Workload Classification
-            </h2>
-
-          </div>
-
-        </div>
-
-        <div
-          id="adaptive-container"
-          class="visual-container view-holder"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           SCHEDULING INFORMATION
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-scheduling"
-        aria-label="Scheduling information"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              SCHEDULER RUNTIME
-            </span>
-
-            <h2 class="panel-title">
-              Scheduling Information
-            </h2>
-
-          </div>
-
-        </div>
-
-        <div
-          id="scheduling-container"
-          class="visual-container view-holder"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           MIGRATION / STEALING
-           ======================================================== -->
-
-      <section
-        class="panel"
-        id="view-migration"
-        aria-label="Migration and work stealing"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              MULTICORE BALANCING
-            </span>
-
-            <h2 class="panel-title">
-              Migration &amp; Work Stealing
-            </h2>
-
-            <p class="panel-hint">
-              Actual migration and stealing counters reported by
-              the execution engine.
-            </p>
-
-          </div>
-
-        </div>
-
-        <div
-          id="migration-container"
-          class="visual-container view-holder"
-        ></div>
-
-      </section>
-
-
-      <!-- ========================================================
-           FINAL RESULT
-           ======================================================== -->
-
-      <section
-        class="panel final-result-panel"
-        id="view-summary"
-        aria-label="Final experiment result"
-      >
-
-        <div class="section-heading">
-
-          <div>
-            <span class="section-kicker">
-              EXPERIMENT CONCLUSION
-            </span>
-
-            <h2 class="panel-title">
-              Final Result
-            </h2>
-
-          </div>
-
-          <div
-            id="final-verdict"
-            class="final-verdict"
-          >
-            WAITING
-          </div>
-
-        </div>
-
-        <div
-          id="summary-container"
-          class="summary-container view-holder"
-        ></div>
-
+        <div id="migration-container" class="visual-container view-holder"></div>
       </section>
 
     </section>
 
 
     <!-- ============================================================
-         COMPARISON LAB
+         SECTION 4: RESULTS & ANALYSIS
          ============================================================ -->
 
-    <section
-      class="panel comparison-panel"
-      id="comparison-lab"
-      aria-label="Scheduler comparison laboratory"
-    >
+    <section class="panel-area" id="area-results" aria-label="Results and analysis">
 
       <div class="section-heading">
-
         <div>
-          <span class="section-kicker">
-            RESEARCH LABORATORY
-          </span>
-
-          <h2 class="panel-title">
-            Scheduler Comparison Lab
-          </h2>
-
+          <span class="section-kicker">STEP 04</span>
+          <h2 class="panel-title">Results &amp; Analysis</h2>
           <p class="panel-hint">
-            Run the same workload and core configuration through
-            multiple authoritative scheduler configurations and
-            compare the returned measurements.
+            Authoritative results from the AHS-RTOS engine execution.
           </p>
         </div>
-
-        <div
-          id="comparison-status"
-          class="result-status"
-        >
-          NOT RUN
-        </div>
-
       </div>
 
 
-      <!-- Scheduler selection -->
+      <!-- Overview KPIs -->
 
-      <div class="comparison-controls">
-
-        <div class="comparison-selector">
-
-          <label for="input-schedulers-compare">
-            Schedulers
-          </label>
-
-          <select
-            id="input-schedulers-compare"
-            multiple
-            size="7"
-          >
-
-            <option value="fcfs">FCFS</option>
-            <option value="sjf">SJF</option>
-            <option value="priority">Priority</option>
-            <option value="rr">Round Robin</option>
-            <option value="edf">EDF</option>
-            <option value="rm">Rate Monotonic</option>
-            <option value="adaptive">Adaptive</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="phase13">Phase 13</option>
-            <option value="phase14">Phase 14</option>
-            <option value="phase15">Phase 15</option>
-            <option value="phase16">Phase 16</option>
-            <option value="phase17" selected>
-              Global G-EDF
-            </option>
-
-          </select>
-
-          <p>
-            The same workload and core count must be used for
-            every comparison run.
-          </p>
-
-        </div>
-
-
-        <div class="comparison-objective">
-
-          <span class="comparison-objective-title">
-            COMPARISON OBJECTIVES
-          </span>
-
-          <div class="objective-list">
-
-            <span>Execution time</span>
-            <span>CPU utilization</span>
-            <span>Deadline result</span>
-            <span>Context switches</span>
-            <span>Migration</span>
-            <span>Work stealing</span>
-
+      <section class="panel" id="view-overview" aria-label="Experiment overview">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">RESULT</span>
+            <h2 class="panel-title">Experiment Overview</h2>
           </div>
+          <div class="result-status" id="overview-result-status">WAITING</div>
+        </div>
+        <div class="kpi-grid view-holder" id="overview-kpis"></div>
+      </section>
 
+
+      <!-- Tasks (result) -->
+
+      <section class="panel" id="view-tasks" aria-label="Task workload">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">WORKLOAD</span>
+            <h2 class="panel-title">Task Definition &amp; Workload Profile</h2>
+          </div>
+        </div>
+        <div id="tasks-container" class="view-holder"></div>
+      </section>
+
+
+      <!-- Deadline Analysis -->
+
+      <section class="panel" id="view-deadlines" aria-label="Deadline analysis">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">REAL-TIME GUARANTEE</span>
+            <h2 class="panel-title">Deadline Analysis</h2>
+          </div>
+        </div>
+        <div id="deadlines-container" class="visual-container view-holder"></div>
+      </section>
+
+
+      <!-- Hybrid / Adaptive -->
+
+      <section class="panel" id="view-hybrid" aria-label="Hybrid scheduling">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">ADAPTIVE ENGINE</span>
+            <h2 class="panel-title">Hybrid Scheduling Decision</h2>
+          </div>
+        </div>
+        <div id="hybrid-container" class="visual-container view-holder"></div>
+      </section>
+
+      <section class="panel" id="view-adaptive" aria-label="Adaptive classification">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">WORKLOAD INTELLIGENCE</span>
+            <h2 class="panel-title">Adaptive Workload Classification</h2>
+          </div>
+        </div>
+        <div id="adaptive-container" class="visual-container view-holder"></div>
+      </section>
+
+
+      <!-- Scheduling Information -->
+
+      <section class="panel" id="view-scheduling" aria-label="Scheduling information">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">SCHEDULER RUNTIME</span>
+            <h2 class="panel-title">Scheduling Information</h2>
+          </div>
+        </div>
+        <div id="scheduling-container" class="visual-container view-holder"></div>
+      </section>
+
+
+      <!-- Final Result -->
+
+      <section class="panel final-result-panel" id="view-summary" aria-label="Final experiment result">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">EXPERIMENT CONCLUSION</span>
+            <h2 class="panel-title">Final Result</h2>
+          </div>
+          <div id="final-verdict" class="final-verdict">WAITING</div>
+        </div>
+        <div id="summary-container" class="summary-container view-holder"></div>
+      </section>
+
+
+      <!-- History -->
+
+      <div id="experiment-history" class="history-panel">
+        No experiment has been executed yet.
+      </div>
+
+    </section>
+
+
+    <!-- ============================================================
+         SECTION 5: COMPARISON LAB
+         ============================================================ -->
+
+    <section class="panel-area" id="area-comparison" aria-label="Scheduler comparison">
+
+      <section class="panel comparison-panel" id="comparison-lab">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">RESEARCH LABORATORY</span>
+            <h2 class="panel-title">Scheduler Comparison Lab</h2>
+            <p class="panel-hint">
+              Run the same workload through multiple scheduler configurations and
+              compare the returned measurements.
+            </p>
+          </div>
+          <div id="comparison-status" class="result-status">NOT RUN</div>
         </div>
 
-      </div>
+        <div class="comparison-controls">
+          <div class="comparison-selector">
+            <label for="input-schedulers-compare">Schedulers</label>
+            <select id="input-schedulers-compare" multiple size="7">
+              <option value="gedf" selected>G-EDF</option>
+              <option value="edf">EDF</option>
+              <option value="rm">Rate Monotonic</option>
+              <option value="priority">Priority</option>
+              <option value="fcfs">FCFS</option>
+              <option value="sjf">SJF</option>
+              <option value="rr">Round Robin</option>
+              <option value="adaptive">Adaptive</option>
+              <option value="hybrid">Hybrid</option>
+            </select>
+            <p>The same workload and core count must be used for every comparison run.</p>
+          </div>
+          <div class="comparison-objective">
+            <span class="comparison-objective-title">COMPARISON OBJECTIVES</span>
+            <div class="objective-list">
+              <span>Execution time</span>
+              <span>CPU utilization</span>
+              <span>Deadline result</span>
+              <span>Context switches</span>
+              <span>Migration</span>
+              <span>Work stealing</span>
+            </div>
+          </div>
+        </div>
 
-
-      <div class="comparison-runbar">
-
-        <button
-          type="button"
-          class="btn-primary"
-          id="btn-run-comparison"
-        >
-          <span class="button-icon">⚖</span>
-          Run Comparison
-        </button>
-
-        <span class="panel-hint">
-          Runs each selected scheduler as an independent experiment
-          request against the Phase 20 API with the workload and core
-          count currently configured in the experimental control panel.
-          Round-robin runs use the configured quantum.
-        </span>
-
-      </div>
-
-
-      <div
-        id="comparison-container"
-        class="comparison-container view-holder"
-      >
-
-        <div class="comparison-empty">
-
-          <strong>
-            Comparison not executed
-          </strong>
-
-          <span>
-            Select schedulers and run the experiment comparison.
+        <div class="comparison-runbar">
+          <button type="button" class="btn-primary" id="btn-run-comparison">
+            <span class="button-icon">⚖</span> Run Comparison
+          </button>
+          <span class="panel-hint">
+            Runs each selected scheduler as an independent experiment
+            request against the AHS-RTOS API.
           </span>
-
         </div>
 
-      </div>
+        <div id="comparison-container" class="comparison-container view-holder">
+          <div class="comparison-empty">
+            <strong>Comparison not executed</strong>
+            <span>Select schedulers and run the experiment comparison.</span>
+          </div>
+        </div>
+
+      </section>
 
     </section>
 
@@ -1677,25 +719,13 @@
        ============================================================ -->
 
   <footer class="footer">
-
-    <span id="footer-api">
-      API: not connected
-    </span>
-
+    <span id="footer-api">API: not connected</span>
     <span>•</span>
-
-    <span>
-      AHS-RTOS Phase 21
-    </span>
-
+    <span>AHS-RTOS Dashboard</span>
     <span>•</span>
-
-    <span>
-      Dashboard is a presentation client.
-      Scheduler and execution logic remain in the AHS-RTOS engine.
-    </span>
-
+    <span>Dashboard is a presentation client. Scheduler and execution logic remain in the AHS-RTOS engine.</span>
   </footer>
+
 
   <!-- ============================================================
        SCRIPTS

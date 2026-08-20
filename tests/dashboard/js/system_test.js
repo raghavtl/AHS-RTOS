@@ -172,7 +172,7 @@ async function main() {
 
   const reference = await runExperiment(
     experiment(
-      "phase17",
+      "gedf",
       "examples/workloads/basic_workload.txt",
       2
     )
@@ -182,6 +182,58 @@ async function main() {
     "reference experiment accepted",
     reference.status === 200,
     "status=" + reference.status
+  );
+
+  check(
+    "gedf alias normalized to the engine phase17 id",
+    reference.parsed &&
+      reference.parsed.scheduler === "gedf" &&
+      reference.parsed.mode === "phase17",
+    "scheduler=" +
+      (reference.parsed && reference.parsed.scheduler) +
+      " mode=" +
+      (reference.parsed && reference.parsed.mode)
+  );
+
+  // ---------------------------------------------------------------
+  // 2a. SCHEDULER CATALOG (GET /schedulers)
+  // ---------------------------------------------------------------
+
+  const catalogResult = await get("/schedulers");
+
+  let catalog = null;
+  try {
+    catalog = catalogResult.text
+      ? JSON.parse(catalogResult.text)
+      : null;
+  } catch (error) {
+    catalog = null;
+  }
+
+  check(
+    "scheduler catalog served by the API",
+    catalogResult.status === 200 &&
+      catalog &&
+      Array.isArray(catalog.schedulers),
+    "status=" +
+      catalogResult.status +
+      " schedulers=" +
+      (catalog && Array.isArray(catalog.schedulers)
+        ? catalog.schedulers.length
+        : "none")
+  );
+
+  check(
+    "catalog advertises gedf with a display name",
+    catalog &&
+      Array.isArray(catalog.schedulers) &&
+      catalog.schedulers.some(
+        (entry) =>
+          entry.id === "gedf" &&
+          typeof entry.name === "string" &&
+          entry.name.length > 0
+      ),
+    "gedf entry missing"
   );
 
   check(
@@ -223,9 +275,10 @@ async function main() {
   // ---------------------------------------------------------------
 
   const schedulers = [
-    "phase17", "edf", "rm", "fcfs", "sjf", "priority",
+    "gedf", "edf", "rm", "fcfs", "sjf", "priority",
     "lowestid", "rr", "rr4", "hybrid", "adaptive",
-    "phase13", "phase14", "phase15", "phase16"
+    "phase13", "phase14", "phase15", "phase16", "phase17",
+    "g-edf", "global-edf"
   ];
 
   const workloads = [
@@ -268,10 +321,10 @@ async function main() {
   // ---------------------------------------------------------------
 
   const first = await runExperiment(
-    experiment("phase17", "examples/workloads/basic_workload.txt", 2)
+    experiment("gedf", "examples/workloads/basic_workload.txt", 2)
   );
   const second = await runExperiment(
-    experiment("phase17", "examples/workloads/basic_workload.txt", 2)
+    experiment("gedf", "examples/workloads/basic_workload.txt", 2)
   );
 
   check(
@@ -443,7 +496,7 @@ async function main() {
   // 7. COMPARISON AGGREGATION ACROSS LIVE RUNS
   // ---------------------------------------------------------------
 
-  const compareSchedulers = ["phase17", "edf", "rm"];
+  const compareSchedulers = ["gedf", "edf", "rm"];
   const comparisonRuns = [];
 
   for (const scheduler of compareSchedulers) {

@@ -17,7 +17,7 @@ SINGLE_CORE_SCHEDULERS = (
 
 # Modes that accept an optional workload file (the argument after cores).
 _FILE_MODES = SINGLE_CORE_SCHEDULERS + (
-    "adaptive", "hybrid", "phase15", "phase16", "phase17")
+    "adaptive", "hybrid", "phase15", "phase16", "phase17", "multicore")
 # Multicore accepts an optional per-core scheduler name.
 _SCHEDULER_MODES = ("multicore",)
 

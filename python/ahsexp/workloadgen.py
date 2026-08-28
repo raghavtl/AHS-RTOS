@@ -69,6 +69,8 @@ def generate(cfg: GenConfig) -> List[TaskSpec]:
     """Deterministically build a workload for the given configuration."""
     if cfg.task_count <= 0:
         raise ValueError("task_count must be positive")
+    if cfg.total_cpu <= 0:
+        raise ValueError("total_cpu must be positive")
     if not 0.0 <= cfg.io_fraction < 1.0:
         raise ValueError("io_fraction must be in [0, 1)")
     if not 0.0 < cfg.utilization:

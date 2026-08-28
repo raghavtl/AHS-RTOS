@@ -74,7 +74,7 @@ void printComparisonOutcome(const std::vector<ComparisonRow>& rows,
                             std::ostream& out);
 
 // Whether the recorded document skipped execution (empty or excluded
-// workload) - causes execution-dependent sections to render a placeholder.
+// workload) - causes execution-dependent sections to render a fallback state.
 bool executionSkipped(const JsonValue& doc);
 
 // Rendering the complete master demonstration for the recorded document.

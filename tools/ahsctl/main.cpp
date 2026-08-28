@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "report.h"
+#include "benchmark.h"
 #include "src/api/ApiJson.h"
 #include "util.h"
 
@@ -749,6 +750,18 @@ int printUsage() {
         << "      [--cores N]\n"
         << "  report [--compare a,b,c]     master terminal demonstration of\n"
         << "      [--cores N]              the recorded experiment\n"
+        << "  benchmark profiles           list reproducible workload profiles\n"
+        << "  benchmark generate --profile P --tasks N --seed S --output FILE\n"
+        << "                              deterministic workload generation\n"
+        << "  benchmark run --profile P --schedulers LIST --cores LIST --seeds LIST\n"
+        << "      [--reps N] [--tasks N] [--util U] [--output DIR]\n"
+        << "                              reproducible matrix via REAL engine\n"
+        << "  benchmark compare --input DIR  deterministic scheduler comparison\n"
+        << "  benchmark validate --input DIR validate results + stale protection\n"
+        << "  benchmark report --input DIR   research-quality benchmark report\n"
+        << "  benchmark export --input DIR   export manifest/CSV/JSON\n"
+        << "  benchmark replay --profile P --scheduler S --cores N --seed N\n"
+        << "                              reproducibility verification\n"
         << "\n"
         << "The terminal is an OPERATOR view of the same authoritative\n"
         << "execution the dashboard visualizes: experiment and task ids\n"
@@ -1947,6 +1960,18 @@ int dispatch(const Config& config, const std::string& command,
     if (command == "report") {
         HttpClient client(config);
         return commandReport(config, client, args);
+    }
+    if (command == "benchmark") {
+        std::vector<std::string> bargs;
+        bargs.assign(args.values.begin(), args.values.end());
+        // also forward flags as --key value tokens? handleBenchmark parses its own flags from bargs vector
+        // We need to reconstruct flags into token stream for benchmark parsing
+        // Re-inject flags as --key value
+        for (auto& kv : args.flags) {
+            bargs.push_back("--" + kv.first);
+            if (kv.second != "true") bargs.push_back(kv.second);
+        }
+        return ctl::benchmark::handleBenchmark(config, bargs);
     }
 
     std::cout << "unknown command '" << command << "'" << std::endl;

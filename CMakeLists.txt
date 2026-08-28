@@ -767,10 +767,23 @@ set(AHS_API_SOURCES
     src/api/ApiController.cpp
     src/api/StaticAssets.cpp
 )
+set(AHS_BENCHMARK_SOURCES
+    src/benchmark/BenchmarkProfile.cpp
+    src/benchmark/WorkloadGenerator.cpp
+    src/benchmark/BenchmarkConfig.cpp
+    src/benchmark/BenchmarkMetrics.cpp
+    src/benchmark/BenchmarkValidator.cpp
+    src/benchmark/BenchmarkComparison.cpp
+    src/benchmark/BenchmarkExporter.cpp
+    src/benchmark/BenchmarkRunner.cpp
+    src/benchmark/BenchmarkReproducibility.cpp
+)
+
 set(AHS_RUNTIME_SOURCES
     ${AHS_ENGINE_SOURCES}
     ${AHS_APP_SOURCES}
     ${AHS_API_SOURCES}
+    ${AHS_BENCHMARK_SOURCES}
 )
 
 add_executable(AHS-RTOS-API
@@ -790,7 +803,44 @@ add_executable(AHS-CTL
     tools/ahsctl/main.cpp
     tools/ahsctl/terminal.cpp
     tools/ahsctl/report.cpp
+    tools/ahsctl/benchmark.cpp
     src/api/ApiJson.cpp
+    ${AHS_BENCHMARK_SOURCES}
+    src/core/System.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/workload/WorkloadParser.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+    src/experiment/JsonResultWriter.cpp
+    src/application/ExperimentValidator.cpp
+    src/application/ExperimentService.cpp
+    src/application/adapters/WorkloadAdapter.cpp
+    src/application/adapters/SchedulerAdapter.cpp
+    src/application/adapters/AnalysisAdapter.cpp
+    src/application/adapters/ResultAdapter.cpp
 )
 target_include_directories(AHS-CTL PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                           ${CMAKE_SOURCE_DIR})
@@ -852,3 +902,56 @@ if(NODE_EXECUTABLE)
     set_tests_properties(Phase21DashboardNodeUnitTests PROPERTIES
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endif()
+
+# ----------------------------------------------------------------------------
+# Phase 22: benchmark & reproducible experiment framework
+# ----------------------------------------------------------------------------
+add_executable(Phase22BenchmarkTest
+    tests/benchmark/BenchmarkGeneratorTest.cpp
+    tests/benchmark/BenchmarkRunnerTest.cpp
+    tests/benchmark/BenchmarkValidatorTest.cpp
+    tests/benchmark/BenchmarkExporterTest.cpp
+    tests/benchmark/BenchmarkComparisonTest.cpp
+    tests/benchmark/BenchmarkReproducibilityTest.cpp
+    tests/benchmark/BenchmarkCliTest.cpp
+    ${AHS_BENCHMARK_SOURCES}
+    src/core/System.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/workload/WorkloadParser.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+    src/scheduler/HybridScheduler.cpp
+    src/scheduler/HybridSchedulerTypes.cpp
+    src/scheduler/MultiCoreScheduler.cpp
+    src/scheduler/MultiCoreMetrics.cpp
+    src/realtime/UtilizationAnalyzer.cpp
+    src/realtime/RMAnalyzer.cpp
+    src/realtime/EDFAnalyzer.cpp
+    src/realtime/SchedulabilityAnalyzer.cpp
+    src/realtime/DeadlineAnalyzer.cpp
+    src/realtime/GlobalSchedulabilityAnalyzer.cpp
+    src/classification/WorkloadClassifier.cpp
+    src/adaptive/AdaptiveScheduler.cpp
+    src/experiment/JsonResultWriter.cpp
+    src/application/ExperimentValidator.cpp
+    src/application/ExperimentService.cpp
+    src/application/adapters/WorkloadAdapter.cpp
+    src/application/adapters/SchedulerAdapter.cpp
+    src/application/adapters/AnalysisAdapter.cpp
+    src/application/adapters/ResultAdapter.cpp
+)
+target_include_directories(Phase22BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
+target_compile_definitions(Phase22BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
+target_link_libraries(Phase22BenchmarkTest PRIVATE gtest_main ws2_32)
+gtest_discover_tests(Phase22BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

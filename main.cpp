@@ -1913,7 +1913,22 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
     const char* fileText = nullptr;
     if (coresRequired) {
         coreText = argAt(1);
-        if (mode != "multicore") {
+        if (mode == "multicore") {
+            // multicore <cores> [scheduler] [workloadFile]
+            const char* schedCandidate = argAt(2);
+            const char* fileCandidate = argAt(3);
+            if (schedCandidate != nullptr && fileCandidate != nullptr) {
+                // scheduler + file
+                fileText = fileCandidate;
+            } else if (schedCandidate != nullptr && fileCandidate == nullptr) {
+                // Could be either scheduler or file; check if schedCandidate is a known scheduler
+                std::string cand(schedCandidate);
+                bool isScheduler = (cand=="lowestid"||cand=="fcfs"||cand=="sjf"||cand=="priority"||cand=="rr"||cand=="rr4"||cand=="edf"||cand=="rm"||cand=="adaptive"||cand=="hybrid"||cand=="phase13"||cand=="phase14"||cand=="phase15"||cand=="phase16"||cand=="phase17"||cand=="gedf"||cand=="g-edf"||cand=="global-edf");
+                if (!isScheduler) {
+                    fileText = schedCandidate;
+                }
+            }
+        } else {
             fileText = argAt(2);
         }
     } else if (mode == "phase13" || mode == "phase14") {
@@ -1952,7 +1967,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
          mode == "priority" || mode == "rr" || mode == "rr4" ||
          mode == "edf" || mode == "rm" || mode == "adaptive" ||
          mode == "hybrid" || mode == "phase15" || mode == "phase16" ||
-         mode == "phase17");
+         mode == "phase17" || mode == "multicore");
     ahs::Workload workload = defaultWorkload;
     std::string workloadSource = defaultSource;
     if (fileAcceptingMode && fileText != nullptr) {

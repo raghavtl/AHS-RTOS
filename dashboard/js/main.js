@@ -145,6 +145,11 @@
     benchmark: {
       nav: "nav-benchmark",
       sections: ["area-benchmark"]
+    },
+
+    reproducibility: {
+      nav: "nav-reproducibility",
+      sections: ["area-reproducibility"]
     }
   };
 
@@ -154,7 +159,8 @@
     execution: true,
     results: true,
     comparison: true,
-    benchmark: true
+    benchmark: true,
+    reproducibility: true
   };
 
   var activeArea = "tasks";
@@ -1833,6 +1839,118 @@
     if (profilesBtn && !profilesBtn.__bound) { profilesBtn.__bound=true; profilesBtn.addEventListener("click", refreshBenchmarkProfiles); }
     if (listBtn && !listBtn.__bound) { listBtn.__bound=true; listBtn.addEventListener("click", refreshBenchmarkList); }
     if (replayBtn && !replayBtn.__bound) { replayBtn.__bound=true; replayBtn.addEventListener("click", replayBenchmark); }
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * REPRODUCIBILITY CENTER (Phase 24)
+   * ---------------------------------------------------------------
+   */
+
+  var Repro = window.AhsRepro;
+
+  function refreshVersion() {
+    var container = document.getElementById("repro-version-container");
+    if (!container) return;
+    container.textContent = "";
+    container.appendChild(Repro ? Repro.renderVersion({projectVersion:"loading"}) : document.createTextNode("loading..."));
+    client.getVersion().then(function (info) {
+      container.textContent = "";
+      container.appendChild(Repro.renderVersion(info));
+    }).catch(function (e) {
+      container.textContent = "";
+      container.appendChild(el("div", "empty-note", "Version fetch failed: " + (e.message || "network")));
+    });
+  }
+
+  function refreshExperimentList() {
+    var container = document.getElementById("repro-experiments-container");
+    if (!container) return;
+    container.textContent = "";
+    container.appendChild(Repro ? Repro.renderExperimentList({experiments:[],count:0}) : document.createTextNode("loading..."));
+    client.listExperiments().then(function (list) {
+      container.textContent = "";
+      container.appendChild(Repro.renderExperimentList(list));
+    }).catch(function (e) {
+      container.textContent = "";
+      container.appendChild(el("div", "empty-note", "List failed: " + (e.message || "network")));
+    });
+  }
+
+  function loadManifest() {
+    var idEl = document.getElementById("input-repro-experiment-id");
+    var container = document.getElementById("repro-manifest-container");
+    if (!idEl || !container) return;
+    var id = idEl.value.trim();
+    if (!id) { container.textContent=""; container.appendChild(el("div","empty-note","Enter an experiment ID")); return; }
+    container.textContent = ""; container.appendChild(el("div","empty-note","Loading manifest for "+id+"..."));
+    client.getExperimentManifest(id).then(function (manifest) {
+      container.textContent = "";
+      container.appendChild(Repro.renderManifest(manifest));
+      // Also load validation
+      var valContainer = document.getElementById("repro-validation-container");
+      if (valContainer) {
+        valContainer.textContent = "";
+        // For now, show manifest's validated flag
+        valContainer.appendChild(Repro.renderValidation({valid: manifest.validated, errors: manifest.validationErrors}));
+      }
+    }).catch(function (e) {
+      container.textContent = "";
+      container.appendChild(el("div","empty-note","Manifest load failed: " + (e.message || "network")));
+    });
+  }
+
+  function replayExperiment() {
+    var idEl = document.getElementById("input-repro-experiment-id");
+    var container = document.getElementById("repro-replay-container");
+    if (!idEl || !container) return;
+    var id = idEl.value.trim();
+    if (!id) { container.textContent=""; container.appendChild(el("div","empty-note","Enter an experiment ID to replay")); return; }
+    container.textContent = ""; container.appendChild(el("div","empty-note","Replaying "+id+"..."));
+    client.postExperimentReplay(id).then(function (replay) {
+      container.textContent = "";
+      container.appendChild(Repro.renderReplay(replay));
+    }).catch(function (e) {
+      container.textContent = "";
+      container.appendChild(el("div","empty-note","Replay failed: " + (e.message || "network")));
+    });
+  }
+
+  function validateExperiment() {
+    var idEl = document.getElementById("input-repro-experiment-id");
+    var container = document.getElementById("repro-validation-container");
+    if (!idEl || !container) return;
+    var id = idEl.value.trim();
+    if (!id) { container.textContent=""; container.appendChild(el("div","empty-note","Enter an experiment ID to validate")); return; }
+    // Fetch manifest and then validate via API
+    client.getExperimentManifest(id).then(function (manifest) {
+      // Use the manifest itself as validation payload? For now, just show its validated flag
+      container.textContent = "";
+      container.appendChild(Repro.renderValidation({valid: manifest.validated, errors: manifest.validationErrors}));
+    }).catch(function (e) {
+      container.textContent = "";
+      container.appendChild(el("div","empty-note","Validate failed: " + (e.message || "network")));
+    });
+  }
+
+  function bindReproducibilityControls() {
+    var vBtn = document.getElementById("btn-repro-version");
+    var lBtn = document.getElementById("btn-repro-list");
+    var mBtn = document.getElementById("btn-repro-manifest");
+    var rBtn = document.getElementById("btn-repro-replay");
+    var valBtn = document.getElementById("btn-repro-validate");
+    if (vBtn && !vBtn.__bound) { vBtn.__bound=true; vBtn.addEventListener("click", refreshVersion); }
+    if (lBtn && !lBtn.__bound) { lBtn.__bound=true; lBtn.addEventListener("click", refreshExperimentList); }
+    if (mBtn && !mBtn.__bound) { mBtn.__bound=true; mBtn.addEventListener("click", loadManifest); }
+    if (rBtn && !rBtn.__bound) { rBtn.__bound=true; rBtn.addEventListener("click", replayExperiment); }
+    if (valBtn && !valBtn.__bound) { valBtn.__bound=true; valBtn.addEventListener("click", validateExperiment); }
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
   }
 
   /*

@@ -23,6 +23,7 @@ constexpr int kFieldMax = std::numeric_limits<int>::max();
 const char* kTopLevelFields[] = {
     "scheduler", "workload", "cores", "quantum",
     "experimentName", "description", "metadata",
+    "seed", "repetition",
 };
 const char* kWorkloadFields[] = {"file", "tasks"};
 const char* kTaskFields[] = {"id",  "arrival", "priority", "deadline",
@@ -257,7 +258,7 @@ std::optional<ahs::app::ExperimentRequest> RequestMapper::map(
     // ------------------------------------------------------------------
     // Top-level shape
     // ------------------------------------------------------------------
-    if (hasUnknownKey(document, kTopLevelFields, 7, error)) {
+    if (hasUnknownKey(document, kTopLevelFields, 9, error)) {
         return std::nullopt;
     }
 
@@ -488,6 +489,33 @@ std::optional<ahs::app::ExperimentRequest> RequestMapper::map(
             }
             request.metadata[entry.first] = *entry.second.asString();
         }
+    }
+
+    // Phase 24: optional seed/repetition for reproducibility
+    const JsonValue* seedValue = document.find("seed");
+    if (seedValue != nullptr) {
+        const auto s = seedValue->asInteger();
+        if (!s.has_value()) {
+            error = makeApiError(400, "invalid_seed", "validation",
+                                 "Seed must be an integer.", "seed");
+            return std::nullopt;
+        }
+        request.seed = static_cast<int>(*s);
+    }
+    const JsonValue* repValue = document.find("repetition");
+    if (repValue != nullptr) {
+        const auto r = repValue->asInteger();
+        if (!r.has_value()) {
+            error = makeApiError(400, "invalid_repetition", "validation",
+                                 "Repetition must be an integer.", "repetition");
+            return std::nullopt;
+        }
+        if (*r < 1) {
+            error = makeApiError(400, "invalid_repetition", "validation",
+                                 "Repetition must be at least 1.", "repetition");
+            return std::nullopt;
+        }
+        request.repetition = static_cast<int>(*r);
     }
 
     // ------------------------------------------------------------------

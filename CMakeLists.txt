@@ -4,6 +4,19 @@ project(AHS_RTOS VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Phase 24: capture git commit and build type for reproducibility manifest (honest, not fabricated)
+execute_process(COMMAND git rev-parse --short HEAD OUTPUT_VARIABLE AHS_GIT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT AHS_GIT_COMMIT)
+  set(AHS_GIT_COMMIT "unknown")
+endif()
+if(NOT CMAKE_BUILD_TYPE)
+  set(AHS_BUILD_TYPE_STR "unknown")
+else()
+  set(AHS_BUILD_TYPE_STR "${CMAKE_BUILD_TYPE}")
+endif()
+add_compile_definitions(AHS_GIT_COMMIT="${AHS_GIT_COMMIT}")
+add_compile_definitions(AHS_BUILD_TYPE="${AHS_BUILD_TYPE_STR}")
+
 add_executable(AHS-RTOS
     main.cpp
     src/core/System.cpp
@@ -781,12 +794,25 @@ set(AHS_BENCHMARK_SOURCES
     src/benchmark/BenchmarkReproducibility.cpp
     src/benchmark/BenchmarkStore.cpp
 )
+set(AHS_REPRO_SOURCES
+    src/reproducibility/SoftwareIdentity.cpp
+    src/reproducibility/ExperimentCanonical.cpp
+    src/reproducibility/ExperimentIdentity.cpp
+    src/reproducibility/ExperimentManifest.cpp
+    src/reproducibility/ExperimentStore.cpp
+    src/reproducibility/ReplayService.cpp
+)
+set(AHS_VALIDATION_SOURCES
+    src/validation/ExperimentValidator.cpp
+)
 
 set(AHS_RUNTIME_SOURCES
     ${AHS_ENGINE_SOURCES}
     ${AHS_APP_SOURCES}
     ${AHS_API_SOURCES}
     ${AHS_BENCHMARK_SOURCES}
+    ${AHS_REPRO_SOURCES}
+    ${AHS_VALIDATION_SOURCES}
 )
 
 add_executable(AHS-RTOS-API
@@ -809,6 +835,8 @@ add_executable(AHS-CTL
     tools/ahsctl/benchmark.cpp
     src/api/ApiJson.cpp
     ${AHS_BENCHMARK_SOURCES}
+    ${AHS_REPRO_SOURCES}
+    ${AHS_VALIDATION_SOURCES}
     src/core/System.cpp
     src/core/Task.cpp
     src/workload/Workload.cpp
@@ -973,3 +1001,22 @@ target_include_directories(Phase23BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_compile_definitions(Phase23BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(Phase23BenchmarkTest PRIVATE gtest_main ws2_32)
 gtest_discover_tests(Phase23BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# ----------------------------------------------------------------------------
+# Phase 24: reproducibility, validation & experiment integrity
+# ----------------------------------------------------------------------------
+add_executable(Phase24Test
+    tests/reproducibility/SoftwareIdentityTest.cpp
+    tests/reproducibility/ExperimentCanonicalTest.cpp
+    tests/reproducibility/ExperimentIdentityTest.cpp
+    tests/reproducibility/ExperimentManifestTest.cpp
+    tests/validation/ExperimentValidatorTest.cpp
+    tests/reproducibility/ExperimentStoreTest.cpp
+    tests/reproducibility/ReplayServiceTest.cpp
+    tests/reproducibility/ReproducibilityIntegrationTest.cpp
+    ${AHS_RUNTIME_SOURCES}
+)
+target_include_directories(Phase24Test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
+target_compile_definitions(Phase24Test PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Phase24Test PRIVATE gtest_main ws2_32)
+gtest_discover_tests(Phase24Test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

@@ -81,6 +81,10 @@
       <span class="nav-index">06</span>
       <span>BENCHMARK</span>
     </button>
+    <button type="button" class="nav-item" data-area="reproducibility" id="nav-reproducibility">
+      <span class="nav-index">07</span>
+      <span>REPRO</span>
+    </button>
     <div class="nav-spacer"></div>
     <div class="global-status" id="global-status">
       <span>API: <strong id="nav-api-status">checking</strong></span>
@@ -889,6 +893,87 @@
 
     </section>
 
+    <!-- ============================================================
+         SECTION 7: REPRODUCIBILITY CENTER (Phase 24)
+         ============================================================ -->
+
+    <section class="panel-area" id="area-reproducibility" aria-label="Reproducibility center">
+
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">STEP 07</span>
+          <h2 class="panel-title">Reproducibility Center</h2>
+          <p class="panel-hint">Research-grade reproducibility: deterministic experiment identity, software identity, manifests, validation and replay — all via the authoritative API.</p>
+        </div>
+        <div class="repro-badge" id="repro-status-badge">IDLE</div>
+      </div>
+
+      <!-- Software Version -->
+      <section class="panel" id="view-repro-version" aria-label="Software version">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">SOFTWARE IDENTITY</span>
+            <h2 class="panel-title">Version &amp; Build Info</h2>
+          </div>
+          <button type="button" class="btn-secondary" id="btn-repro-version">Refresh Version</button>
+        </div>
+        <div id="repro-version-container" class="view-holder"></div>
+      </section>
+
+      <!-- Experiments List -->
+      <section class="panel" id="view-repro-experiments" aria-label="Stored experiments">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">EXPERIMENTS</span>
+            <h2 class="panel-title">Stored Experiments</h2>
+          </div>
+          <button type="button" class="btn-secondary" id="btn-repro-list">Refresh List</button>
+        </div>
+        <div id="repro-experiments-container" class="view-holder"></div>
+      </section>
+
+      <!-- Manifest -->
+      <section class="panel" id="view-repro-manifest" aria-label="Experiment manifest">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">MANIFEST</span>
+            <h2 class="panel-title">Reproducibility Manifest</h2>
+          </div>
+          <div class="form-field" style="min-width:200px;">
+            <label for="input-repro-experiment-id"><span class="field-label">Experiment ID</span></label>
+            <input id="input-repro-experiment-id" type="text" placeholder="EXP-001">
+          </div>
+          <button type="button" class="btn-secondary" id="btn-repro-manifest">Load Manifest</button>
+        </div>
+        <div id="repro-manifest-container" class="view-holder"></div>
+      </section>
+
+      <!-- Validation -->
+      <section class="panel" id="view-repro-validation" aria-label="Validation">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">VALIDATION</span>
+            <h2 class="panel-title">Result Validation</h2>
+          </div>
+          <button type="button" class="btn-secondary" id="btn-repro-validate">Validate Last</button>
+        </div>
+        <div id="repro-validation-container" class="view-holder"></div>
+      </section>
+
+      <!-- Replay -->
+      <section class="panel" id="view-repro-replay" aria-label="Replay">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">REPLAY</span>
+            <h2 class="panel-title">Deterministic Replay</h2>
+          </div>
+          <button type="button" class="btn-primary" id="btn-repro-replay">Replay Experiment</button>
+        </div>
+        <div id="repro-replay-container" class="view-holder"></div>
+      </section>
+
+    </section>
+
   </main>
 
 
@@ -913,6 +998,7 @@
   <script src="/assets/js/model.js"></script>
   <script src="/assets/js/render.js"></script>
   <script src="/assets/js/benchmark.js"></script>
+  <script src="/assets/js/reproducibility.js"></script>
   <script src="/assets/js/main.js"></script>
 
 </body>

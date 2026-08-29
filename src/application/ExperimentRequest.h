@@ -68,6 +68,13 @@ struct ExperimentRequest {
     std::string experimentName;
     std::string description;
     std::map<std::string, std::string> metadata;
+
+    // Phase 24: optional reproducibility seed/repetition.
+    // If present, they are recorded in the canonical config and manifest
+    // but do not otherwise alter deterministic execution of explicit tasks.
+    // For generated workloads, the seed determines the workload bytes.
+    std::optional<int> seed;
+    std::optional<int> repetition;
 };
 
 } // namespace app

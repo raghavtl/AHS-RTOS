@@ -183,6 +183,78 @@
       );
     };
 
+  ApiClient.prototype.getVersion =
+    function () {
+      return this.request(
+        "GET",
+        "/version",
+        null
+      );
+    };
+
+  ApiClient.prototype.listExperiments =
+    function () {
+      return this.request(
+        "GET",
+        "/experiments/list",
+        null
+      );
+    };
+
+  ApiClient.prototype.getExperiment =
+    function (id) {
+      return this.request(
+        "GET",
+        "/experiments/" + encodeURIComponent(id),
+        null
+      );
+    };
+
+  ApiClient.prototype.getExperimentManifest =
+    function (id) {
+      return this.request(
+        "GET",
+        "/experiments/" + encodeURIComponent(id) + "/manifest",
+        null
+      );
+    };
+
+  ApiClient.prototype.getExperimentRequest =
+    function (id) {
+      return this.request(
+        "GET",
+        "/experiments/" + encodeURIComponent(id) + "/request",
+        null
+      );
+    };
+
+  ApiClient.prototype.getExperimentResult =
+    function (id) {
+      return this.request(
+        "GET",
+        "/experiments/" + encodeURIComponent(id) + "/result",
+        null
+      );
+    };
+
+  ApiClient.prototype.postExperimentReplay =
+    function (id) {
+      return this.request(
+        "POST",
+        "/experiments/" + encodeURIComponent(id) + "/replay",
+        {}
+      );
+    };
+
+  ApiClient.prototype.postExperimentValidate =
+    function (payload) {
+      return this.request(
+        "POST",
+        "/experiments/validate",
+        payload
+      );
+    };
+
   /*
    * ---------------------------------------------------------------
    * Request

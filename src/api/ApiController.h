@@ -1,6 +1,11 @@
 #pragma once
 
+#include <string>
+
 #include "../application/ExperimentService.h"
+#include "../benchmark/BenchmarkStore.h"
+#include "BenchmarkRequestMapper.h"
+#include "BenchmarkResponseMapper.h"
 #include "HttpServer.h"
 #include "RequestMapper.h"
 #include "ResponseMapper.h"
@@ -23,6 +28,17 @@ namespace api {
  *   GET  /                -> 200 dashboard page (HTML)
  *   GET  /assets/<name>   -> 200 dashboard asset (CSS/JS), whitelist only
  *
+ * Phase 23 benchmark service (reproducible, engine-backed):
+ *
+ *   GET  /benchmarks/profiles        -> 200 {profiles:[...]}
+ *   POST /benchmarks                 -> 200 dataset | 400/500 envelope
+ *   GET  /benchmarks                 -> 200 {benchmarks:[...]}
+ *   GET  /benchmarks/{id}            -> 200 manifest+summary | 404
+ *   GET  /benchmarks/{id}/summary    -> 200 summary.json | 404
+ *   GET  /benchmarks/{id}/raw        -> 200 raw_results.json | 404
+ *   GET  /benchmarks/{id}/csv        -> 200 dataset.csv | 404
+ *   POST /benchmarks/{id}/replay     -> 200 reproducibility report | 404/400
+ *
  * Everything else is 404; a known path with the wrong method is 405 with
  * an Allow header. POST bodies must be JSON with Content-Type
  * application/json (415 otherwise); malformed JSON is 400 malformed_json.
@@ -31,7 +47,8 @@ class ApiController {
 public:
     ApiController(const ahs::app::ExperimentService& service,
                   const RequestMapper& mapper,
-                  std::size_t firstExperimentNumber = 1);
+                  std::size_t firstExperimentNumber = 1,
+                  std::string benchmarkStoreBaseDir = "benchmark_results");
 
     [[nodiscard]] HttpResponse handle(const HttpRequest& request) const;
 
@@ -43,10 +60,23 @@ private:
     [[nodiscard]] HttpResponse dashboardPage() const;
     [[nodiscard]] HttpResponse dashboardAsset(const HttpRequest& request) const;
     [[nodiscard]] std::string nextExperimentId() const;
+    // Phase 23 benchmark handlers
+    [[nodiscard]] HttpResponse handleBenchmarkCreate(const HttpRequest& request) const;
+    [[nodiscard]] HttpResponse handleBenchmarkProfiles(const HttpRequest& request) const;
+    [[nodiscard]] HttpResponse handleBenchmarkList(const HttpRequest& request) const;
+    [[nodiscard]] HttpResponse handleBenchmarkGet(const HttpRequest& request, const std::string& id) const;
+    [[nodiscard]] HttpResponse handleBenchmarkSummary(const HttpRequest& request, const std::string& id) const;
+    [[nodiscard]] HttpResponse handleBenchmarkRaw(const HttpRequest& request, const std::string& id) const;
+    [[nodiscard]] HttpResponse handleBenchmarkCsv(const HttpRequest& request, const std::string& id) const;
+    [[nodiscard]] HttpResponse handleBenchmarkReplay(const HttpRequest& request, const std::string& id) const;
+    [[nodiscard]] bool isBenchmarkIdValid(const std::string& id) const;
 
     const ahs::app::ExperimentService& service_;
     RequestMapper mapper_;
     ResponseMapper responses_;
+    BenchmarkRequestMapper benchmarkMapper_;
+    BenchmarkResponseMapper benchmarkResponder_;
+    ahs::benchmark::BenchmarkStore benchmarkStore_;
     mutable std::size_t experimentCounter_;
 };
 

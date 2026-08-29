@@ -77,6 +77,10 @@
       <span class="nav-index">05</span>
       <span>COMPARE</span>
     </button>
+    <button type="button" class="nav-item" data-area="benchmark" id="nav-benchmark">
+      <span class="nav-index">06</span>
+      <span>BENCHMARK</span>
+    </button>
     <div class="nav-spacer"></div>
     <div class="global-status" id="global-status">
       <span>API: <strong id="nav-api-status">checking</strong></span>
@@ -711,6 +715,180 @@
 
     </section>
 
+    <!-- ============================================================
+         SECTION 6: BENCHMARK CENTER (Phase 23)
+         ============================================================ -->
+
+    <section class="panel-area" id="area-benchmark" aria-label="Benchmark center">
+
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">STEP 06</span>
+          <h2 class="panel-title">Benchmark Center</h2>
+          <p class="panel-hint">Reproducible benchmark service: deterministic workloads, real engine execution, persisted datasets, scheduler comparison and validation — all via the AHS-RTOS API.</p>
+        </div>
+        <div class="benchmark-badge" id="benchmark-status-badge">IDLE</div>
+      </div>
+
+      <!-- Benchmark Configuration -->
+      <section class="panel" id="view-benchmark-config" aria-label="Benchmark configuration">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">BENCHMARK CONFIGURATION</span>
+            <h2 class="panel-title">Experiment Matrix</h2>
+          </div>
+        </div>
+        <form id="benchmark-form" class="benchmark-form" novalidate>
+          <div class="form-grid benchmark-grid">
+            <div class="form-field">
+              <label for="input-benchmark-profiles"><span class="field-label">Workload Profiles</span><span class="field-description">Select one or more profiles (balanced, cpu-bound, etc.)</span></label>
+              <select id="input-benchmark-profiles" multiple size="6">
+                <option value="balanced" selected>balanced</option>
+                <option value="cpu-bound">cpu-bound</option>
+                <option value="io-bound">io-bound</option>
+                <option value="deadline-sensitive">deadline-sensitive</option>
+                <option value="mixed">mixed</option>
+                <option value="multicore-balanced">multicore-balanced</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-schedulers"><span class="field-label">Schedulers</span></label>
+              <select id="input-benchmark-schedulers" multiple size="6">
+                <option value="gedf" selected>G-EDF</option>
+                <option value="edf" selected>EDF</option>
+                <option value="rm">Rate Monotonic</option>
+                <option value="fcfs" selected>FCFS</option>
+                <option value="sjf">SJF</option>
+                <option value="priority">Priority</option>
+                <option value="rr">Round Robin</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-cores"><span class="field-label">Cores</span><span class="field-description">Comma-separated, e.g. 1,2,4</span></label>
+              <input id="input-benchmark-cores" type="text" value="1,2,4">
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-seeds"><span class="field-label">Seeds</span><span class="field-description">Comma-separated, e.g. 42,43</span></label>
+              <input id="input-benchmark-seeds" type="text" value="42,43">
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-tasks"><span class="field-label">Tasks</span></label>
+              <input id="input-benchmark-tasks" type="number" min="1" max="100" value="5">
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-reps"><span class="field-label">Repetitions</span></label>
+              <input id="input-benchmark-reps" type="number" min="1" max="100" value="1">
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-util"><span class="field-label">Utilization Override</span><span class="field-description">Leave empty for profile default</span></label>
+              <input id="input-benchmark-util" type="text" placeholder="e.g. 0.7">
+            </div>
+            <div class="form-field">
+              <label for="input-benchmark-id"><span class="field-label">Benchmark ID</span><span class="field-description">Optional, auto-generated if empty</span></label>
+              <input id="input-benchmark-id" type="text" placeholder="BM-custom">
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn-primary" id="btn-run-benchmark"><span class="button-icon">▶</span> RUN BENCHMARK</button>
+            <button type="button" class="btn-secondary" id="btn-benchmark-profiles">Refresh Profiles</button>
+            <button type="button" class="btn-secondary" id="btn-benchmark-list">List Stored</button>
+            <button type="button" class="btn-secondary" id="btn-benchmark-replay">Replay / Verify</button>
+          </div>
+          <div id="benchmark-form-errors" class="form-errors" hidden aria-live="polite"></div>
+        </form>
+      </section>
+
+      <!-- Benchmark Status -->
+      <section class="panel" id="view-benchmark-status" aria-label="Benchmark status">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">BENCHMARK STATUS</span>
+            <h2 class="panel-title">Execution &amp; Persistence</h2>
+          </div>
+          <div id="benchmark-run-status" class="result-status">IDLE</div>
+        </div>
+        <div id="benchmark-status-container" class="view-holder"></div>
+      </section>
+
+      <!-- Benchmark Profiles -->
+      <section class="panel" id="view-benchmark-profiles" aria-label="Workload profiles">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">WORKLOAD</span>
+            <h2 class="panel-title">Workload Profiles</h2>
+          </div>
+        </div>
+        <div id="benchmark-profiles-container" class="view-holder"></div>
+      </section>
+
+      <!-- Raw Metrics -->
+      <section class="panel" id="view-benchmark-raw" aria-label="Raw metrics">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">RAW METRICS (AUTHORITATIVE ENGINE)</span>
+            <h2 class="panel-title">Per-Run Metrics</h2>
+          </div>
+        </div>
+        <div id="benchmark-raw-container" class="view-holder"></div>
+      </section>
+
+      <!-- Scheduler Comparison -->
+      <section class="panel" id="view-benchmark-comparison" aria-label="Benchmark scheduler comparison">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">SCHEDULER COMPARISON (DETERMINISTIC)</span>
+            <h2 class="panel-title">Scheduler vs. Metrics</h2>
+          </div>
+        </div>
+        <div id="benchmark-comparison-container" class="view-holder"></div>
+      </section>
+
+      <!-- Validation -->
+      <section class="panel" id="view-benchmark-validation" aria-label="Validation">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">VALIDATION</span>
+            <h2 class="panel-title">Validation &amp; Stale Detection</h2>
+          </div>
+        </div>
+        <div id="benchmark-validation-container" class="view-holder"></div>
+      </section>
+
+      <!-- Reproducibility -->
+      <section class="panel" id="view-benchmark-repro" aria-label="Reproducibility">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">REPRODUCIBILITY</span>
+            <h2 class="panel-title">Deterministic Replay</h2>
+          </div>
+        </div>
+        <div id="benchmark-repro-container" class="view-holder"></div>
+      </section>
+
+      <!-- Exports -->
+      <section class="panel" id="view-benchmark-exports" aria-label="Exports">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">PERSISTENCE</span>
+            <h2 class="panel-title">Exported Artifacts</h2>
+          </div>
+        </div>
+        <div id="benchmark-exports-container" class="view-holder"></div>
+      </section>
+
+      <!-- History -->
+      <section class="panel" id="view-benchmark-history" aria-label="Benchmark history">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">HISTORY</span>
+            <h2 class="panel-title">Stored Benchmarks</h2>
+          </div>
+        </div>
+        <div id="benchmark-history-container" class="view-holder"></div>
+      </section>
+
+    </section>
+
   </main>
 
 
@@ -734,6 +912,7 @@
   <script src="/assets/js/client.js"></script>
   <script src="/assets/js/model.js"></script>
   <script src="/assets/js/render.js"></script>
+  <script src="/assets/js/benchmark.js"></script>
   <script src="/assets/js/main.js"></script>
 
 </body>

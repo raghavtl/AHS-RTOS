@@ -1531,8 +1531,24 @@ function loadMain(fetchStub) {
   delete global.window.AhsModel;
   delete global.window.AhsRender;
   delete global.window.AhsApi;
+  delete global.window.AhsBenchmark;
 
-  global.fetch = fetchStub;
+  // Wrap fetchStub to handle Phase 23 benchmark endpoints automatically;
+  // most tests stub only /health, /schedulers and /experiments. Benchmark
+  // traffic is therefore intercepted here and given a benign empty response
+  // so that requestCount / apiCalls accounting in older tests is not shifted.
+  const wrappedFetch = (url, options) => {
+    if (typeof url === "string" && url.indexOf("/benchmarks") === 0) {
+      if (url === "/benchmarks/profiles") {
+        return Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify({ profiles: [] })) });
+      }
+      // POST /benchmarks, GET /benchmarks, replay, etc. — return a minimal valid dataset shape
+      return Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify({ benchmark_id: "BM-TEST", generated_at: "2026-01-01T00:00:00Z", tool_version: "23", config: { profiles: ["balanced"], schedulers: ["edf"], cores: [1], seeds: [42], task_count: 3, repetitions: 1, total_runs: 1, canonical: "test" }, summary: { total_runs: 1, valid_runs: 1, failed_runs: 0 }, comparison: [], runs: [], persisted: true, persistence_path: "benchmark_results/BM-TEST" })) });
+    }
+    return fetchStub(url, options);
+  };
+
+  global.fetch = wrappedFetch;
 
   (0, eval)(
     readDashboardFile("model.js")
@@ -1545,6 +1561,8 @@ function loadMain(fetchStub) {
   (0, eval)(
     readDashboardFile("client.js")
   );
+
+  try { (0, eval)(readDashboardFile("benchmark.js")); } catch (e) {}
 
   (0, eval)(
     readDashboardFile("main.js")
@@ -1810,6 +1828,16 @@ test(
           })();
         }
 
+        if (url && url.indexOf("/benchmarks") === 0) {
+          if (url === "/benchmarks/profiles") {
+            return okEnvelope({ profiles: [] })();
+          }
+          if (url === "/benchmarks" || url.indexOf("/benchmarks/") === 0) {
+            return okEnvelope({ benchmark_id: "BM-TEST", summary: { total_runs: 1, valid_runs: 1 }, runs: [], comparison: [] })();
+          }
+          return okEnvelope({ ok: true })();
+        }
+
         requestCount++;
 
         if (requestCount === 1) {
@@ -1871,6 +1899,15 @@ test(
           })();
         }
 
+        if (url === "/schedulers") {
+          return okEnvelope({ schedulers: [] })();
+        }
+
+        if (url && url.indexOf("/benchmarks") === 0) {
+          if (url === "/benchmarks/profiles") return okEnvelope({ profiles: [] })();
+          return okEnvelope({ benchmark_id: "BM-TEST", summary: { total_runs: 1, valid_runs: 1 }, runs: [], comparison: [] })();
+        }
+
         apiCalls++;
 
         return okEnvelope(
@@ -1928,6 +1965,15 @@ test(
           return okEnvelope({
             status: "ok"
           })();
+        }
+
+        if (url === "/schedulers") {
+          return okEnvelope({ schedulers: [] })();
+        }
+
+        if (url && url.indexOf("/benchmarks") === 0) {
+          if (url === "/benchmarks/profiles") return okEnvelope({ profiles: [] })();
+          return okEnvelope({ benchmark_id: "BM-TEST", summary: { total_runs: 1, valid_runs: 1 }, runs: [], comparison: [] })();
         }
 
         posted.push(
@@ -2025,6 +2071,15 @@ test(
           })();
         }
 
+        if (url === "/schedulers") {
+          return okEnvelope({ schedulers: [] })();
+        }
+
+        if (url && url.indexOf("/benchmarks") === 0) {
+          if (url === "/benchmarks/profiles") return okEnvelope({ profiles: [] })();
+          return okEnvelope({ benchmark_id: "BM-TEST", summary: { total_runs: 1, valid_runs: 1 }, runs: [], comparison: [] })();
+        }
+
         apiCalls++;
 
         return okEnvelope(
@@ -2072,6 +2127,15 @@ test(
           return okEnvelope({
             status: "ok"
           })();
+        }
+
+        if (url === "/schedulers") {
+          return okEnvelope({ schedulers: [] })();
+        }
+
+        if (url && url.indexOf("/benchmarks") === 0) {
+          if (url === "/benchmarks/profiles") return okEnvelope({ profiles: [] })();
+          return okEnvelope({ benchmark_id: "BM-TEST", summary: { total_runs: 1, valid_runs: 1 }, runs: [], comparison: [] })();
         }
 
         posted.push(
@@ -3971,6 +4035,90 @@ test(
       label.indexOf("exp-engine-1") === 0,
       "experiment id must lead the navigation label"
     );
+  }
+);
+
+/* ============================================================
+ * PHASE 23 BENCHMARK CENTER
+ * ========================================================== */
+
+test(
+  "benchmark module loads and exposes normalization surface",
+  () => {
+    delete global.window.AhsBenchmark;
+    (0, eval)(readDashboardFile("benchmark.js"));
+    assert.ok(global.window.AhsBenchmark, "benchmark.js must expose window.AhsBenchmark");
+    const B = global.window.AhsBenchmark;
+    ["normalizeBenchmark","normalizeProfiles","normalizeBenchmarkList","normalizeReplay",
+     "renderProfiles","renderConfigSummary","renderRawMetrics","renderComparison",
+     "renderValidation","renderReproducibility","renderHistory","renderExportLinks"].forEach((name)=>{
+      assert.strictEqual(typeof B[name], "function", "Missing benchmark function: "+name);
+    });
+  }
+);
+
+test(
+  "benchmark normalization preserves authoritative engine metrics",
+  () => {
+    delete global.window.AhsBenchmark;
+    (0, eval)(readDashboardFile("benchmark.js"));
+    const B = global.window.AhsBenchmark;
+    const raw = {
+      benchmark_id: "BM-TEST",
+      generated_at: "2026-01-01T00:00:00Z",
+      tool_version: "23",
+      config: { profiles: ["balanced"], schedulers: ["edf"], cores: [2], seeds: [42], task_count: 5, repetitions: 1, total_runs: 2, canonical: "profiles=balanced" },
+      summary: { total_runs: 2, valid_runs: 2, failed_runs: 0 },
+      comparison: [{ scheduler: "edf", display: "EDF", runs: 1, mean_total_time: 22, mean_missed: 0, mean_utilization: 0.6, score: 10, suitability: "BEST" }],
+      runs: [
+        { workload_id: "WL-1", workload_hash: "abc123", profile: "balanced", scheduler: "edf", scheduler_display: "EDF", cores: 2, seed: 42, repetition: 0, valid: true, stale: false, issues: [],
+          metrics: { total_time: 22, busy_time: 14, idle_time: 8, capacity_utilization: 0.6, all_completed: true, completed_count: 3, missed_deadlines: 0, met_count: 3, context_switches: 7, preemptions: 0, migrations: 1, steals: 0, queue_mode: "global", max_ready: 2, successful_enqueues: 5, cpu_demand: 20, io_demand: 5, edf_status: "SCHEDULABLE", rm_status: "NOT_SCHEDULABLE", gedf_status: "SCHEDULABLE", feasibility: "VERIFIED" },
+          config_hash: "hash1", timestamp: "2026-01-01T00:00:00Z"
+        }
+      ],
+      persisted: true,
+      persistence_path: "benchmark_results/BM-TEST"
+    };
+    const model = B.normalizeBenchmark(raw);
+    assert.strictEqual(model.benchmarkId, "BM-TEST");
+    assert.strictEqual(model.summary.totalRuns, 2);
+    assert.strictEqual(model.runs.length, 1);
+    assert.strictEqual(model.runs[0].metrics.totalTime, 22);
+    assert.strictEqual(model.runs[0].metrics.migrations, 1);
+    assert.strictEqual(model.comparison[0].suitability, "BEST");
+  }
+);
+
+test(
+  "benchmark client references the real Phase 23 endpoints",
+  () => {
+    const content = readDashboardFile("client.js");
+    assert.ok(content.includes("/benchmarks/profiles"), "client.js must call GET /benchmarks/profiles");
+    assert.ok(content.includes("/benchmarks"), "client.js must call POST /benchmarks");
+    assert.ok(content.includes("/replay"), "client.js must call POST /benchmarks/{id}/replay");
+  }
+);
+
+test(
+  "benchmark center DOM anchors exist",
+  () => {
+    const html = fs.readFileSync(path.join(__dirname, "..", "..", "..", "dashboard", "index.html"), "utf8");
+    assert.ok(html.includes('id="area-benchmark"'), "index.html must have area-benchmark");
+    assert.ok(html.includes('id="nav-benchmark"'), "index.html must have nav-benchmark");
+    assert.ok(html.includes('view-benchmark-config'), "benchmark config view must exist");
+    assert.ok(html.includes('view-benchmark-raw'), "raw metrics view must exist");
+    assert.ok(html.includes('view-benchmark-comparison'), "comparison view must exist");
+    assert.ok(html.includes('benchmark.js'), "index.html must load benchmark.js");
+  }
+);
+
+test(
+  "benchmark renderers use textContent and expose empty states",
+  () => {
+    const content = readDashboardFile("benchmark.js");
+    assert.ok(content.includes("textContent"), "benchmark.js must use textContent");
+    assert.ok(!content.includes("innerHTML ="), "benchmark.js must not use innerHTML for data injection");
+    assert.ok(content.includes("NO RAW METRICS") || content.includes("NO COMPARISON") || content.includes("empty-note"), "benchmark renderers must declare empty states");
   }
 );
 

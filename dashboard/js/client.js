@@ -120,6 +120,69 @@
       );
     };
 
+  ApiClient.prototype.getBenchmarkProfiles =
+    function () {
+      return this.request(
+        "GET",
+        "/benchmarks/profiles",
+        null
+      );
+    };
+
+  ApiClient.prototype.postBenchmark =
+    function (payload) {
+      return this.request(
+        "POST",
+        "/benchmarks",
+        payload
+      );
+    };
+
+  ApiClient.prototype.listBenchmarks =
+    function () {
+      return this.request(
+        "GET",
+        "/benchmarks",
+        null
+      );
+    };
+
+  ApiClient.prototype.getBenchmark =
+    function (id) {
+      return this.request(
+        "GET",
+        "/benchmarks/" + encodeURIComponent(id),
+        null
+      );
+    };
+
+  ApiClient.prototype.getBenchmarkSummary =
+    function (id) {
+      return this.request(
+        "GET",
+        "/benchmarks/" + encodeURIComponent(id) + "/summary",
+        null
+      );
+    };
+
+  ApiClient.prototype.getBenchmarkRaw =
+    function (id) {
+      return this.request(
+        "GET",
+        "/benchmarks/" + encodeURIComponent(id) + "/raw",
+        null
+      );
+    };
+
+  ApiClient.prototype.postBenchmarkReplay =
+    function (id, payload) {
+      return this.request(
+        "POST",
+        "/benchmarks/" + encodeURIComponent(id) + "/replay",
+        payload || {}
+      );
+    };
+
   /*
    * ---------------------------------------------------------------
    * Request

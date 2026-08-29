@@ -23,6 +23,7 @@ const std::map<std::string, std::string>& assetWhitelist() {
         {"js/model.js", "application/javascript; charset=utf-8"},
         {"js/render.js", "application/javascript; charset=utf-8"},
         {"js/main.js", "application/javascript; charset=utf-8"},
+        {"js/benchmark.js", "application/javascript; charset=utf-8"},
     };
     return whitelist;
 }

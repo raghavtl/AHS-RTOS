@@ -140,6 +140,11 @@
     comparison: {
       nav: "nav-comparison",
       sections: ["area-comparison"]
+    },
+
+    benchmark: {
+      nav: "nav-benchmark",
+      sections: ["area-benchmark"]
     }
   };
 
@@ -148,7 +153,8 @@
     analysis: true,
     execution: true,
     results: true,
-    comparison: true
+    comparison: true,
+    benchmark: true
   };
 
   var activeArea = "tasks";
@@ -237,7 +243,10 @@
     initialized: false,
     historyCounter: 0,
     comparison: null,
-    lastRequest: null
+    lastRequest: null,
+    benchmarkRunning: false,
+    lastBenchmarkRaw: null,
+    benchmarkHistory: []
   };
 
   /*
@@ -1590,6 +1599,244 @@
 
   /*
    * ---------------------------------------------------------------
+   * BENCHMARK CENTER (Phase 23)
+   * ---------------------------------------------------------------
+   */
+
+  var B = window.AhsBenchmark;
+
+  function getBenchmarkFormPayload() {
+    var profilesEl = document.getElementById("input-benchmark-profiles");
+    var schedulersEl = document.getElementById("input-benchmark-schedulers");
+    var coresEl = document.getElementById("input-benchmark-cores");
+    var seedsEl = document.getElementById("input-benchmark-seeds");
+    var tasksEl = document.getElementById("input-benchmark-tasks");
+    var repsEl = document.getElementById("input-benchmark-reps");
+    var utilEl = document.getElementById("input-benchmark-util");
+    var idEl = document.getElementById("input-benchmark-id");
+
+    function selectedValues(select) {
+      var out = [];
+      if (!select || !select.options) return out;
+      for (var i=0;i<select.options.length;i++) if (select.options[i].selected) out.push(select.options[i].value);
+      return out;
+    }
+    function parseCommaInts(text) {
+      if (!text) return [];
+      return text.split(",").map(function (s) { return parseInt(s.trim(),10); }).filter(function (n) { return !isNaN(n); });
+    }
+
+    var payload = {};
+    var profiles = selectedValues(profilesEl);
+    if (profiles.length > 0) payload.profiles = profiles;
+    var schedulers = selectedValues(schedulersEl);
+    if (schedulers.length > 0) payload.schedulers = schedulers;
+    if (coresEl) {
+      var cores = parseCommaInts(coresEl.value);
+      if (cores.length > 0) payload.cores = cores;
+    }
+    if (seedsEl) {
+      var seeds = parseCommaInts(seedsEl.value);
+      if (seeds.length > 0) payload.seeds = seeds;
+    }
+    if (tasksEl) {
+      var tc = parseInt(tasksEl.value,10);
+      if (!isNaN(tc)) payload.task_count = tc;
+    }
+    if (repsEl) {
+      var rep = parseInt(repsEl.value,10);
+      if (!isNaN(rep)) payload.repetitions = rep;
+    }
+    if (utilEl && utilEl.value.trim() !== "") {
+      var util = parseFloat(utilEl.value);
+      if (!isNaN(util)) payload.utilization_target = util;
+    }
+    if (idEl && idEl.value.trim() !== "") payload.benchmark_id = idEl.value.trim();
+    return payload;
+  }
+
+  function validateBenchmarkPayload(payload) {
+    var errors = [];
+    if (!payload.profiles || payload.profiles.length === 0) errors.push({ field: "profiles", message: "Select at least one profile." });
+    if (!payload.schedulers || payload.schedulers.length === 0) errors.push({ field: "schedulers", message: "Select at least one scheduler." });
+    if (!payload.cores || payload.cores.length === 0) errors.push({ field: "cores", message: "Cores must be 1..64." });
+    else payload.cores.forEach(function (c) { if (c <1 || c>64) errors.push({ field:"cores", message:"Core "+c+" out of range." }); });
+    if (!payload.seeds || payload.seeds.length === 0) errors.push({ field:"seeds", message:"At least one seed required." });
+    if (payload.task_count !== undefined && (payload.task_count <1 || payload.task_count>100)) errors.push({ field:"task_count", message:"Task count 1..100." });
+    if (payload.repetitions !== undefined && (payload.repetitions <1 || payload.repetitions>100)) errors.push({ field:"repetitions", message:"Repetitions 1..100." });
+    return { valid: errors.length===0, errors: errors };
+  }
+
+  function showBenchmarkErrors(validation) {
+    var el = document.getElementById("benchmark-form-errors");
+    if (!el) return;
+    el.textContent = "";
+    if (!validation || validation.valid) { el.hidden = true; return; }
+    el.hidden = false;
+    var heading = document.createElement("strong");
+    heading.textContent = "Benchmark configuration invalid:";
+    el.appendChild(heading);
+    var list = document.createElement("ul");
+    validation.errors.forEach(function (e) { var li=document.createElement("li"); li.textContent=e.field+": "+e.message; list.appendChild(li); });
+    el.appendChild(list);
+  }
+
+  function setBenchmarkStatus(text, stateName) {
+    var badge = document.getElementById("benchmark-status-badge");
+    var status = document.getElementById("benchmark-run-status");
+    if (badge) { badge.textContent = text; badge.setAttribute("data-state", stateName||"idle"); }
+    if (status) status.textContent = text;
+  }
+
+  function renderBenchmark(model) {
+    var statusContainer = document.getElementById("benchmark-status-container");
+    var profilesContainer = document.getElementById("benchmark-profiles-container");
+    var rawContainer = document.getElementById("benchmark-raw-container");
+    var compContainer = document.getElementById("benchmark-comparison-container");
+    var validContainer = document.getElementById("benchmark-validation-container");
+    var reproContainer = document.getElementById("benchmark-repro-container");
+    var exportsContainer = document.getElementById("benchmark-exports-container");
+
+    if (statusContainer) {
+      statusContainer.textContent = "";
+      statusContainer.appendChild(B.renderConfigSummary(model));
+    }
+    if (profilesContainer) {
+      // profiles are fetched separately; if model available, reuse else empty
+      profilesContainer.textContent = "";
+      if (window.__benchmarkProfiles) profilesContainer.appendChild(B.renderProfiles(window.__benchmarkProfiles));
+      else profilesContainer.appendChild(B.renderProfiles([]));
+    }
+    if (rawContainer) {
+      rawContainer.textContent = "";
+      rawContainer.appendChild(B.renderRawMetrics(model));
+    }
+    if (compContainer) {
+      compContainer.textContent = "";
+      compContainer.appendChild(B.renderComparison(model));
+    }
+    if (validContainer) {
+      validContainer.textContent = "";
+      validContainer.appendChild(B.renderValidation(model));
+    }
+    if (exportsContainer) {
+      exportsContainer.textContent = "";
+      exportsContainer.appendChild(B.renderExportLinks(model));
+    }
+    // repro container left for replay result
+  }
+
+  function runBenchmark() {
+    if (state.benchmarkRunning) return;
+    var payload = getBenchmarkFormPayload();
+    var validation = validateBenchmarkPayload(payload);
+    if (!validation.valid) { showBenchmarkErrors(validation); setBenchmarkStatus("VALIDATION FAILED", "error"); return; }
+    showBenchmarkErrors({valid:true});
+    state.benchmarkRunning = true;
+    var btn = document.getElementById("btn-run-benchmark");
+    if (btn) btn.disabled = true;
+    setBenchmarkStatus("RUNNING — engine executing " + (payload.profiles.length * payload.schedulers.length * payload.cores.length * payload.seeds.length * (payload.repetitions||1)) + " runs…", "loading");
+    setState("loading", "Benchmark running…", "The benchmark service is executing the real AHS-RTOS engine for each matrix cell.");
+
+    client.postBenchmark(payload).then(function (raw) {
+      state.benchmarkRunning = false;
+      if (btn) btn.disabled = false;
+      state.lastBenchmarkRaw = raw;
+      window.__lastBenchmarkRaw = raw;
+      var model = B.normalizeBenchmark(raw);
+      setBenchmarkStatus("COMPLETE — " + model.benchmarkId + " (" + model.summary.validRuns + "/" + model.summary.totalRuns + " valid)", "success");
+      setState("success", "Benchmark complete", "Rendered from authoritative benchmark API response.");
+      renderBenchmark(model);
+      // add to history
+      window.__benchmarkHistory = window.__benchmarkHistory || [];
+      window.__benchmarkHistory.push({ id: model.benchmarkId, raw: raw, time: new Date().toISOString() });
+      renderBenchmarkHistory();
+      // auto-show benchmark area
+      setActiveArea("benchmark");
+      // also auto-trigger replay verification for first cell
+      return client.postBenchmarkReplay(model.benchmarkId, {}).then(function (replayRaw) {
+        var repro = B.normalizeReplay(replayRaw);
+        var reproContainer = document.getElementById("benchmark-repro-container");
+        if (reproContainer) { reproContainer.textContent = ""; reproContainer.appendChild(B.renderReproducibility(repro)); }
+      }).catch(function () {});
+    }).catch(function (error) {
+      state.benchmarkRunning = false;
+      if (btn) btn.disabled = false;
+      var code = error && error.code ? error.code : "request_failed";
+      var field = error && error.field ? " on '" + error.field + "'" : "";
+      setBenchmarkStatus("FAILED [" + code + field + "]", "error");
+      setState("error", "Benchmark failed", (error && error.message ? error.message : "The benchmark request failed.") + " ["+code+field+"]");
+    });
+  }
+
+  function refreshBenchmarkProfiles() {
+    setBenchmarkStatus("LOADING PROFILES…", "loading");
+    client.getBenchmarkProfiles().then(function (raw) {
+      var profiles = B.normalizeProfiles(raw);
+      window.__benchmarkProfiles = profiles;
+      var container = document.getElementById("benchmark-profiles-container");
+      if (container) { container.textContent = ""; container.appendChild(B.renderProfiles(profiles)); }
+      setBenchmarkStatus("PROFILES LOADED ("+profiles.length+")", "success");
+    }).catch(function (error) {
+      setBenchmarkStatus("PROFILES FAILED: " + (error.message||"network"), "error");
+    });
+  }
+
+  function refreshBenchmarkList() {
+    setBenchmarkStatus("LOADING HISTORY…", "loading");
+    client.listBenchmarks().then(function (raw) {
+      var listModel = B.normalizeBenchmarkList(raw);
+      var container = document.getElementById("benchmark-history-container");
+      if (container) { container.textContent=""; container.appendChild(B.renderHistory(listModel)); }
+      setBenchmarkStatus("HISTORY: "+listModel.count+" STORED", "success");
+    }).catch(function (error) {
+      setBenchmarkStatus("HISTORY FAILED: " + (error.message||"network"), "error");
+    });
+  }
+
+  function replayBenchmark() {
+    if (!state.lastBenchmarkRaw) { setBenchmarkStatus("NO BENCHMARK TO REPLAY", "error"); return; }
+    var model = B.normalizeBenchmark(state.lastBenchmarkRaw);
+    var id = model.benchmarkId;
+    if (!id || id===B.NA) { setBenchmarkStatus("NO BENCHMARK ID", "error"); return; }
+    setBenchmarkStatus("REPLAYING "+id+"…", "loading");
+    client.postBenchmarkReplay(id, {}).then(function (raw) {
+      var repro = B.normalizeReplay(raw);
+      var container = document.getElementById("benchmark-repro-container");
+      if (container) { container.textContent=""; container.appendChild(B.renderReproducibility(repro)); }
+      setBenchmarkStatus("REPLAY: "+repro.overall, repro.passed?"success":"error");
+    }).catch(function (error) {
+      setBenchmarkStatus("REPLAY FAILED: "+(error.message||"network"), "error");
+    });
+  }
+
+  function renderBenchmarkHistory() {
+    var container = document.getElementById("benchmark-history-container");
+    if (!container) return;
+    var history = window.__benchmarkHistory || [];
+    if (history.length===0) {
+      container.textContent="";
+      container.appendChild(B.renderHistory({benchmarks:[], count:0}));
+      return;
+    }
+    var list = { benchmarks: history.map(function (h) { return h.id; }), count: history.length };
+    container.textContent="";
+    container.appendChild(B.renderHistory(list));
+  }
+
+  function bindBenchmarkControls() {
+    var runBtn = document.getElementById("btn-run-benchmark");
+    var profilesBtn = document.getElementById("btn-benchmark-profiles");
+    var listBtn = document.getElementById("btn-benchmark-list");
+    var replayBtn = document.getElementById("btn-benchmark-replay");
+    if (runBtn && !runBtn.__bound) { runBtn.__bound=true; runBtn.addEventListener("click", runBenchmark); }
+    if (profilesBtn && !profilesBtn.__bound) { profilesBtn.__bound=true; profilesBtn.addEventListener("click", refreshBenchmarkProfiles); }
+    if (listBtn && !listBtn.__bound) { listBtn.__bound=true; listBtn.addEventListener("click", refreshBenchmarkList); }
+    if (replayBtn && !replayBtn.__bound) { replayBtn.__bound=true; replayBtn.addEventListener("click", replayBenchmark); }
+  }
+
+  /*
+   * ---------------------------------------------------------------
    * RESET / NEW EXPERIMENT
    * ---------------------------------------------------------------
    */
@@ -1737,6 +1984,7 @@
     bindAreaNavigation();
     bindForms();
     bindQuantumToggle();
+    bindBenchmarkControls();
 
     renderWorkloadTable();
     renderWorkloadSummary();
@@ -1745,6 +1993,8 @@
     setState("idle", "Ready", "Create tasks, build a workload, and run the AHS-RTOS engine.");
 
     refreshSchedulerCatalogFromServer();
+    // Phase 23: preload benchmark profiles
+    refreshBenchmarkProfiles();
 
     checkHealth(function () {
       runExperiment();

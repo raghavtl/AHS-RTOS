@@ -197,6 +197,16 @@ bool BenchmarkExporter::exportRaw(const BenchmarkDataset& dataset, const std::st
         out << "      \"rmStatus\": " << jsonEscape(r.metrics.rmStatus) << ",\n";
         out << "      \"gedfStatus\": " << jsonEscape(r.metrics.gedfStatus) << ",\n";
         out << "      \"feasibility\": " << jsonEscape(r.metrics.feasibility);
+        out << ",\n      \"perCore\": [";
+        for (size_t ci=0; ci<r.metrics.perCore.size(); ++ci) {
+            if (ci) out << ",";
+            const auto& core = r.metrics.perCore[ci];
+            out << "{\"coreId\":" << core.coreId
+                << ",\"busyTime\":" << core.busyTime
+                << ",\"idleTime\":" << core.idleTime
+                << ",\"utilization\":" << core.utilization << "}";
+        }
+        out << "]";
         if (r.metrics.derivedThroughput.has_value()) {
             out << ",\n      \"derivedThroughput_DERIVED\": " << *r.metrics.derivedThroughput;
         } else {

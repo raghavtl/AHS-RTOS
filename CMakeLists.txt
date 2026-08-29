@@ -766,6 +766,8 @@ set(AHS_API_SOURCES
     src/api/ResponseMapper.cpp
     src/api/ApiController.cpp
     src/api/StaticAssets.cpp
+    src/api/BenchmarkRequestMapper.cpp
+    src/api/BenchmarkResponseMapper.cpp
 )
 set(AHS_BENCHMARK_SOURCES
     src/benchmark/BenchmarkProfile.cpp
@@ -777,6 +779,7 @@ set(AHS_BENCHMARK_SOURCES
     src/benchmark/BenchmarkExporter.cpp
     src/benchmark/BenchmarkRunner.cpp
     src/benchmark/BenchmarkReproducibility.cpp
+    src/benchmark/BenchmarkStore.cpp
 )
 
 set(AHS_RUNTIME_SOURCES
@@ -914,6 +917,7 @@ add_executable(Phase22BenchmarkTest
     tests/benchmark/BenchmarkComparisonTest.cpp
     tests/benchmark/BenchmarkReproducibilityTest.cpp
     tests/benchmark/BenchmarkCliTest.cpp
+    src/api/ApiJson.cpp
     ${AHS_BENCHMARK_SOURCES}
     src/core/System.cpp
     src/core/Task.cpp
@@ -955,3 +959,17 @@ target_include_directories(Phase22BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_compile_definitions(Phase22BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(Phase22BenchmarkTest PRIVATE gtest_main ws2_32)
 gtest_discover_tests(Phase22BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# ----------------------------------------------------------------------------
+# Phase 23: benchmark service & dashboard benchmark center
+# ----------------------------------------------------------------------------
+add_executable(Phase23BenchmarkTest
+    tests/benchmark/BenchmarkServiceTest.cpp
+    tests/benchmark/BenchmarkApiTest.cpp
+    tests/benchmark/BenchmarkStoreTest.cpp
+    ${AHS_RUNTIME_SOURCES}
+)
+target_include_directories(Phase23BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
+target_compile_definitions(Phase23BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
+target_link_libraries(Phase23BenchmarkTest PRIVATE gtest_main ws2_32)
+gtest_discover_tests(Phase23BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

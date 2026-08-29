@@ -603,7 +603,7 @@ bool parseArgs(const std::vector<std::string>& tokens, Args& args) {
             const std::size_t equals = body.find('=');
             if (equals != std::string::npos) {
                 args.flags[body.substr(0, equals)] = body.substr(equals + 1);
-            } else if (body == "json" || body == "help") {
+            } else if (body == "json" || body == "help" || body == "remote") {
                 args.flags[body] = "true";
             } else {
                 if (i + 1 >= tokens.size()) {
@@ -750,18 +750,21 @@ int printUsage() {
         << "      [--cores N]\n"
         << "  report [--compare a,b,c]     master terminal demonstration of\n"
         << "      [--cores N]              the recorded experiment\n"
-        << "  benchmark profiles           list reproducible workload profiles\n"
-        << "  benchmark generate --profile P --tasks N --seed S --output FILE\n"
-        << "                              deterministic workload generation\n"
-        << "  benchmark run --profile P --schedulers LIST --cores LIST --seeds LIST\n"
-        << "      [--reps N] [--tasks N] [--util U] [--output DIR]\n"
-        << "                              reproducible matrix via REAL engine\n"
-        << "  benchmark compare --input DIR  deterministic scheduler comparison\n"
-        << "  benchmark validate --input DIR validate results + stale protection\n"
-        << "  benchmark report --input DIR   research-quality benchmark report\n"
-        << "  benchmark export --input DIR   export manifest/CSV/JSON\n"
-        << "  benchmark replay --profile P --scheduler S --cores N --seed N\n"
-        << "                              reproducibility verification\n"
+         << "  benchmark profiles [--remote] list reproducible workload profiles (add --remote for API)\n"
+         << "  benchmark generate --profile P --tasks N --seed S --output FILE\n"
+         << "                              deterministic workload generation\n"
+         << "  benchmark run [options] [--remote]\n"
+         << "      [--profile P] [--schedulers LIST] [--cores LIST] [--seeds LIST]\n"
+         << "      [--reps N] [--tasks N] [--util U] [--output DIR] [--id ID]\n"
+         << "                              reproducible matrix via REAL engine (local) or POST /benchmarks (--remote)\n"
+         << "  benchmark list [--remote] [--input DIR]\n"
+         << "                              list stored benchmarks (local FS or API)\n"
+         << "  benchmark compare --input DIR  deterministic scheduler comparison\n"
+         << "  benchmark validate --input DIR validate results + stale protection\n"
+         << "  benchmark report --input DIR   research-quality benchmark report\n"
+         << "  benchmark export --input DIR   export manifest/CSV/JSON\n"
+         << "  benchmark replay [--remote] [--profile P --scheduler S --cores N --seed N] [--id ID]\n"
+         << "                              reproducibility verification (local or API)\n"
         << "\n"
         << "The terminal is an OPERATOR view of the same authoritative\n"
         << "execution the dashboard visualizes: experiment and task ids\n"

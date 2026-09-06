@@ -1,1 +1,1 @@
-{"scheduler":"fcfs","workload":{}}
+{"experimentName":"CHALLENGE_FRESH_EXP","scheduler":"edf","cores":1,"workload":{"tasks":[{"id":5,"arrival":0,"priority":3,"deadline":20,"period":20,"wcet":5,"phases":[{"type":"cpu","duration":5}]},{"id":6,"arrival":1,"priority":4,"deadline":15,"period":15,"wcet":3,"phases":[{"type":"cpu","duration":3}]}]}}

@@ -57,13 +57,13 @@ double MultiCoreMetrics::overallUtilization() const {
     return sum / static_cast<double>(perCore_.size());
 }
 
-int MultiCoreMetrics::averageUtilization() const {
-    if (perCore_.empty()) return 0;
-    int sum = 0;
+double MultiCoreMetrics::averageUtilization() const {
+    if (perCore_.empty()) return 0.0;
+    double sum = 0.0;
     for (const auto& m : perCore_) {
-        sum += (m.utilization > 0.0 ? static_cast<int>(m.utilization * 100.0) : 0);
+        sum += m.utilization;
     }
-    return sum / static_cast<int>(perCore_.size());
+    return sum / static_cast<double>(perCore_.size());
 }
 
 double MultiCoreMetrics::loadImbalance() const {

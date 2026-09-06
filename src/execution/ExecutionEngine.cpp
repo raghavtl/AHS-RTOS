@@ -131,7 +131,17 @@ ExecutionResult ExecutionEngine::run() const {
 
     int lastEventTime = 0;
 
+    // Safety guard: the simulation event loop must terminate when all events
+    // drain. This cap prevents a non-terminating loop from freezing the host.
+    // For reference: 100 tasks x 100 events each x 4 cores = 40,000 events.
+    constexpr std::size_t kMaxEventSteps = 1'000'000;
+    std::size_t eventStep = 0;
+
     for (;;) {
+        if (++eventStep > kMaxEventSteps) {
+            break;
+        }
+
         std::optional<int> nextArrival =
             arrivals.empty()
                 ? std::optional<int>{}

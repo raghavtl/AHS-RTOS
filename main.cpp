@@ -2592,6 +2592,13 @@ int main(int argc, char* argv[]) {
             printUsage(argv[0], std::cerr);
             return 1;
         }
+        // Warn if an unexpected extra argument was passed -- basic schedulers do not
+        // accept a workload-file positional argument (only phase15/16/17 do).
+        if (argc >= 3 && std::string(argv[2]) != "--json") {
+            std::cerr << "Warning: unexpected argument '" << argv[2] << "' ignored.\n";
+            std::cerr << "Basic schedulers use the default workload. "
+                         "To specify a workload file use phase15/16/17.\n";
+        }
         runWithScheduler(workload, std::move(scheduler));
     }
 

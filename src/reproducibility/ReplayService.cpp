@@ -32,7 +32,7 @@ ReplayResult ReplayService::replay(const ExperimentManifest& manifest, const Exp
     ahs::app::ExperimentService service;
     ahs::app::ExperimentResult replayed = service.run(request);
     result.replayedResult = replayed;
-    result.success = (replayed.status == ahs::app::ExperimentResult::Status::SUCCESS || replayed.status == ahs::app::ExperimentResult::Status::SUCCESS);
+    result.success = (replayed.status == ahs::app::ExperimentResult::Status::SUCCESS);
     if (replayed.status != ahs::app::ExperimentResult::Status::SUCCESS) {
         result.error = "replayed experiment failed with status";
         // Still try to compare?
@@ -75,12 +75,6 @@ ReplayResult ReplayService::replay(const ExperimentManifest& manifest, const Exp
         }
         result.diff = diff.str();
         if (result.diff.empty()) result.diff = "replay differs from original";
-    }
-
-    if (result.success && result.identical) {
-        // success already true, identical true
-    } else if (result.success && !result.identical) {
-        // success but not identical -> still success for execution, but identical false
     }
 
     return result;

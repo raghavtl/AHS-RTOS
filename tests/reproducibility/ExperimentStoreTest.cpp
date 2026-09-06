@@ -84,6 +84,50 @@ TEST(ExperimentStoreTest, StaleDetection) {
     std::filesystem::remove_all("experiments_test_store3");
 }
 
+TEST(ExperimentStoreTest, ResultMutationDetection) {
+    ExperimentStore store("experiments_test_store_mutation");
+    std::filesystem::remove_all("experiments_test_store_mutation");
+    ExperimentRequest req;
+    req.scheduler = "edf";
+    req.coreCount = 1;
+    TaskSpec t; t.id=1; t.arrival=0; t.priority=1; t.deadline=20; t.period=20; t.wcet=5;
+    { ahs::app::PhaseSpec ps; ps.type = ahs::PhaseType::CPU; ps.duration = 5; t.phases.push_back(ps); }
+    req.workload.tasks = {t};
+    ExperimentService svc;
+    auto result = svc.run(req);
+    ASSERT_EQ(result.status, ExperimentResult::Status::SUCCESS);
+    std::string err;
+    ASSERT_TRUE(store.store(req, result, err)) << err;
+    auto ids = store.listIds();
+    ASSERT_EQ(ids.size(), 1u);
+
+    // Verify not stale initially
+    std::string details;
+    EXPECT_FALSE(store.isStale(ids[0], details)) << details;
+
+    // Mutate result.json: change total_time to wrong value
+    std::string resultPath = store.pathFor(ids[0]) + "/result.json";
+    std::string content = ExperimentStore::readFileText(resultPath);
+    // Replace total_time value with 9999 (corrupted)
+    size_t pos = content.find("\"total_time\":");
+    if (pos != std::string::npos) {
+        // Find the number after the colon
+        size_t numStart = content.find_first_of("0123456789", pos + 13);
+        size_t numEnd = content.find_first_not_of("0123456789", numStart);
+        if (numStart != std::string::npos && numEnd != std::string::npos) {
+            content.replace(numStart, numEnd - numStart, "9999");
+            std::ofstream out(resultPath, std::ios::trunc);
+            out << content;
+            out.close();
+            // Now isStale should detect the mutation
+            EXPECT_TRUE(store.isStale(ids[0], details)) << "Mutated result.json should be detected as stale";
+            EXPECT_FALSE(details.empty()) << "Details should explain the mismatch";
+        }
+    }
+
+    std::filesystem::remove_all("experiments_test_store_mutation");
+}
+
 TEST(ExperimentStoreTest, DeterministicStore) {
     ExperimentStore store("experiments_test_store4");
     std::filesystem::remove_all("experiments_test_store4");

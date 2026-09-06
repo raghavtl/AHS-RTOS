@@ -335,6 +335,26 @@ std::optional<ahs::app::ExperimentRequest> RequestMapper::map(
                                  "workload.file");
             return std::nullopt;
         }
+        if (file->find("..") != std::string::npos) {
+            error = makeApiError(400, "path_traversal", "security",
+                                 "Workload file path must not contain '..'.",
+                                 "workload.file");
+            return std::nullopt;
+        }
+        if (!file->empty() && ((*file)[0] == '/' || (*file)[0] == '\\')) {
+            error = makeApiError(400, "absolute_path", "security",
+                                 "Workload file path must not be absolute.",
+                                 "workload.file");
+            return std::nullopt;
+        }
+#ifdef _WIN32
+        if (file->size() >= 2 && (*file)[1] == ':') {
+            error = makeApiError(400, "absolute_path", "security",
+                                 "Workload file path must not be absolute.",
+                                 "workload.file");
+            return std::nullopt;
+        }
+#endif
         workloadFile = *file;
     }
 
@@ -353,6 +373,13 @@ std::optional<ahs::app::ExperimentRequest> RequestMapper::map(
                 400, "conflicting_workload_sources", "validation",
                 "Specify either a workload file or inline tasks, not both.",
                 "workload");
+            return std::nullopt;
+        }
+        if (taskList->size() > 1000) {
+            error = makeApiError(
+                400, "too_many_tasks", "validation",
+                "Inline task count must not exceed 1000.",
+                "workload.tasks");
             return std::nullopt;
         }
         for (std::size_t i = 0; i < taskList->size(); ++i) {

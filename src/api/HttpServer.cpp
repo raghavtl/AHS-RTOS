@@ -85,6 +85,8 @@ struct HttpTransportError {
 
 bool sendAll(SOCKET client, const char* data, std::size_t length) {
     std::size_t sent = 0;
+    int zeroRetries = 0;
+    constexpr int kMaxZeroRetries = 10;
     while (sent < length) {
         const int chunk = static_cast<int>(std::min(
             length - sent,
@@ -93,6 +95,13 @@ bool sendAll(SOCKET client, const char* data, std::size_t length) {
         if (rc == SOCKET_ERROR) {
             return false;
         }
+        if (rc == 0) {
+            if (++zeroRetries >= kMaxZeroRetries) {
+                return false;
+            }
+            continue;
+        }
+        zeroRetries = 0;
         sent += static_cast<std::size_t>(rc);
     }
     return true;

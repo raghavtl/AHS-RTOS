@@ -106,12 +106,18 @@ std::string ExperimentManifest::toJson() const {
     sw.put("os", JsonValue::makeString(software.os));
     sw.put("buildTimestamp", JsonValue::makeString(software.buildTimestamp));
     root.put("software", sw);
-    // request summary (not full task list for brevity, but canonical is stored)
+    // request summary (key fields for traceability; full tasks stored in request.json)
     JsonValue req = JsonValue::makeObject();
     req.put("scheduler", JsonValue::makeString(request.scheduler));
     req.put("coreCount", JsonValue::makeInteger((long long)request.coreCount));
     if (request.roundRobinQuantum.has_value()) req.put("quantum", JsonValue::makeInteger(*request.roundRobinQuantum));
     req.put("experimentName", JsonValue::makeString(request.experimentName));
+    req.put("description", JsonValue::makeString(request.description));
+    if (!request.metadata.empty()) {
+        JsonValue md = JsonValue::makeObject();
+        for (auto& kv : request.metadata) md.put(kv.first, JsonValue::makeString(kv.second));
+        req.put("metadata", md);
+    }
     root.put("request", req);
     if (benchmarkId.has_value()) root.put("benchmarkId", JsonValue::makeString(*benchmarkId));
     if (seed.has_value()) root.put("seed", JsonValue::makeInteger(*seed));
@@ -140,8 +146,8 @@ std::optional<ExperimentManifest> ExperimentManifest::fromJson(const std::string
     ExperimentManifest m;
     m.schemaVersion = ver;
     auto* s = root.find("schema"); if (s && s->asString()) m.schema = *s->asString();
-    m.identity.experimentId = *expId->asString();
-    m.identity.configHash = *cfgHash->asString();
+    m.identity.experimentId = expId->asString() ? *expId->asString() : "";
+    m.identity.configHash = cfgHash->asString() ? *cfgHash->asString() : "";
     if (auto* fh = root.find("fullHash")) if (fh->asString()) m.identity.fullHash = *fh->asString();
     m.workloadHash = *wlHash->asString();
     if (auto* cr = root.find("canonicalRequest")) if (cr->asString()) m.canonicalRequest = *cr->asString();
@@ -186,6 +192,12 @@ std::optional<ExperimentManifest> ExperimentManifest::fromJson(const std::string
         if (auto* v = req->find("coreCount")) if (v->asInteger().has_value()) m.request.coreCount = (size_t)*v->asInteger();
         if (auto* v = req->find("quantum")) if (v->asInteger().has_value()) m.request.roundRobinQuantum = (int)*v->asInteger();
         if (auto* v = req->find("experimentName")) if (v->asString()) m.request.experimentName = *v->asString();
+        if (auto* v = req->find("description")) if (v->asString()) m.request.description = *v->asString();
+        if (auto* md = req->find("metadata")) if (md->isObject()) {
+            for (auto& k : md->keys()) {
+                if (auto* val = md->find(k)) if (val->asString()) m.request.metadata[k] = *val->asString();
+            }
+        }
     }
     return m;
 }

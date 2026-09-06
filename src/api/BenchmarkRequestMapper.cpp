@@ -215,6 +215,10 @@ std::optional<ahs::benchmark::BenchmarkConfig> BenchmarkRequestMapper::map(
         if (!s) { error = makeApiError(400,"invalid_output_dir","validation","'output_dir' must be a string.","output_dir"); return std::nullopt; }
         if (s->empty()) { error = makeApiError(400,"invalid_output_dir","validation","Output dir must not be empty.","output_dir"); return std::nullopt; }
         if (s->find("..") != std::string::npos) { error = makeApiError(400,"invalid_output_dir","validation","Output dir must not contain '..'.","output_dir"); return std::nullopt; }
+        if (!s->empty() && (*s)[0] == '/') { error = makeApiError(400,"invalid_output_dir","validation","Output dir must not be an absolute path.","output_dir"); return std::nullopt; }
+#ifdef _WIN32
+        if (s->size() >= 2 && (*s)[1] == ':') { error = makeApiError(400,"invalid_output_dir","validation","Output dir must not be an absolute path.","output_dir"); return std::nullopt; }
+#endif
         cfg.outputDir = *s;
     }
 

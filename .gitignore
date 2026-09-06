@@ -1,5 +1,8 @@
 # Build output
 build/
+build-regression/
+build-pass2/
+build-final/
 
 # Visual Studio
 .vs/
@@ -12,6 +15,7 @@ build/
 *.obj
 *.lib
 *.pdb
+*.a
 
 # CMake generated files
 CMakeCache.txt
@@ -28,6 +32,40 @@ __pycache__/
 .pytest_cache/
 # Local build/test/editor artifacts
 .vscode/
-build-final/
 ctestfinal.txt
 ctestfull.txt
+
+# Generated experiment data (runtime artifacts)
+/experiments/EXP-002/
+/experiments/EXP-003/
+/experiments/EXP-004/
+/experiments/EXP-005/
+/experiments/EXP-006/
+/experiments/EXP-007/
+/experiments/EXP-008/
+/experiments/EXP-009/
+/experiments/EXP-01*/
+/experiments/EXP-02*/
+/experiments/EXP-03*/
+/experiments/EXP-04*/
+/experiments/EXP-05*/
+/experiments/EXP-06*/
+/experiments/EXP-07*/
+/experiments/EXP-08*/
+/experiments/EXP-09*/
+/experiments/EXP-1*/
+/experiments/EXP-2*/
+/experiments/EXP-3*/
+
+# Log files
+*.log
+ctest*.log
+challenge_*.log
+
+# Audit/report files (generated, not source)
+AUDIT_ACCEPTANCE_REPORT.md
+FINAL_ENGINEERING_REPORT.md
+
+# Benchmark run outputs
+benchmark_*/
+benchmark_challenge_*/

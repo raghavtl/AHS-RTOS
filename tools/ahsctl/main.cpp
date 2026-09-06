@@ -598,6 +598,18 @@ struct Args {
     }
 };
 
+bool hasHelpRequest(const Args& args) {
+    if (args.flag("help").has_value()) {
+        return true;
+    }
+    for (const auto& value : args.values) {
+        if (value == "help" || value == "-h" || value == "--help") {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool parseArgs(const std::vector<std::string>& tokens, Args& args) {
     args = Args{};
     for (std::size_t i = 0; i < tokens.size(); ++i) {
@@ -750,36 +762,66 @@ int printUsage() {
         << "  trace [--tail N]             recorded engine events (operator form)\n"
         << "  trace task <task-id>         events of one task\n"
         << "  replay [--step T]            deterministic replay of the recorded trace\n"
-         << "  compare --schedulers a,b,c   same workload across schedulers\n"
-         << "      [--cores N]\n"
-         << "  report [--compare a,b,c]     master terminal demonstration of\n"
-         << "      [--cores N]              the recorded experiment\n"
-         << "  version                      show software/build identity (Phase 24)\n"
-         << "  experiment list              list stored experiments (Phase 24)\n"
-         << "  experiment show <id>         show manifest for stored experiment\n"
-         << "  experiment validate <id>     validate stored experiment result\n"
-         << "  experiment replay <id>       replay stored experiment and compare\n"
-         << "  benchmark profiles [--remote] list reproducible workload profiles (add --remote for API)\n"
-         << "  benchmark generate --profile P --tasks N --seed S --output FILE\n"
-         << "                              deterministic workload generation\n"
-         << "  benchmark run [options] [--remote]\n"
-         << "      [--profile P] [--schedulers LIST] [--cores LIST] [--seeds LIST]\n"
-         << "      [--reps N] [--tasks N] [--util U] [--output DIR] [--id ID]\n"
-         << "                              reproducible matrix via REAL engine (local) or POST /benchmarks (--remote)\n"
-         << "  benchmark list [--remote] [--input DIR]\n"
-         << "                              list stored benchmarks (local FS or API)\n"
-         << "  benchmark compare --input DIR  deterministic scheduler comparison\n"
-         << "  benchmark validate --input DIR validate results + stale protection\n"
-         << "  benchmark report --input DIR   research-quality benchmark report\n"
-         << "  benchmark export --input DIR   export manifest/CSV/JSON\n"
-         << "  benchmark replay [--remote] [--profile P --scheduler S --cores N --seed N] [--id ID]\n"
-         << "                              reproducibility verification (local or API)\n"
+        << "  compare --schedulers a,b,c   same workload across schedulers\n"
+        << "      [--cores N]\n"
+        << "  report [--compare a,b,c]     master terminal demonstration of\n"
+        << "      [--cores N]              the recorded experiment\n"
+        << "  version                      show software/build identity (Phase 24)\n"
+        << "  experiment list              list stored experiments (Phase 24)\n"
+        << "  experiment show <id>         show manifest for stored experiment\n"
+        << "  experiment validate <id>     validate stored experiment result\n"
+        << "  experiment replay <id>       replay stored experiment and compare\n"
+        << "  benchmark profiles [--remote] list reproducible workload profiles (add --remote for API)\n"
+        << "  benchmark generate --profile P --tasks N --seed S --output FILE\n"
+        << "                              deterministic workload generation\n"
+        << "  benchmark run [options] [--remote]\n"
+        << "      [--profile P] [--schedulers LIST] [--cores LIST] [--seeds LIST]\n"
+        << "      [--reps N] [--tasks N] [--util U] [--output DIR] [--id ID]\n"
+        << "                              reproducible matrix via REAL engine (local) or POST /benchmarks (--remote)\n"
+        << "  benchmark list [--remote] [--input DIR]\n"
+        << "                              list stored benchmarks (local FS or API)\n"
+        << "  benchmark compare --input DIR  deterministic scheduler comparison\n"
+        << "  benchmark validate --input DIR validate results + stale protection\n"
+        << "  benchmark report --input DIR   research-quality benchmark report\n"
+        << "  benchmark export --input DIR   export manifest/CSV/JSON\n"
+        << "  benchmark replay [--remote] [--profile P --scheduler S --cores N --seed N] [--id ID]\n"
+        << "                              reproducibility verification (local or API)\n"
         << "\n"
         << "The terminal is an OPERATOR view of the same authoritative\n"
         << "execution the dashboard visualizes: experiment and task ids\n"
         << "come from the REST API response and match the dashboard.\n";
     return 0;
 }
+
+int printCommandHelp(const std::string& command, const std::string& sub) {
+    if (command == "experiment" && sub == "run") {
+        std::cout << "Usage: ahsctl experiment run [--scheduler S] [--cores N] [--name NAME] [--quantum Q] [--json]\n"
+                 << "Run the staged task set against the configured AHS-RTOS API.\n"
+                 << "The command rejects empty staged workloads unless a task has been created with 'ahsctl task create'.\n";
+        return 0;
+    }
+    if (command == "experiment" && sub == "show") {
+        std::cout << "Usage: ahsctl experiment show <id>\n"
+                 << "Display the manifest for a stored experiment and fail if it is stale or malformed.\n";
+        return 0;
+    }
+    if (command == "experiment" && sub == "validate") {
+        std::cout << "Usage: ahsctl experiment validate <id>\n"
+                 << "Recompute the canonical request and hashes and report whether the manifest is truthful.\n";
+        return 0;
+    }
+    if (command == "experiment" && sub == "replay") {
+        std::cout << "Usage: ahsctl experiment replay <id>\n"
+                 << "Replay a stored experiment to verify its determinism and compare the canonical result against the original manifest.\n";
+        return 0;
+    }
+    if (command == "task" && sub == "create") {
+        std::cout << "Usage: ahsctl task create --id N --arrival N --deadline N --priority N [--period N] [--wcet N] [--phases cpu:X,io:Y,...]\n";
+        return 0;
+    }
+    return printUsage();
+}
+
 
 struct ApiFailure {
     explicit operator bool() const { return !error.empty() || status == 0; }
@@ -1997,19 +2039,26 @@ int commandExperimentValidate(const Config& config, const std::string& id) {
         std::cout << "Failed to load experiment data." << std::endl;
         return 1;
     }
-    // Need to reconstruct Workload for validation
-    // For now, validate via the stored result json's summary (we have completions etc. in manifest)
-    // Use the validation framework: load result via store's result json is not directly deserialized to ExperimentResult, so we do a basic check
-    // Instead, we can run a fresh experiment with same request and compare
-    // For now, just validate the manifest's own consistency
+
+    std::string staleDetails;
+    if (store.isStale(id, staleDetails)) {
+        std::cout << "VALIDATION FAIL for " << id << std::endl;
+        std::cout << "Reason : " << (staleDetails.empty() ? "stored experiment is stale" : staleDetails) << std::endl;
+        return 1;
+    }
+
     if (manifestOpt->validated) {
         std::cout << "VALIDATION PASS for " << id << std::endl;
         return 0;
-    } else {
-        std::cout << "VALIDATION FAIL for " << id << std::endl;
-        for (auto& e : manifestOpt->validationErrors) std::cout << "  - " << e << std::endl;
-        return 1;
     }
+
+    std::cout << "VALIDATION FAIL for " << id << std::endl;
+    if (manifestOpt->validationErrors.empty()) {
+        std::cout << "Reason : manifest is not marked validated even though the request is fresh" << std::endl;
+    } else {
+        for (auto& e : manifestOpt->validationErrors) std::cout << "  - " << e << std::endl;
+    }
+    return 1;
 }
 
 int commandExperimentReplay(const Config& config, const std::string& id) {
@@ -2172,6 +2221,18 @@ int main(int argc, char** argv) {
         std::cout << "a flag requires a value (--name value or --name=value)"
                   << std::endl;
         return 1;
+    }
+
+    if (hasHelpRequest(args)) {
+        if (args.values.empty()) {
+            return printUsage();
+        }
+        const std::string command = args.values[0];
+        std::string sub;
+        if (args.values.size() >= 2) {
+            sub = args.values[1];
+        }
+        return printCommandHelp(command, sub);
     }
 
     const auto apiUrl = args.flag("api-url");

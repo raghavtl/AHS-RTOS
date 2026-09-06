@@ -41,6 +41,24 @@ bool BenchmarkExporter::ensureDir(const std::string& path) {
     } catch (...) { return false; }
 }
 
+static bool writeFileAtomic(const std::string& path, const std::string& content, std::string& error) {
+    std::string tmpPath = path + ".tmp";
+    {
+        std::ofstream out(tmpPath);
+        if (!out) { error = "cannot write " + tmpPath; return false; }
+        out << content;
+        if (!out) { error = "write failed " + tmpPath; return false; }
+    }
+    try {
+        std::filesystem::rename(tmpPath, path);
+        return true;
+    } catch (...) {
+        error = "cannot rename " + tmpPath + " to " + path;
+        try { std::filesystem::remove(tmpPath); } catch (...) {}
+        return false;
+    }
+}
+
 std::string BenchmarkExporter::buildManifestJson(const BenchmarkDataset& dataset) {
     std::ostringstream out;
     out << "{\n";
@@ -149,10 +167,7 @@ std::string BenchmarkExporter::buildSummaryJson(const BenchmarkDataset& dataset)
 bool BenchmarkExporter::exportManifest(const BenchmarkDataset& dataset, const std::string& outDir, std::string& error) {
     if (!ensureDir(outDir)) { error="cannot create dir "+outDir; return false; }
     std::string path = outDir + "/manifest.json";
-    std::ofstream out(path);
-    if (!out) { error="cannot write "+path; return false; }
-    out << buildManifestJson(dataset);
-    return true;
+    return writeFileAtomic(path, buildManifestJson(dataset), error);
 }
 
 bool BenchmarkExporter::exportRaw(const BenchmarkDataset& dataset, const std::string& outDir, std::string& error) {
@@ -240,62 +255,58 @@ bool BenchmarkExporter::exportRaw(const BenchmarkDataset& dataset, const std::st
 bool BenchmarkExporter::exportSummary(const BenchmarkDataset& dataset, const std::string& outDir, std::string& error) {
     if (!ensureDir(outDir)) { error="cannot create dir"; return false; }
     std::string path = outDir + "/summary.json";
-    std::ofstream out(path);
-    if (!out) { error="cannot write "+path; return false; }
-    out << buildSummaryJson(dataset);
-    return true;
+    return writeFileAtomic(path, buildSummaryJson(dataset), error);
 }
 
 bool BenchmarkExporter::exportCsv(const BenchmarkDataset& dataset, const std::string& outDir, std::string& error) {
     if (!ensureDir(outDir)) { error="cannot create dir"; return false; }
     std::string path = outDir + "/dataset.csv";
-    std::ofstream out(path);
-    if (!out) { error="cannot write "+path; return false; }
+    std::ostringstream csv;
     // Research-friendly CSV header
-    out << "benchmark_id,workload_id,workload_hash,profile,scheduler,scheduler_display,cores,seed,repetition,task_count,total_time,cpu_busy_time,cpu_idle_time,capacity_utilization,all_completed,completed_count,missed_deadlines,met_count,context_switches,preemptions,migrations,steals,queue_mode,max_ready,successful_enqueues,edf_status,rm_status,gedf_status,feasibility,derived_throughput_DERIVED,derived_success_rate_DERIVED,valid,stale,software_version,timestamp\n";
+    csv << "benchmark_id,workload_id,workload_hash,profile,scheduler,scheduler_display,cores,seed,repetition,task_count,total_time,cpu_busy_time,cpu_idle_time,capacity_utilization,all_completed,completed_count,missed_deadlines,met_count,context_switches,preemptions,migrations,steals,queue_mode,max_ready,successful_enqueues,edf_status,rm_status,gedf_status,feasibility,derived_throughput_DERIVED,derived_success_rate_DERIVED,valid,stale,software_version,timestamp\n";
     for (auto& r: dataset.runs) {
-        out << r.spec.benchmarkId << ",";
-        out << r.spec.workloadId << ",";
-        out << r.spec.workloadHash << ",";
-        out << r.spec.profile << ",";
-        out << r.spec.scheduler << ",";
-        out << r.spec.schedulerDisplay << ",";
-        out << r.spec.cores << ",";
-        out << r.spec.seed << ",";
-        out << r.spec.repetition << ",";
-        out << r.spec.taskCount << ",";
-        out << r.metrics.totalTime << ",";
-        out << r.metrics.busyTime << ",";
-        out << r.metrics.idleTime << ",";
-        out << r.metrics.capacityUtilization << ",";
-        out << (r.metrics.allCompleted?"true":"false") << ",";
-        out << r.metrics.completedCount << ",";
-        out << r.metrics.missedDeadlines << ",";
-        out << r.metrics.metCount << ",";
-        out << r.metrics.contextSwitches << ",";
-        out << r.metrics.preemptions << ",";
-        out << r.metrics.migrations << ",";
-        out << r.metrics.steals << ",";
-        out << r.metrics.queueMode << ",";
-        out << r.metrics.maxReady << ",";
-        out << r.metrics.successfulEnqueues << ",";
-        out << r.metrics.edfStatus << ",";
-        out << r.metrics.rmStatus << ",";
-        out << r.metrics.gedfStatus << ",";
-        out << r.metrics.feasibility << ",";
-        if (r.metrics.derivedThroughput.has_value()) out << *r.metrics.derivedThroughput;
-        else out << "NOT_AVAILABLE";
-        out << ",";
-        if (r.metrics.derivedSuccessRate.has_value()) out << *r.metrics.derivedSuccessRate;
-        else out << "NOT_AVAILABLE";
-        out << ",";
-        out << (r.valid?"true":"false") << ",";
-        out << (r.stale?"true":"false") << ",";
-        out << r.softwareVersion << ",";
-        out << r.timestamp;
-        out << "\n";
+        csv << r.spec.benchmarkId << ",";
+        csv << r.spec.workloadId << ",";
+        csv << r.spec.workloadHash << ",";
+        csv << r.spec.profile << ",";
+        csv << r.spec.scheduler << ",";
+        csv << r.spec.schedulerDisplay << ",";
+        csv << r.spec.cores << ",";
+        csv << r.spec.seed << ",";
+        csv << r.spec.repetition << ",";
+        csv << r.spec.taskCount << ",";
+        csv << r.metrics.totalTime << ",";
+        csv << r.metrics.busyTime << ",";
+        csv << r.metrics.idleTime << ",";
+        csv << r.metrics.capacityUtilization << ",";
+        csv << (r.metrics.allCompleted?"true":"false") << ",";
+        csv << r.metrics.completedCount << ",";
+        csv << r.metrics.missedDeadlines << ",";
+        csv << r.metrics.metCount << ",";
+        csv << r.metrics.contextSwitches << ",";
+        csv << r.metrics.preemptions << ",";
+        csv << r.metrics.migrations << ",";
+        csv << r.metrics.steals << ",";
+        csv << r.metrics.queueMode << ",";
+        csv << r.metrics.maxReady << ",";
+        csv << r.metrics.successfulEnqueues << ",";
+        csv << r.metrics.edfStatus << ",";
+        csv << r.metrics.rmStatus << ",";
+        csv << r.metrics.gedfStatus << ",";
+        csv << r.metrics.feasibility << ",";
+        if (r.metrics.derivedThroughput.has_value()) csv << *r.metrics.derivedThroughput;
+        else csv << "NOT_AVAILABLE";
+        csv << ",";
+        if (r.metrics.derivedSuccessRate.has_value()) csv << *r.metrics.derivedSuccessRate;
+        else csv << "NOT_AVAILABLE";
+        csv << ",";
+        csv << (r.valid?"true":"false") << ",";
+        csv << (r.stale?"true":"false") << ",";
+        csv << r.softwareVersion << ",";
+        csv << r.timestamp;
+        csv << "\n";
     }
-    return true;
+    return writeFileAtomic(path, csv.str(), error);
 }
 
 bool BenchmarkExporter::exportAll(const BenchmarkDataset& dataset, const std::string& outDir, std::string& error) {

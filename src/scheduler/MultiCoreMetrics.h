@@ -72,7 +72,7 @@ public:
     [[nodiscard]] double overallUtilization() const;
 
     // Derived metrics
-    [[nodiscard]] int averageUtilization() const;
+    [[nodiscard]] double averageUtilization() const;
     [[nodiscard]] double loadImbalance() const;
     [[nodiscard]] bool allCoresBalanced(double threshold = 0.15) const;
 

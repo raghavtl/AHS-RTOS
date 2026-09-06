@@ -17,7 +17,7 @@ namespace {
  * converts adversarial, effectively non-draining windows into a deterministic
  * unschedulable verdict instead of an infinite loop.
  */
-constexpr long long kMaxBusyWindowJobs = 1'000'000LL;
+constexpr long long kMaxBusyWindowJobs = 10'000LL;
 
 } // namespace
 
@@ -237,7 +237,9 @@ ResponseTimeTaskResult RMAnalyzer::analyzeSingleTask(
         // step grows by at least one unit until convergence or a proven miss,
         // so the loop terminates deterministically.
         long long busyWindow = (q + 1) * requirement;
-        for (;;) {
+        constexpr long long kMaxFixedPointIter = 10'000LL;
+        bool converged = false;
+        for (long long iter = 0; iter < kMaxFixedPointIter; ++iter) {
             const long long next = (q + 1) * requirement +
                                    hpInterference(higherPriority, busyWindow,
                                                   abortBound);
@@ -248,9 +250,16 @@ ResponseTimeTaskResult RMAnalyzer::analyzeSingleTask(
                 return result;
             }
             if (next == busyWindow) {
+                converged = true;
                 break;
             }
             busyWindow = next;
+        }
+        if (!converged) {
+            result.reason =
+                "response time of job " + std::to_string(q) +
+                " exceeds the deadline";
+            return result;
         }
 
         const long long response = busyWindow - q * period;

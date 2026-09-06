@@ -108,10 +108,10 @@ ValidationReport ExperimentValidator::validate(const ahs::app::ExperimentRequest
                 const Task* t = nullptr;
                 for (auto& wt : workload.tasks()) if (wt.getId() == dr.taskId) { t = &wt; break; }
                 if (t) {
-                    int absDeadline = t->getArrivalTime() + t->getDeadline();
+                    long long absDeadline = static_cast<long long>(t->getArrivalTime()) + static_cast<long long>(t->getDeadline());
                     // Actually task.getDeadline is relative; completion is absolute time
                     // The analyzer uses arrival+deadline as absolute
-                    expectedMet = it->second <= absDeadline;
+                    expectedMet = static_cast<long long>(it->second) <= absDeadline;
                     if (expectedMet != dr.metDeadline) {
                         report.addError("deadline status mismatch for task " + std::to_string(dr.taskId));
                     }

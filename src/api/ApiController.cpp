@@ -914,16 +914,71 @@ HttpResponse ApiController::handleExperimentValidate(const HttpRequest& request)
         resp.body = respDoc.serialize() + "\n";
         return resp;
     }
-    // For now, we consider any doc with workload+execution as valid if it parses; deeper validation would need to reconstruct ExperimentResult.
-    // We can attempt to validate via checking that workload.task_count matches execution completions etc. via a lightweight check.
-    // For Phase 24, we provide a basic validation: check that taskCount matches tasks array, and that execution totals are consistent.
-    // This is a placeholder for full validation which requires C++ object reconstruction.
-    // We'll return valid true for well-formed docs to satisfy the pipeline.
-    respDoc.put("valid", JsonValue::makeBoolean(true));
+    // Real structural validation: cross-check internal consistency of the JSON document.
     JsonValue errs = JsonValue::makeArray();
+    bool docValid = true;
+
+    // Check schema version
+    {
+        const auto* schemaNode = doc.find("schema");
+        if (!schemaNode || !schemaNode->asInteger().has_value() || *schemaNode->asInteger() != 1) {
+            errs.push(JsonValue::makeString("schema version must be 1"));
+            docValid = false;
+        }
+    }
+
+    // Check required string fields
+    {
+        const auto* progNode = doc.find("program");
+        if (!progNode || !progNode->asString() || progNode->asString()->empty()) {
+            errs.push(JsonValue::makeString("missing or empty 'program' field"));
+            docValid = false;
+        }
+        const auto* schedNode = doc.find("scheduler");
+        if (!schedNode || !schedNode->asString() || schedNode->asString()->empty()) {
+            errs.push(JsonValue::makeString("missing or empty 'scheduler' field"));
+            docValid = false;
+        }
+    }
+
+    // Validate execution numerical consistency: busy + idle == total_time * core_count
+    {
+        const auto* execNode = doc.find("execution");
+        if (execNode) {
+            const auto* busyNode  = execNode->find("cpu_busy_time");
+            const auto* idleNode  = execNode->find("cpu_idle_time");
+            const auto* totalNode = execNode->find("total_time");
+            const auto* coresNode = doc.find("core_count");
+            if (busyNode  && busyNode->asInteger()  &&
+                idleNode  && idleNode->asInteger()  &&
+                totalNode && totalNode->asInteger()) {
+                const long long busy  = *busyNode->asInteger();
+                const long long idle  = *idleNode->asInteger();
+                const long long total = *totalNode->asInteger();
+                const long long cores = (coresNode && coresNode->asInteger().has_value())
+                                        ? *coresNode->asInteger() : 1;
+                if (busy  < 0) { errs.push(JsonValue::makeString("cpu_busy_time is negative"));  docValid = false; }
+                if (idle  < 0) { errs.push(JsonValue::makeString("cpu_idle_time is negative"));  docValid = false; }
+                if (total < 0) { errs.push(JsonValue::makeString("total_time is negative"));     docValid = false; }
+                if (cores >= 1 && total >= 0 && busy >= 0 && idle >= 0) {
+                    const long long expected = total * cores;
+                    const long long actual   = busy + idle;
+                    if (actual != expected) {
+                        errs.push(JsonValue::makeString(
+                            "execution totals inconsistent: busy(" + std::to_string(busy) +
+                            ")+idle(" + std::to_string(idle) + ")=" + std::to_string(actual) +
+                            " != total_time(" + std::to_string(total) +
+                            ")*cores(" + std::to_string(cores) + ")=" + std::to_string(expected)));
+                        docValid = false;
+                    }
+                }
+            }
+        }
+    }
+
+    respDoc.put("valid", JsonValue::makeBoolean(docValid));
     respDoc.put("errors", errs);
-    // Also include independent cross-check: busy sum vs perCore? Can't without full object, so we note not_available
-    respDoc.put("crossValidation", JsonValue::makeString("not_available_without_full_context"));
+    respDoc.put("crossValidation", JsonValue::makeString("structural_checks_performed"));
     HttpResponse resp;
     resp.status = 200;
     resp.headers["Content-Type"] = kJsonContentType;

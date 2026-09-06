@@ -69,6 +69,16 @@ bool ExperimentStore::store(const ahs::app::ExperimentRequest& request,
     reqJson.put("coreCount", ahs::api::JsonValue::makeInteger((long long)request.coreCount));
     if (request.roundRobinQuantum.has_value()) reqJson.put("quantum", ahs::api::JsonValue::makeInteger(*request.roundRobinQuantum));
     reqJson.put("experimentName", ahs::api::JsonValue::makeString(request.experimentName));
+    reqJson.put("description", ahs::api::JsonValue::makeString(request.description));
+    if (!request.metadata.empty()) {
+        ahs::api::JsonValue metaObj = ahs::api::JsonValue::makeObject();
+        for (auto& kv : request.metadata) {
+            metaObj.put(kv.first, ahs::api::JsonValue::makeString(kv.second));
+        }
+        reqJson.put("metadata", metaObj);
+    }
+    if (request.seed.has_value()) reqJson.put("seed", ahs::api::JsonValue::makeInteger(*request.seed));
+    if (request.repetition.has_value()) reqJson.put("repetition", ahs::api::JsonValue::makeInteger(*request.repetition));
     // tasks
     ahs::api::JsonValue tasksArr = ahs::api::JsonValue::makeArray();
     auto tasks = request.workload.tasks;
@@ -186,12 +196,19 @@ std::optional<ahs::app::ExperimentRequest> ExperimentStore::loadRequest(const st
     if (!root.isObject()) return std::nullopt;
     ahs::app::ExperimentRequest req;
     if (auto* v = root.find("scheduler")) if (v->asString()) req.scheduler = *v->asString();
-    if (auto* v = root.find("coreCount")) if (v->asInteger().has_value()) req.coreCount = (size_t)*v->asInteger();
+    if (auto* v = root.find("coreCount")) {
+        if (v->asInteger().has_value()) req.coreCount = (size_t)*v->asInteger();
+    } else if (auto* v2 = root.find("cores")) {
+        if (v2->asInteger().has_value()) req.coreCount = (size_t)*v2->asInteger();
+    }
     if (auto* v = root.find("quantum")) if (v->asInteger().has_value()) req.roundRobinQuantum = (int)*v->asInteger();
     if (auto* v = root.find("experimentName")) if (v->asString()) req.experimentName = *v->asString();
-    if (auto* v = root.find("workloadFile")) if (v->asString()) req.workload.file = *v->asString();
-    if (auto* arr = root.find("tasks")) if (arr->isArray()) {
-        for (auto& tj : *arr->asArray()) {
+    if (auto* v = root.find("description")) if (v->asString()) req.description = *v->asString();
+    // Support both API format {"workload":{"file":..,"tasks":[...]}} and legacy {"workloadFile":..,"tasks":[..]}
+    if (auto* wl = root.find("workload")) if (wl->isObject()) {
+        if (auto* fv = wl->find("file")) if (fv->asString()) req.workload.file = *fv->asString();
+        if (auto* arr = wl->find("tasks")) if (arr->isArray()) {
+            for (auto& tj : *arr->asArray()) {
             if (!tj.isObject()) continue;
             ahs::app::TaskSpec ts;
             if (auto* iv = tj.find("id")) if (iv->asInteger().has_value()) ts.id = (int)*iv->asInteger();
@@ -214,8 +231,47 @@ std::optional<ahs::app::ExperimentRequest> ExperimentStore::loadRequest(const st
                 }
             }
             req.workload.tasks.push_back(ts);
+            }
         }
     }
+    // Fallback: legacy flat {"workloadFile":..,"tasks":[..]}
+    if (req.workload.tasks.empty()) {
+        if (auto* v = root.find("workloadFile")) if (v->asString()) req.workload.file = *v->asString();
+        if (auto* arr = root.find("tasks")) if (arr->isArray()) {
+            for (auto& tj : *arr->asArray()) {
+                if (!tj.isObject()) continue;
+                ahs::app::TaskSpec ts;
+                if (auto* iv = tj.find("id")) if (iv->asInteger().has_value()) ts.id = (int)*iv->asInteger();
+                if (auto* iv = tj.find("arrival")) if (iv->asInteger().has_value()) ts.arrival = (int)*iv->asInteger();
+                if (auto* iv = tj.find("priority")) if (iv->asInteger().has_value()) ts.priority = (int)*iv->asInteger();
+                if (auto* iv = tj.find("deadline")) if (iv->asInteger().has_value()) ts.deadline = (int)*iv->asInteger();
+                if (auto* iv = tj.find("period")) if (iv->asInteger().has_value()) ts.period = (int)*iv->asInteger();
+                if (auto* iv = tj.find("wcet")) if (iv->asInteger().has_value()) ts.wcet = (int)*iv->asInteger();
+                if (auto* pa = tj.find("phases")) if (pa->isArray()) {
+                    for (auto& pj : *pa->asArray()) {
+                        if (!pj.isObject()) continue;
+                        ahs::app::PhaseSpec ps;
+                        if (auto* tv = pj.find("type")) if (tv->asString()) {
+                            std::string t = *tv->asString();
+                            std::transform(t.begin(), t.end(), t.begin(), ::tolower);
+                            ps.type = (t=="cpu" ? PhaseType::CPU : PhaseType::IO);
+                        }
+                        if (auto* dv = pj.find("duration")) if (dv->asInteger().has_value()) ps.duration = (int)*dv->asInteger();
+                        ts.phases.push_back(ps);
+                    }
+                }
+                req.workload.tasks.push_back(ts);
+            }
+        }
+    }
+    // Also load metadata, seed, repetition from root
+    if (auto* md = root.find("metadata")) if (md->isObject()) {
+        for (const auto& key : md->keys()) {
+            if (auto* val = md->find(key)) if (val->asString()) req.metadata[key] = *val->asString();
+        }
+    }
+    if (auto* v = root.find("seed")) if (v->asInteger().has_value()) req.seed = (int)*v->asInteger();
+    if (auto* v = root.find("repetition")) if (v->asInteger().has_value()) req.repetition = (int)*v->asInteger();
     return req;
 }
 std::optional<ahs::app::ExperimentResult> ExperimentStore::loadResult(const std::string& experimentId) const {
@@ -263,6 +319,13 @@ bool ExperimentStore::isCorrupted(const std::string& experimentId) const {
     if (!reqTxt.has_value()) return true;
     ahs::api::JsonValue reqDoc;
     if (!ahs::api::parseJson(*reqTxt, reqDoc, pe)) return true;
+    // For executed experiments, verify result.json is parseable
+    auto resultTxt = loadResultJson(experimentId);
+    if (m->executed && (!resultTxt.has_value() || resultTxt->empty())) return true;
+    if (resultTxt.has_value() && !resultTxt->empty()) {
+        ahs::api::JsonValue resultDoc;
+        if (!ahs::api::parseJson(*resultTxt, resultDoc, pe)) return true;
+    }
     return false;
 }
 bool ExperimentStore::isStale(const std::string& experimentId, std::string& details) const {
@@ -296,6 +359,41 @@ bool ExperimentStore::isStale(const std::string& experimentId, std::string& deta
     if (cfgHash != manifest.identity.configHash) {
         details = "config hash mismatch";
         return true;
+    }
+    // Cross-check result.json structural consistency against manifest summary fields.
+    // This detects post-hoc mutations to result.json that change execution metrics.
+    if (manifest.executed) {
+        auto resultTxt = loadResultJson(experimentId);
+        if (!resultTxt.has_value() || resultTxt->empty()) {
+            details = "result.json missing for executed experiment";
+            return true;
+        }
+        ahs::api::JsonValue resultDoc;
+        ahs::api::JsonParseError rpe;
+        if (!ahs::api::parseJson(*resultTxt, resultDoc, rpe)) {
+            details = "result.json is not valid JSON";
+            return true;
+        }
+        // Cross-check execution.cpu_busy_time and total_time against manifest
+        const auto* execNode = resultDoc.find("execution");
+        if (execNode) {
+            const auto* busyNode = execNode->find("cpu_busy_time");
+            const auto* totalNode = execNode->find("total_time");
+            if (busyNode && busyNode->asInteger().has_value()) {
+                if ((int)*busyNode->asInteger() != manifest.busyTime) {
+                    details = "result.json cpu_busy_time " + std::to_string(*busyNode->asInteger()) +
+                              " != manifest busyTime " + std::to_string(manifest.busyTime);
+                    return true;
+                }
+            }
+            if (totalNode && totalNode->asInteger().has_value()) {
+                if ((int)*totalNode->asInteger() != manifest.totalTime) {
+                    details = "result.json total_time " + std::to_string(*totalNode->asInteger()) +
+                              " != manifest totalTime " + std::to_string(manifest.totalTime);
+                    return true;
+                }
+            }
+        }
     }
     details.clear();
     return false;

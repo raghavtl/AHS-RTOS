@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -109,6 +110,7 @@ public:
                     WaitForSingleObject(process_, 0)) {
                 unsigned long code = 0;
                 GetExitCodeProcess(process_, &code);
+                cleanupProcess();
                 throw std::runtime_error(
                     "AHS-RTOS-API exited early with code " +
                     std::to_string(code) + " on port " +
@@ -121,6 +123,7 @@ public:
             Sleep(125);
         }
         if (!ready) {
+            cleanupProcess();
             throw std::runtime_error(
                 "AHS-RTOS-API did not come up on port " +
                 std::to_string(port_));
@@ -128,16 +131,21 @@ public:
     }
 
     ~ApiServerGuard() {
-        if (process_ != nullptr) {
-            TerminateProcess(process_, 0);
-            WaitForSingleObject(process_, 5000);
-            CloseHandle(process_);
-        }
+        cleanupProcess();
     }
 
     std::uint16_t port() const { return port_; }
 
 private:
+    void cleanupProcess() {
+        if (process_ != nullptr) {
+            TerminateProcess(process_, 0);
+            WaitForSingleObject(process_, 5000);
+            CloseHandle(process_);
+            process_ = nullptr;
+        }
+    }
+
     std::uint16_t port_ = 0;
     HANDLE process_ = nullptr;
 };
@@ -200,6 +208,11 @@ protected:
     static void TearDownTestSuite() {
         delete g_server;
         g_server = nullptr;
+        if (!g_stateDir.empty()) {
+            std::error_code ec;
+            std::filesystem::remove_all(g_stateDir, ec);
+            g_stateDir.clear();
+        }
     }
 
     std::string stateDir() const { return g_stateDir; }
@@ -245,6 +258,13 @@ TEST_F(AhsCtlSuite, HelpExitsSuccessfully) {
     EXPECT_NE(result.output.find("experiment run"), std::string::npos);
     EXPECT_NE(result.output.find("scheduler analyze"), std::string::npos);
     EXPECT_NE(result.output.find("compare"), std::string::npos);
+}
+
+TEST_F(AhsCtlSuite, ExperimentRunHelpShowsUsageWithoutStagedTasks) {
+    const auto result = runCtl("experiment run --help", stateDir(), apiUrl());
+    EXPECT_EQ(0, result.exitCode) << result.output;
+    EXPECT_NE(result.output.find("Usage: ahsctl experiment run"), std::string::npos);
+    EXPECT_EQ(result.output.find("no staged tasks"), std::string::npos);
 }
 
 TEST_F(AhsCtlSuite, UnknownCommandFails) {

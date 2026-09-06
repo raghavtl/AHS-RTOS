@@ -48,6 +48,8 @@ add_executable(AHS-RTOS
     src/classification/WorkloadClassifier.cpp
     src/adaptive/AdaptiveScheduler.cpp
     src/experiment/JsonResultWriter.cpp
+    src/dashboard/DashboardDataProvider.cpp
+    src/dashboard/DashboardController.cpp
 )
 target_include_directories(AHS-RTOS PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(AHS-RTOS PRIVATE
@@ -237,23 +239,32 @@ add_executable(ResponseTimeIntegrationTest
 target_include_directories(ResponseTimeIntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ResponseTimeIntegrationTest PRIVATE gtest_main)
 
+add_executable(DashboardControllerTest
+    tests/dashboard/DashboardControllerTest.cpp
+    src/dashboard/DashboardDataProvider.cpp
+    src/dashboard/DashboardController.cpp
+)
+target_include_directories(DashboardControllerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(DashboardControllerTest PRIVATE gtest_main)
+
 include(GoogleTest)
-gtest_discover_tests(SystemTest)
-gtest_discover_tests(TaskTest)
-gtest_discover_tests(WorkloadTest)
-gtest_discover_tests(ExecutionEngineTest)
-gtest_discover_tests(SchedulerTest)
-gtest_discover_tests(FCFSSchedulerTest)
-gtest_discover_tests(SJFSchedulerTest)
-gtest_discover_tests(PrioritySchedulerTest)
-gtest_discover_tests(RoundRobinSchedulerTest)
-gtest_discover_tests(EDFSchedulerTest)
-gtest_discover_tests(RMSchedulerTest)
-gtest_discover_tests(RealtimeTest)
-gtest_discover_tests(RealtimeIntegrationTest)
-gtest_discover_tests(ResponseTimeAnalyzerTest)
-gtest_discover_tests(ResponseTimeIntegrationTest)
-gtest_discover_tests(CliHelpTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+gtest_discover_tests(SystemTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(TaskTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(WorkloadTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(ExecutionEngineTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(SchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(FCFSSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(SJFSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(PrioritySchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(RoundRobinSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(EDFSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(RMSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(RealtimeTest PROPERTIES TIMEOUT 120)
+gtest_discover_tests(RealtimeIntegrationTest PROPERTIES TIMEOUT 120)
+gtest_discover_tests(ResponseTimeAnalyzerTest PROPERTIES TIMEOUT 120)
+gtest_discover_tests(ResponseTimeIntegrationTest PROPERTIES TIMEOUT 120)
+gtest_discover_tests(CliHelpTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)
+gtest_discover_tests(DashboardControllerTest PROPERTIES TIMEOUT 60)
 
 add_executable(WorkloadClassifierTest
     tests/classification/WorkloadClassifierTest.cpp
@@ -312,9 +323,9 @@ add_executable(AdaptiveIntegrationTest
 target_include_directories(AdaptiveIntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(AdaptiveIntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(WorkloadClassifierTest)
-gtest_discover_tests(AdaptiveSchedulerTest)
-gtest_discover_tests(AdaptiveIntegrationTest)
+gtest_discover_tests(WorkloadClassifierTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(AdaptiveSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(AdaptiveIntegrationTest PROPERTIES TIMEOUT 60)
 
 add_executable(CoreTest
     tests/execution/CoreTest.cpp
@@ -358,9 +369,9 @@ add_executable(MultiCoreExecutionResultTest
 target_include_directories(MultiCoreExecutionResultTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(MultiCoreExecutionResultTest PRIVATE gtest_main)
 
-gtest_discover_tests(CoreTest)
-gtest_discover_tests(MultiCoreExecutionTest)
-gtest_discover_tests(MultiCoreExecutionResultTest)
+gtest_discover_tests(CoreTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(MultiCoreExecutionTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(MultiCoreExecutionResultTest PROPERTIES TIMEOUT 60)
 
 add_executable(Phase11SchedulerTest
     tests/scheduler/Phase11EDFTest.cpp
@@ -394,8 +405,8 @@ add_executable(Phase11IntegrationTest
 target_include_directories(Phase11IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(Phase11IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(Phase11SchedulerTest)
-gtest_discover_tests(Phase11IntegrationTest)
+gtest_discover_tests(Phase11SchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(Phase11IntegrationTest PROPERTIES TIMEOUT 120)
 
 add_executable(Phase12HybridTest
     tests/scheduler/HybridSchedulerTest.cpp
@@ -456,8 +467,8 @@ target_include_directories(Phase12IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
                           ${CMAKE_SOURCE_DIR})
 target_link_libraries(Phase12IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(Phase12HybridTest)
-gtest_discover_tests(Phase12IntegrationTest)
+gtest_discover_tests(Phase12HybridTest PROPERTIES TIMEOUT 120)
+gtest_discover_tests(Phase12IntegrationTest PROPERTIES TIMEOUT 120)
 
 add_executable(Phase13HybridTest
     tests/scheduler/MultiCoreSchedulerTest.cpp
@@ -519,8 +530,8 @@ target_include_directories(Phase13IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
                           ${CMAKE_SOURCE_DIR})
 target_link_libraries(Phase13IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(Phase13HybridTest)
-gtest_discover_tests(Phase13IntegrationTest)
+gtest_discover_tests(Phase13HybridTest PROPERTIES TIMEOUT 120)
+gtest_discover_tests(Phase13IntegrationTest PROPERTIES TIMEOUT 120)
 
 add_executable(Phase14IntegrationTest
     tests/integration/Phase14IntegrationTest.cpp
@@ -554,7 +565,7 @@ target_include_directories(Phase14IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
                           ${CMAKE_SOURCE_DIR})
 target_link_libraries(Phase14IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(Phase14IntegrationTest)
+gtest_discover_tests(Phase14IntegrationTest PROPERTIES TIMEOUT 120)
 
 add_executable(LoadBalancerTest
     tests/scheduler/LoadBalancerTest.cpp
@@ -598,8 +609,8 @@ target_include_directories(Phase15IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
                           ${CMAKE_SOURCE_DIR})
 target_link_libraries(Phase15IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(LoadBalancerTest)
-gtest_discover_tests(Phase15IntegrationTest)
+gtest_discover_tests(LoadBalancerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(Phase15IntegrationTest PROPERTIES TIMEOUT 120)
 
 add_executable(GlobalReadyQueueTest
     tests/scheduler/GlobalReadyQueueTest.cpp
@@ -641,8 +652,8 @@ target_include_directories(Phase16IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
                           ${CMAKE_SOURCE_DIR})
 target_link_libraries(Phase16IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(GlobalReadyQueueTest)
-gtest_discover_tests(Phase16IntegrationTest)
+gtest_discover_tests(GlobalReadyQueueTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(Phase16IntegrationTest PROPERTIES TIMEOUT 120)
 
 add_executable(Phase17IntegrationTest
     tests/integration/Phase17IntegrationTest.cpp
@@ -677,7 +688,7 @@ target_include_directories(Phase17IntegrationTest PRIVATE ${CMAKE_CURRENT_SOURCE
                           ${CMAKE_SOURCE_DIR})
 target_link_libraries(Phase17IntegrationTest PRIVATE gtest_main)
 
-gtest_discover_tests(Phase17IntegrationTest)
+gtest_discover_tests(Phase17IntegrationTest PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 19: application / experiment orchestration boundary
@@ -726,7 +737,7 @@ target_compile_definitions(Phase19ExperimentTest PRIVATE
     AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Phase19ExperimentTest PRIVATE gtest_main)
 
-gtest_discover_tests(Phase19ExperimentTest)
+gtest_discover_tests(Phase19ExperimentTest PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 20: production REST / HTTP API boundary
@@ -889,7 +900,7 @@ target_compile_definitions(AhsCtlTest PRIVATE
     AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(AhsCtlTest PRIVATE gtest_main ws2_32)
 
-gtest_discover_tests(AhsCtlTest)
+gtest_discover_tests(AhsCtlTest PROPERTIES TIMEOUT 120)
 
 add_executable(Phase20ApiTest
     tests/api/ApiJsonTest.cpp
@@ -903,7 +914,7 @@ target_compile_definitions(Phase20ApiTest PRIVATE
     AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Phase20ApiTest PRIVATE gtest_main ws2_32)
 
-gtest_discover_tests(Phase20ApiTest)
+gtest_discover_tests(Phase20ApiTest PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 21: dashboard / visualization layer
@@ -920,7 +931,7 @@ target_compile_definitions(Phase21DashboardTest PRIVATE
     AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Phase21DashboardTest PRIVATE gtest_main ws2_32)
 
-gtest_discover_tests(Phase21DashboardTest)
+gtest_discover_tests(Phase21DashboardTest PROPERTIES TIMEOUT 120)
 
 # Node unit tests for the dashboard JS modules (model.js / client.js).
 # Plain-assert tests, no framework; skipped when node is unavailable.
@@ -931,7 +942,8 @@ if(NODE_EXECUTABLE)
     add_test(NAME Phase21DashboardNodeUnitTests
              COMMAND ${NODE_EXECUTABLE} ${AHS_DASHBOARD_JS_TESTS})
     set_tests_properties(Phase21DashboardNodeUnitTests PROPERTIES
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        TIMEOUT 60)
 endif()
 
 # ----------------------------------------------------------------------------
@@ -986,7 +998,7 @@ add_executable(Phase22BenchmarkTest
 target_include_directories(Phase22BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
 target_compile_definitions(Phase22BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(Phase22BenchmarkTest PRIVATE gtest_main ws2_32)
-gtest_discover_tests(Phase22BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+gtest_discover_tests(Phase22BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 23: benchmark service & dashboard benchmark center
@@ -1000,7 +1012,7 @@ add_executable(Phase23BenchmarkTest
 target_include_directories(Phase23BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
 target_compile_definitions(Phase23BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(Phase23BenchmarkTest PRIVATE gtest_main ws2_32)
-gtest_discover_tests(Phase23BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+gtest_discover_tests(Phase23BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 24: reproducibility, validation & experiment integrity
@@ -1019,4 +1031,4 @@ add_executable(Phase24Test
 target_include_directories(Phase24Test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
 target_compile_definitions(Phase24Test PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Phase24Test PRIVATE gtest_main ws2_32)
-gtest_discover_tests(Phase24Test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+gtest_discover_tests(Phase24Test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)

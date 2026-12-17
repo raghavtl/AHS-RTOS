@@ -1,0 +1,1 @@
+# Empty workload - tests CPU idle behavior

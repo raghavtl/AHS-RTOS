@@ -1,0 +1,67 @@
+# Build output
+/build/
+/build-*/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+# Compiled binaries
+*.exe
+*.dll
+*.obj
+*.lib
+*.pdb
+*.a
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# CTest
+Testing/
+
+# Local dependencies and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/.venv/
+/.venv-*/
+/venv/
+/node_modules/
+
+# Local secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local build/test/editor artifacts
+/.vscode/*
+!/.vscode/tasks.json
+ctestfinal.txt
+ctestfull.txt
+
+# Generated experiment data (runtime artifacts)
+/experiments/
+/demo-state/
+
+# Log files
+*.log
+ctest*.log
+challenge_*.log
+
+# Audit/report files (generated, not source)
+AUDIT_ACCEPTANCE_REPORT.md
+FINAL_ENGINEERING_REPORT.md
+
+# Benchmark run outputs
+benchmark_*/

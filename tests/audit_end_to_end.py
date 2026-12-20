@@ -3,6 +3,7 @@
 import json
 import csv
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,9 @@ from urllib.request import Request, urlopen
 
 
 def verify(api, cli):
-    port = 49223
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
 
     def request(path, payload=None, expected=200):
@@ -36,7 +39,11 @@ def verify(api, cli):
                     request('/health')
                     break
                 except OSError:
+                    if server.poll() is not None:
+                        raise RuntimeError(f"API exited with status {server.returncode}")
                     time.sleep(.15)
+            else:
+                raise RuntimeError("API did not become ready on the test port")
             source = root / 'original.txt'
             source.write_text('''TASK 1
 arrival=3

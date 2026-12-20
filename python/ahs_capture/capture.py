@@ -15,13 +15,14 @@ from .workloads import PROFILES
 MAX_JOBS = 128
 LEASE_NS = 120_000_000_000
 MODEL_VERSION = 1
+IO_COUNTERS = ("rchar", "wchar", "syscr", "syscw", "read_bytes", "write_bytes", "cancelled_write_bytes")
 
 
 class CaptureError(ValueError):
     """An invalid capture operation or measurement."""
 
 
-def atomic_json(path, record):
+def atomic_json(path, record, *, create_only=False):
     out = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
     temporary = Path(out.name)
     try:
@@ -30,7 +31,10 @@ def atomic_json(path, record):
             out.write("\n")
             out.flush()
             os.fsync(out.fileno())
-        temporary.replace(path)
+        if create_only:
+            os.link(temporary, path)
+        else:
+            temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -42,10 +46,25 @@ def integer(record, name, low=0, high=2**63-1):
     return value
 
 
+def application_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", value):
+        raise CaptureError("Application ID must contain 1–40 lower-case letters, digits, hyphens or underscores")
+    return value
+
+
+def process_stat(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()
+    except (OSError, IndexError):
+        return []
+
+
 def validate_measurement(record, release, now):
     start = integer(record, "start_ns", release, now)
     end = integer(record, "completion_ns", start + 1, now)
     integer(record, "process_cpu_ns", 0, LEASE_NS)
+    if record.get("peak_rss_kib") is not None:
+        integer(record, "peak_rss_kib")
     stages = record.get("stages")
     if not isinstance(stages, list) or not 1 <= len(stages) <= 32:
         raise CaptureError("An execution requires 1 to 32 measurements")
@@ -65,6 +84,57 @@ def validate_measurement(record, release, now):
         previous = last
 
 
+def command_registration(record):
+    config = record.get("configuration")
+    application = record.get("application")
+    if not isinstance(config, dict) or not isinstance(application, dict):
+        raise CaptureError("Register the application and its timing configuration")
+    values = {key: integer(config, key, high=2**31 - 1)
+              for key in ("priority", "deadline_ms", "period_ms")}
+    criticality = config.get("criticality")
+    if criticality not in ("unspecified", "soft", "hard"):
+        raise CaptureError("Invalid criticality")
+    if criticality != "unspecified" and not values["deadline_ms"]:
+        raise CaptureError("Hard and soft criticality require a positive deadline")
+    labels = {}
+    for key in ("name", "program"):
+        value = application.get(key)
+        if not isinstance(value, str) or not value.strip() or len(value) > 100 or not value.isprintable():
+            raise CaptureError(f"Invalid application {key}")
+        labels[key] = value
+    if "id" in application:
+        labels["id"] = application_id(application["id"])
+    return {**values, "criticality": criticality}, labels
+
+
+def validate_command_measurement(record, release, now):
+    integer(record, "start_ns", release, release)
+    integer(record, "completion_ns", release + 1, now)
+    total = integer(record, "user_cpu_ns") + integer(record, "system_cpu_ns")
+    baseline = integer(record, "pre_release_cpu_ns")
+    cpu = integer(record, "process_cpu_ns")
+    if cpu != max(0, total - baseline):
+        raise CaptureError("Reported CPU service does not match the process counters")
+    wait = record.get("block_io_wait_ns")
+    if wait is not None:
+        integer(record, "block_io_wait_ns")
+    for key in ("runnable_wait_ns", "voluntary_context_switches", "involuntary_context_switches", "peak_rss_kib"):
+        if record.get(key) is not None:
+            integer(record, key)
+    io = record.get("io_counters")
+    if io is not None:
+        if not isinstance(io, dict) or io.keys() != set(IO_COUNTERS):
+            raise CaptureError("Invalid process I/O counters")
+        for name in IO_COUNTERS:
+            integer(io, name, low=-(2**63) if name == "cancelled_write_bytes" else 0)
+    code = integer(record, "exit_status", -64, 255)
+    if code:
+        return f"Application exited with status {code}"
+    if not cpu and not wait:
+        return "No measurable CPU service or block I/O wait"
+    return None
+
+
 def convert(snapshot, tick_us):
     if type(tick_us) is not int or not 1 <= tick_us <= 100_000:
         raise CaptureError("Tick duration must be an integer from 1 to 100000 microseconds")
@@ -78,7 +148,19 @@ def convert(snapshot, tick_us):
         measurement = job["measurements"]
         stage_cpu = 0
         thread_over_wall = 0
-        for stage in measurement["stages"]:
+        is_command = job.get("profile") == "command"
+        if is_command:
+            stage_cpu = measurement["process_cpu_ns"]
+            wait = measurement.get("block_io_wait_ns")
+            detail = [
+                {"type": kind, "source_ns": ns,
+                 "operations": [{"operation": source, "source_ns": ns}]}
+                for kind, ns, source in (
+                    ("CPU", stage_cpu, "wait4 CPU service since release"),
+                    ("IO", wait, "kernel synchronous block I/O delay"),
+                ) if ns
+            ]
+        for stage in (() if is_command else measurement["stages"]):
             span = stage["end_ns"] - stage["start_ns"]
             cpu = stage["thread_cpu_ns"]
             stage_cpu += cpu
@@ -139,6 +221,12 @@ def convert(snapshot, tick_us):
             "period_rounding_ns": period * tick_ns - config["period_ms"] * 1_000_000,
             "phases": detail,
         })
+        if is_command:
+            elapsed = conversions[-1]["observed_elapsed_ns"]
+            conversions[-1].update(
+                measurement_model="command_aggregate", block_io_wait_ns=wait,
+                observed_average_cpu_percent=100 * stage_cpu / elapsed,
+            )
     export = {
         "version": MODEL_VERSION, "capture_id": snapshot["capture_id"],
         "tick_ns": tick_ns, "tasks": tasks, "conversion": conversions,
@@ -157,6 +245,12 @@ def convert(snapshot, tick_us):
             "release_model": "one simulated release per observed job, even in periodic captures",
         },
     }
+    if any(job.get("profile") == "command" for job in finished):
+        export["rules"]["command_aggregate"] = (
+            "Aggregate CPU service since release followed by kernel synchronous block I/O delay if measured. "
+            "This order is a modelling convention. File and storage counters record activity without timing. "
+            "Unavailable block I/O delay and other off-CPU time are excluded."
+        )
     return export
 
 
@@ -167,10 +261,14 @@ class CaptureStore:
         self.path = self.directory / "capture.json"
         self.lock = threading.Lock()
         # Only the local worker user can authenticate job measurements.
-        descriptor = os.open(self.directory / "worker-token", os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
         self.token = secrets.token_urlsafe(32)
-        with os.fdopen(descriptor, "w", encoding="ascii") as file:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=self.directory, delete=False) as file:
+            temporary = Path(file.name)
             file.write(self.token + "\n")
+        try:
+            temporary.replace(self.directory / "worker-token")
+        finally:
+            temporary.unlink(missing_ok=True)
         if self.path.exists():
             state = self.read()
             if state["state"] in {"capturing", "stopping"}:
@@ -237,12 +335,12 @@ class CaptureStore:
 
     def begin(self, state, body, now):
         profile = body.get("profile")
-        if type(profile) is not str or profile not in PROFILES:
+        if type(profile) is not str or (profile != "command" and profile not in PROFILES):
             raise CaptureError("The worker must use a registered workload profile")
         if state["state"] != "capturing":
             raise CaptureError("Start capture before launching registered workloads")
         expected_capture = body.get("expected_capture_id")
-        if expected_capture is not None and expected_capture != state["capture_id"]:
+        if (profile == "command" or expected_capture is not None) and expected_capture != state["capture_id"]:
             raise CaptureError("The capture session changed before this workload could register")
         if len(state["jobs"]) >= MAX_JOBS:
             raise CaptureError(f"Capture is limited to {MAX_JOBS} jobs")
@@ -253,10 +351,28 @@ class CaptureStore:
         cpu_trace = body.get("cpu_trace", "")
         if type(cpu_trace) is not str or (cpu_trace and not re.fullmatch(r"cpu-[0-9a-f]{32}\.json", cpu_trace)):
             raise CaptureError("Invalid CPU trace reference")
-        job = {"id": len(state["jobs"]) + 1, "profile": profile, "configuration": PROFILES[profile],
+        config, application = command_registration(body) if profile == "command" else (PROFILES[profile], None)
+        job = {"id": len(state["jobs"]) + 1, "profile": profile, "configuration": config,
                "launch_ns": launch, "registered_ns": now, "pid": integer(body, "pid", 1),
                "io_trace": trace or None, "cpu_trace": cpu_trace or None,
                "status": "running", "lease": secrets.token_urlsafe(24)}
+        if application is not None:
+            job["application"] = application
+        if body.get("pid_start_ticks") is not None:
+            job["pid_start_ticks"] = integer(body, "pid_start_ticks")
+        if "invocation" in body:
+            invocation = body["invocation"]
+            if not isinstance(invocation, str) or not re.fullmatch(r"[0-9a-f]{32}", invocation):
+                raise CaptureError("Invalid application invocation")
+            count = integer(body, "release_count", 1, 20)
+            index = integer(body, "release_index", 1, count)
+            if any(entry.get("invocation") == invocation and entry.get("release_index") == index
+                   for entry in state["jobs"]):
+                raise CaptureError("Application release is already registered")
+            scheduled = body.get("scheduled_ns")
+            if scheduled is not None:
+                scheduled = integer(body, "scheduled_ns", state["opened_ns"], now)
+            job.update(invocation=invocation, release_index=index, release_count=count, scheduled_ns=scheduled)
         state["jobs"].append(job)
         atomic_json(self.path, state)
         return {"capture_id": state["capture_id"], "id": job["id"], "lease": job["lease"]}
@@ -271,15 +387,23 @@ class CaptureStore:
             raise CaptureError("The job lease is invalid")
         if job["status"] != "running":
             raise CaptureError("The job has already ended")
-        if "error" in body:
+        if "error" in body and body.get("measurements") is None:
             job.update(status="failed", error=str(body["error"])[:200])
         else:
             result = body.get("measurements")
             if not isinstance(result, dict):
                 raise CaptureError("Measurements are required")
             release = integer(body, "release_ns", job["registered_ns"], now)
-            validate_measurement(result, release, now)
-            job.update(status="completed", release_ns=release, measurements=result)
+            failure = None
+            if job["profile"] == "command":
+                failure = validate_command_measurement(result, release, now)
+            else:
+                validate_measurement(result, release, now)
+            if "error" in body:
+                failure = str(body["error"])[:200] or failure
+            job.update(status="failed" if failure else "completed", release_ns=release, measurements=result)
+            if failure:
+                job["error"] = failure
         atomic_json(self.path, state)
         self.expire(state, now)
         return {"id": job["id"], "status": job["status"]}

@@ -8,6 +8,16 @@ from tests.test_parser import sample_document
 
 
 class DatasetTest(unittest.TestCase):
+    def test_analysis_only_execution_is_explicitly_skipped(self):
+        document = sample_document()
+        document["execution"] = {"skipped": True, "reason": "analysis only"}
+        row = dataset.row_for(document, RunConfig(mode="edf"), 42, "hash", {},
+                              exit_code=0, issues=[])
+        self.assertEqual(row["valid"], "True")
+        self.assertEqual(row["skipped"], "True")
+        self.assertEqual(row["skip_reason"], "analysis only")
+        self.assertEqual(row["total_time"], "")
+
 
     def test_experiment_id_deterministic(self):
         config = RunConfig(mode="phase16", cores=2, seed=7)

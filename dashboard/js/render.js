@@ -4308,10 +4308,15 @@
     return grid;
   }
 
-  function measuredPolicy(row, selected) {
+  function measuredPolicy(row, comparison) {
     var policy = el("div", "comparison-policy");
-    policy.appendChild(reportTag(M.schedulerLabel(row.scheduler) + (row.scheduler === selected ? " · Selected" : ""),
-      row.scheduler === selected ? "ok" : "bad"));
+    var selected = row.evaluable && row.scheduler === comparison.selected;
+    var tied = comparison.tie && (comparison.measuredLeaders || []).includes(row.scheduler);
+    var winner = row.scheduler === comparison.winner;
+    var label = selected ? " · Selected" : winner ? (tied ? " · Tie-break winner" : " · Best measured") :
+      tied ? " · Tied on metrics" : "";
+    policy.appendChild(reportTag(M.schedulerLabel(row.scheduler) + label,
+      !row.evaluable ? "bad" : selected ? "ok" : winner ? "info" : "muted"));
     var quantum = row.scheduler === "dqrr" ? row.dynamicSlices :
       ["rr", "rr4"].includes(row.scheduler) && row.quantum > 0 ? "Quantum " + row.quantum + " ticks" : "";
     if (quantum) policy.appendChild(el("span", "comparison-quantum", quantum));
@@ -4346,14 +4351,24 @@
     var wrap = el("div", "comparison-results");
     var measured = model.rows.find(function (row) { return row.evaluable && row.coreCount > 0; });
     var cores = measured ? measured.coreCount + (measured.coreCount === 1 ? " core · " : " cores · ") : "";
+    var outcome = "Insufficient results to rank";
+    if (model.winner) {
+      outcome = (model.tie ? "Tie-break winner: " : "Best measured result: ") + M.schedulerLabel(model.winner);
+    } else if (model.tie) {
+      outcome = "Measured tie";
+    }
+    if (model.selected && model.selected !== model.winner) {
+      var executed = "Executed: " + M.schedulerLabel(model.selected);
+      outcome = model.rows.length === 1 ? executed : outcome + " · " + executed;
+    }
     wrap.appendChild(el("p", "panel-hint", (model.experimentId ? model.experimentId + " · " : "") + cores +
-      (model.winner ? "Best measured result: " + M.schedulerLabel(model.winner) :
-        model.tie ? "Measured tie" : "Insufficient results to rank")));
+      outcome));
+    if (model.tieBreak) wrap.appendChild(el("p", "panel-hint", model.reasons[0]));
     wrap.appendChild(reportTable(["Scheduler", "Deadline success", "CPU utilization", "Elapsed ticks",
       "Completed", "Total turnaround", "Worst response", "CPU starts", "Periodic CPU model",
       "Migrations", "Steals", "Misses", "Preemptions"],
       model.rows.map(function (row) {
-        var policy = measuredPolicy(row, model.selected);
+        var policy = measuredPolicy(row, model);
         if (!row.evaluable) {
           return [policy, row.message || row.reason || "Unavailable"].concat(Array(11).fill(""));
         }
@@ -4364,7 +4379,11 @@
       })
     ));
     wrap.appendChild(el("p", "panel-hint", "Deadline success = deadlines met / tasks with positive deadlines. CPU utilization = busy core-ticks / (cores × elapsed ticks). Periodic bounds use a separate CPU model. Ranking starts with hard misses, all misses and soft tardiness. I/O-bound workloads compare worst and total CPU response before turnaround. Other workloads compare turnaround first. Elapsed ticks and CPU starts follow."));
-    (model.reasons || []).forEach(function (reason) { wrap.appendChild(el("p", "panel-hint", reason)); });
+    if (model.rows.length > 1) {
+      (model.reasons || []).slice(model.tieBreak ? 1 : 0).forEach(function (reason) {
+        wrap.appendChild(el("p", "panel-hint", reason));
+      });
+    }
     return wrap;
   }
 
@@ -4373,7 +4392,6 @@
     var wrap = el("div");
     if (pending) {
       wrap.appendChild(el("p", "panel-hint", "Measuring schedulers with the engine…"));
-      return wrap;
     }
 
     var profile = context.raw && context.raw.workload && context.raw.workload.classification;
@@ -4390,7 +4408,7 @@
       }
       if (engineAdaptive.recommendation &&
           engineAdaptive.recommendation.scheduler !== M.NA) {
-        pieces.push("Formula selection: " +
+        pieces.push("Engine heuristic: " +
           M.schedulerLabel(engineAdaptive.recommendation.scheduler));
       }
       if (pieces.length) {
@@ -4404,11 +4422,11 @@
       comparison.selected = context.selectedScheduler;
       comparison.experimentId = context.experimentId;
     }
-    if (!comparison || !comparison.completeCatalog) {
+    if (!pending && (!comparison || !comparison.completeCatalog)) {
       wrap.appendChild(el(
         "p",
         "panel-hint",
-        "The executed run is recorded. Measure all schedulers to run every public policy on the same workload and display the engine measurements side by side."
+        "Measure all schedulers to compare every available policy on this recorded workload."
       ));
       var measure = el("button", "btn-secondary", "Measure all schedulers");
       measure.type = "button";
@@ -4560,6 +4578,58 @@
    * Renders the inline workload task table with delete actions.
    * Displays visual chips for CPU/I/O phases with colors.
    */
+
+  function renderCaptureJobs(jobs) {
+    if (!jobs.length) {
+      return el("p", "panel-hint", "Registered jobs appear here as they run.");
+    }
+    return table(["Task ID", "Workload", "Status", "Measured CPU (ms)", "Elapsed since release (ms)", "PID"],
+      jobs.map(function (job) {
+        var measurement = job.measurements;
+        var elapsed = measurement && Number.isFinite(job.release_ns)
+          ? measurement.completion_ns - job.release_ns : null;
+        var state = el("div", "capture-job-state");
+        state.appendChild(reportTag(job.status, job.status === "completed" ? "ok" :
+          job.status === "failed" ? "bad" : "info"));
+        if (job.status === "running" && "linux_state" in job) {
+          var linuxStates = {R: "Running or runnable", S: "Interruptible sleep",
+            D: "Uninterruptible sleep", T: "Stopped", t: "Tracing stop", Z: "Exited", I: "Idle"};
+          state.appendChild(el("small", null, linuxStates[job.linux_state] || "Linux state unavailable"));
+        }
+        if (Number.isFinite(job.sampled_rss_bytes)) {
+          state.appendChild(el("small", null, "Sampled RSS " + Math.round(job.sampled_rss_bytes / 1024) + " KiB"));
+        }
+        if (measurement && Number.isFinite(measurement.peak_rss_kib)) {
+          state.title = "Peak process RSS " + measurement.peak_rss_kib + " KiB";
+        }
+        if (job.error) state.appendChild(el("small", null, job.error));
+        var workload = job.profile;
+        if (job.application) {
+          workload = el("div", "capture-job-state");
+          workload.appendChild(el("strong", null, job.application.name));
+          workload.appendChild(el("small", null, job.application.program +
+            (job.application.id ? " · " + job.application.id : "")));
+          if (job.release_count > 1) workload.appendChild(el("small", null,
+            "Release " + job.release_index + " of " + job.release_count));
+          if (measurement) {
+            var counters = measurement.io_counters;
+            workload.appendChild(el("small", null, counters
+              ? "Read " + counters.rchar + " B · wrote " + counters.wchar + " B (syscall counters)"
+              : "I/O activity counters unavailable"));
+            workload.appendChild(el("small", null, Number.isFinite(measurement.block_io_wait_ns)
+              ? "Block I/O wait " + (measurement.block_io_wait_ns / 1e6).toFixed(3) + " ms"
+              : "Block I/O wait unavailable"));
+            if (elapsed > 0) workload.appendChild(el("small", null,
+              "Average CPU use " + (100 * measurement.process_cpu_ns / elapsed).toFixed(1) + "% of one core"));
+          }
+        }
+        return [
+          "T" + job.id, workload, state,
+          measurement ? (measurement.process_cpu_ns / 1e6).toFixed(3) : M.NA,
+          elapsed === null ? M.NA : (elapsed / 1e6).toFixed(3), job.pid ? String(job.pid) : M.NA
+        ];
+      }));
+  }
 
   function renderWorkloadTable(tasks, onDelete) {
     var wrap =
@@ -6208,7 +6278,7 @@
 
     wrap.appendChild(
       reportNote(
-        "Every interval is DERIVED by pairing recorded CPU→CPU_COMPLETED and IO→IO_COMPLETED events. Positions use execution.total_time = " +
+        "Intervals come from recorded CPU starts, completions, preemptions, and I/O events. Positions use execution.total_time = " +
           value(total) +
           ". The I/O lane has no core attribution in the engine result.",
         "info"
@@ -6247,10 +6317,10 @@
     var span = el("div", "report-gantt-span " + hue + (kind === "I/O" ? " is-io" : ""));
 
     var left = Math.max(0, Math.min(100, (start / total) * 100));
-    var width = Math.max(0.4, ((end - start) / total) * 100);
+    var width = ((end - start) / total) * 100;
 
-    span.style.left = M.formatNumber(left, 3) + "%";
-    span.style.width = M.formatNumber(width, 3) + "%";
+    span.style.left = left + "%";
+    span.style.width = width + "%";
 
     span.setAttribute(
       "title",
@@ -6777,7 +6847,7 @@
       ],
       [
         "Deadlines",
-        "Recorded real-time guarantee",
+        "Observed simulation deadline outcomes",
         reportDeadlines(context.raw)
       ],
       [
@@ -6827,6 +6897,9 @@
 
     renderTasks:
       renderTasks,
+
+    renderCaptureJobs:
+      renderCaptureJobs,
 
     renderWorkloadTable:
       renderWorkloadTable,

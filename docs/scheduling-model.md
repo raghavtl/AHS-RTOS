@@ -112,6 +112,11 @@ repetition for every participating scheduler. The raw run list retains
 failed and skipped cells. The average deadline success rate uses assessed
 runs as its denominator. It is unavailable for unassessed runs.
 
+The Python research summary reports failed and skipped execution counts separately.
+Its all-deadlines-met ratio uses completed runs with at least one assessed deadline.
+The aggregate CSV includes nearest-rank p95 and p99 alongside the median and sample
+standard deviation for elapsed ticks and the recorded event-count metrics.
+
 ```powershell
 ahsctl benchmark replay --remote --id BM-EXAMPLE --profile balanced --scheduler phase15 --cores 2 --seed 42 --repetition 1
 ```

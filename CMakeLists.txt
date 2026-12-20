@@ -1077,7 +1077,7 @@ target_sources(Phase22BenchmarkTest PRIVATE src/reproducibility/ExperimentCanoni
 target_include_directories(Phase22BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
 target_compile_definitions(Phase22BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(Phase22BenchmarkTest PRIVATE gtest_main ${AHS_NETWORK_LIBRARIES})
-gtest_discover_tests(Phase22BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)
+gtest_discover_tests(Phase22BenchmarkTest PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 23: benchmark service & dashboard benchmark center
@@ -1091,7 +1091,7 @@ add_executable(Phase23BenchmarkTest
 target_include_directories(Phase23BenchmarkTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
 target_compile_definitions(Phase23BenchmarkTest PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}" AHS_CTL_BINARY="$<TARGET_FILE:AHS-CTL>")
 target_link_libraries(Phase23BenchmarkTest PRIVATE gtest_main ${AHS_NETWORK_LIBRARIES})
-gtest_discover_tests(Phase23BenchmarkTest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)
+gtest_discover_tests(Phase23BenchmarkTest PROPERTIES TIMEOUT 120)
 
 # ----------------------------------------------------------------------------
 # Phase 24: reproducibility, validation & experiment integrity
@@ -1110,5 +1110,5 @@ add_executable(Phase24Test
 target_include_directories(Phase24Test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR})
 target_compile_definitions(Phase24Test PRIVATE AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Phase24Test PRIVATE gtest_main ${AHS_NETWORK_LIBRARIES})
-gtest_discover_tests(Phase24Test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTIES TIMEOUT 120)
+gtest_discover_tests(Phase24Test PROPERTIES TIMEOUT 120)
 endif()

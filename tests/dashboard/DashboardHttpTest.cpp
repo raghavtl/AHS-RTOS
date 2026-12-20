@@ -245,7 +245,7 @@ TEST_F(DashboardHttpTest, StylesheetIsServed) {
 
 TEST_F(DashboardHttpTest, JavascriptModulesAreServedWithJsContentType) {
     const char* assets[] = {"client.js", "model.js", "render.js",
-                            "main.js"};
+                            "main.js", "live-work.js"};
     for (const char* asset : assets) {
         const HttpRawResponse response =
             get(port_, std::string("/assets/js/") + asset);

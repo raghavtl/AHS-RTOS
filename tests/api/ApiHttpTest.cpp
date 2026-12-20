@@ -631,6 +631,29 @@ TEST_F(ApiHttpTest, RoundRobinQuantumIsHonored) {
     EXPECT_EQ("rr", stringAt(document, {"mode"}));
 }
 
+TEST_F(ApiHttpTest, CooperativeDispatchUsesEngineQuantumAndRejectsDuplicateTasks) {
+    const auto dispatch = [this](const std::string& ready) {
+        const std::string body = R"({"request":{"scheduler":"dqrr","cores":2,"workload":{"tasks":[)"
+            R"({"id":1,"arrival":0,"priority":0,"deadline":0,"period":0,"phases":[{"type":"CPU","duration":8}]},)"
+            R"({"id":2,"arrival":0,"priority":0,"deadline":0,"period":0,"phases":[{"type":"CPU","duration":3}]}]}},)"
+            R"("worker":0,"ready":)" + ready + "}";
+        return sendRaw(port_, "POST /schedulers/dispatch HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            "Content-Type: application/json\r\nConnection: close\r\nContent-Length: " +
+            std::to_string(body.size()) + "\r\n\r\n" + body);
+    };
+    EXPECT_EQ(405, get(port_, "/schedulers/dispatch").status);
+    const auto result = dispatch(
+        R"([{"id":1,"remaining":7,"ready_time":0},{"id":2,"remaining":2,"ready_time":0}])");
+    ASSERT_EQ(200, result.status) << result.body;
+    const auto document = parseBody(result.body);
+    EXPECT_EQ(1, intAt(document, {"task"}));
+    EXPECT_EQ(2, intAt(document, {"quantum"}));
+    const auto duplicate = dispatch(
+        R"([{"id":1,"remaining":7,"ready_time":0},{"id":1,"remaining":2,"ready_time":0}])");
+    EXPECT_EQ(400, duplicate.status);
+    EXPECT_EQ("invalid_dispatch", stringAt(parseBody(duplicate.body), {"error", "code"}));
+}
+
 TEST_F(ApiHttpTest, MetadataIsAccepted) {
     const std::string body =
         "{\"scheduler\":\"fcfs\",\"workload\":{},"

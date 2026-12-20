@@ -12,6 +12,7 @@ sweeps, and workload-class comparisons.
 from __future__ import annotations
 
 import csv
+import math
 import os
 import statistics
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -28,6 +29,7 @@ NUMERIC_METRICS = (
 
 _STD_METRICS = ("total_time", "missed_deadlines", "total_migrations",
                 "total_steals", "context_switches")
+_QUANTILES = (("p95", 95), ("p99", 99))
 
 
 def group_rows(rows: Sequence[Dict[str, str]],
@@ -44,19 +46,23 @@ def aggregate(rows: Sequence[Dict[str, str]],
               keys: Sequence[str]) -> List[Dict[str, Any]]:
     """Aggregate rows per group: count, means, medians, standard deviations.
 
-    The result is a list of dicts suitable for CSV export. `valid` rows
-    only are aggregated; failed experiments are summarized in the
-    `_failures` column instead of silently vanishing.
+    The result is a list of dicts suitable for CSV export. Only valid,
+    completed executions contribute to statistics. Failed and skipped runs
+    have separate counts.
     """
     groups = group_rows(rows, keys)
     summary: List[Dict[str, Any]] = []
     for group, group_rows_ in sorted(groups.items()):
         entry: Dict[str, Any] = dict(zip(keys, group))
-        valid_rows = [row for row in group_rows_ if row.get("valid") == "True"]
-        failures = len(group_rows_) - len(valid_rows)
+        executed = [row for row in group_rows_ if row.get("valid") == "True"
+                    and row.get("skipped") != "True"]
+        valid_rows = [row for row in executed if row.get("all_completed") == "True"]
+        skipped = sum(row.get("valid") == "True" and row.get("skipped") == "True"
+                      for row in group_rows_)
         entry["runs"] = len(group_rows_)
         entry["valid_runs"] = len(valid_rows)
-        entry["failures"] = failures
+        entry["failures"] = len(group_rows_) - len(valid_rows) - skipped
+        entry["skipped_runs"] = skipped
         for metric in NUMERIC_METRICS:
             values = [dataset.numeric(row, metric) for row in valid_rows]
             if not values:
@@ -67,12 +73,22 @@ def aggregate(rows: Sequence[Dict[str, str]],
             entry[metric + "_std"] = "%.6f" % (
                 statistics.stdev(values) if len(values) > 1 else 0.0)
         for metric in _STD_METRICS:
-            values = [dataset.numeric(row, metric) for row in valid_rows]
+            values = sorted(dataset.numeric(row, metric) for row in valid_rows)
             if values:
                 entry[metric + "_median"] = "%.6f" % statistics.median(values)
-        entry["all_met_ratio"] = _ratio(rows=valid_rows,
-                                        column="all_completed",
-                                        expected="True")
+                # Nearest-rank empirical percentiles stay within observed values.
+                for label, percentile in _QUANTILES:
+                    rank = (len(values) * percentile + 99) // 100
+                    entry[f"{metric}_{label}"] = "%.6f" % values[rank - 1]
+        assessed_misses = []
+        for row in valid_rows:
+            met = dataset.numeric(row, "met_count", default=math.nan)
+            missed = dataset.numeric(row, "missed_deadlines", default=math.nan)
+            if (math.isfinite(met) and math.isfinite(missed)
+                    and met >= 0 and missed >= 0 and met + missed > 0):
+                assessed_misses.append(missed)
+        entry["all_met_ratio"] = ("%.4f" % (assessed_misses.count(0) / len(assessed_misses))
+                                  if assessed_misses else "")
         entry["schedulable_edf_ratio"] = _ratio(rows=valid_rows,
                                                 column="edf_status",
                                                 expected="SCHEDULABLE")
@@ -98,13 +114,14 @@ def write_aggregation(path: str, summary: Sequence[Dict[str, Any]],
                       keys: Sequence[str]) -> None:
     """Export the aggregation table to CSV."""
     columns = list(keys) + [
-        "runs", "valid_runs", "failures",
+        "runs", "valid_runs", "failures", "skipped_runs",
     ]
     for metric in NUMERIC_METRICS:
         columns.append(metric)
         columns.append(metric + "_std")
     for metric in _STD_METRICS:
         columns.append(metric + "_median")
+        columns.extend(f"{metric}_{label}" for label, _ in _QUANTILES)
     for ratio in ("all_met_ratio", "schedulable_edf_ratio",
                   "schedulable_rm_ratio", "verified_ratio"):
         columns.append(ratio)

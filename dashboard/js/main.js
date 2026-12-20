@@ -724,6 +724,7 @@
 
   function clearAllTasks() {
     window.__inlineWorkload = [];
+    importedCapture = null;
     workflow.snapshot = null;
     workflow.validation = null;
     workflow.experimentId = null;
@@ -735,6 +736,7 @@
   }
 
   function loadDemoTasks() {
+    importedCapture = null;
     window.__inlineWorkload = DEMO_TASKS.map(function (task) {
       return makeTask(task);
     });
@@ -1194,6 +1196,8 @@
   }
 
   function updateWorkflowUI() {
+    var artifact = document.getElementById("capture-artifact");
+    if (artifact && !importedCapture) artifact.hidden = true;
     var banner = document.getElementById("workflow-banner");
     var badge = document.getElementById("workflow-badge");
     var title = document.getElementById("workflow-title");
@@ -1751,21 +1755,23 @@
         var classified = await client.classifyWorkload(trialPayload(policies[0].id));
         var profile = M.verifyWorkloadProfile(classified, request);
         setState("loading", "Evaluating schedulers", "Comparing " + policies.length + " policies on the frozen workload.");
-        var runs = await Promise.all(policies.map(async function (policy) {
+        var runs = [];
+        for (var policy of policies) {
           var payload = trialPayload(policy.id);
           var raw = await client.compareRun(payload);
           M.verifyTrial(raw, payload);
           if (JSON.stringify(raw.workload.classification) !== JSON.stringify(profile)) {
             throw new Error("A scheduler trial used a different workload profile.");
           }
-          return {scheduler: policy.id, raw: raw};
-        }));
+          runs.push({scheduler: policy.id, raw: raw});
+        }
         comparison = M.aggregateComparison(runs);
         if (!comparison.winner || comparison.rows.some(function (row) {
           return !row.evaluable || row.key.length !== 6;
         })) throw new Error("The engine did not return a complete measured scheduler comparison.");
         comparison.selected = comparison.winner;
         comparison.completeCatalog = true;
+        comparison.automatic = true;
         var metadata = request.metadata || {};
         request = trialPayload(comparison.selected);
         request.metadata = Object.assign({}, metadata, {
@@ -2140,6 +2146,7 @@
         clearActiveResult();
         workflow.experimentId = raw.experiment_id;
         window.__inlineWorkload = recordedRequest(raw).workload.tasks;
+        importedCapture = null;
         var schedulerInput = document.getElementById("input-scheduler");
         if (schedulerInput) schedulerInput.value = publicSchedulerId(raw.mode || raw.scheduler);
         var coreInput = document.getElementById("input-cores");
@@ -2875,11 +2882,11 @@
     if (engineAdaptive && engineAdaptive.recommendation &&
         engineAdaptive.recommendation.scheduler !== M.NA) {
       cards.push({
-        label: "ENGINE SELECTION",
+        label: "ENGINE HEURISTIC",
         value: M.schedulerLabel(engineAdaptive.recommendation.scheduler),
         reason: engineAdaptive.recommendation.reason !== M.NA
           ? engineAdaptive.recommendation.reason
-          : "Scheduler selected by the engine's formula-based recommendation."
+          : "Formula-based recommendation returned by the engine."
       });
     }
 
@@ -2899,10 +2906,11 @@
       }
     }
 
+    var selectedPolicy = comparison && comparison.selected || recordedSelection(raw);
     cards.push({
       label: "SELECTED SCHEDULER",
-      value: M.schedulerLabel(comparison && comparison.selected || recordedSelection(raw)),
-      reason: comparison && comparison.completeCatalog ? comparison.reasons.join(" ") : schedulerReason
+      value: M.schedulerLabel(selectedPolicy),
+      reason: comparison && comparison.automatic ? comparison.reasons.join(" ") : schedulerReason
     });
 
     if (comparison && comparison.rows && comparison.rows.length) {
@@ -2913,7 +2921,10 @@
       var leaderReason =
         "No evaluable scheduler runs are recorded for this workload.";
 
-      if (comparison.winner) {
+      if (comparison.winner && comparison.tie) {
+        leaderValue = M.schedulerLabel(comparison.winner);
+        leaderReason = comparison.reasons[0];
+      } else if (comparison.winner) {
         leaderValue = M.schedulerLabel(comparison.winner);
         leaderReason =
           "Best measured result across " + evaluated.length +
@@ -2927,8 +2938,7 @@
       }
 
       var selectedRow = evaluated.filter(function (row) {
-        return row.scheduler ===
-          (flow && flow.selectedScheduler ? flow.selectedScheduler : null);
+        return row.scheduler === selectedPolicy;
       })[0];
 
       if (selectedRow) {
@@ -2937,12 +2947,6 @@
           selectedRow.deadlineMisses + " assessed deadline miss(es), " +
           selectedRow.completed + "/" + selectedRow.taskCount +
           " completed, and elapsed time " + selectedRow.totalTime + ".";
-      }
-
-      if (comparison.tie) {
-        leaderReason +=
-           " The comparison uses analytical proof, policy applicability and policy ID " +
-          "when the measured ranking keys are equal.";
       }
 
       cards.push({
@@ -3325,14 +3329,7 @@
       state.comparisonRun = null;
       setComparisonControls(false);
       var aggregated = M.aggregateComparison(runs);
-      aggregated.selected = recorded
-        ? recordedSelection(recorded)
-        : (
-            base.scheduler === "adaptive" ||
-            base.scheduler === "hybrid"
-              ? null
-              : publicSchedulerId(base.scheduler)
-          );
+      aggregated.selected = recorded ? recordedSelection(recorded) : null;
       aggregated.experimentId = recorded && recorded.experiment_id;
       aggregated.completeCatalog = schedulers.length === options.length &&
         aggregated.rows.every(function (row) { return row.evaluable; });
@@ -3754,6 +3751,7 @@
 
   function resetExperiment() {
     window.__inlineWorkload = [];
+    importedCapture = null;
     state.lastRaw = null;
     state.comparison = null;
     state.historyCounter = 0;
@@ -3839,7 +3837,10 @@
     var mode = document.getElementById("workload-input-mode");
     if (!mode) return;
     var panel = document.getElementById("linux-capture");
-    var manager = document.getElementById("task-manager");
+    var editor = document.getElementById("workload-editor");
+    var manualMode = document.getElementById("btn-workload-manual");
+    var captureMode = document.getElementById("btn-workload-capture");
+    var captureJobs = document.getElementById("capture-jobs");
     var detail = document.getElementById("capture-review-details");
     var status = document.getElementById("capture-status");
     var actionError = document.getElementById("capture-error");
@@ -3848,6 +3849,7 @@
     var review = document.getElementById("btn-capture-review");
     var demo = document.getElementById("btn-capture-demo");
     var convert = document.getElementById("btn-capture-import");
+    var draftHint = document.getElementById("capture-draft-hint");
     var timer = null;
     var working = false;
     var statusSequence = 0;
@@ -3869,18 +3871,100 @@
       return data;
     }
 
+    var appDetails = document.getElementById("capture-applications");
+    var appForm = document.getElementById("capture-app-form");
+    var appList = document.getElementById("capture-app-list");
+    var appError = document.getElementById("capture-app-error");
+    var appCommand = document.getElementById("capture-app-command");
+    var approvedApps = [];
+
+    function showApplicationError(message) {
+      appError.textContent = message;
+      appError.hidden = !message;
+    }
+
+    function showApplication() {
+      var app = approvedApps.find(function (row) { return row.id === appList.value; });
+      appCommand.replaceChildren();
+      if (!app) return;
+      var command = document.createElement("code");
+      command.textContent = "python3 -m ahs_capture run-app " + app.id;
+      appCommand.append(
+        "Priority " + app.priority + " · deadline " + (app.deadline_ms ? app.deadline_ms + " ms" : "unspecified") +
+        " · period " + (app.period_ms ? app.period_ms + " ms" : "unspecified") +
+        " · criticality " + app.criticality + " · " + app.releases + " release(s). Run in Ubuntu after starting capture. ",
+        command
+      );
+    }
+
+    async function loadApplications() {
+      try {
+        var selected = appList.value;
+        var result = await call("applications");
+        approvedApps = result.applications;
+        appList.replaceChildren(new Option("Select an application", ""));
+        approvedApps.forEach(function (app) {
+          appList.add(new Option(app.name + " (" + app.id + ")", app.id));
+        });
+        if (approvedApps.some(function (app) { return app.id === selected; })) appList.value = selected;
+        showApplicationError("");
+        showApplication();
+      } catch (error) {
+        showApplicationError(error.message);
+      }
+    }
+
+    appDetails.addEventListener("toggle", function () {
+      if (appDetails.open) loadApplications();
+    });
+    appList.addEventListener("change", showApplication);
+    document.getElementById("btn-capture-app-refresh").addEventListener("click", loadApplications);
+    appForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var form = new FormData(appForm);
+      try {
+        var args = JSON.parse(form.get("arguments"));
+        if (!Array.isArray(args) || !args.every(function (arg) {
+          return typeof arg === "string" && !arg.includes("\0");
+        })) throw new Error("Arguments must be a JSON array of strings.");
+        var manifest = {
+          id: form.get("id"), name: form.get("name"), executable: form.get("executable"),
+          arguments: args, cwd: form.get("cwd") || null, criticality: form.get("criticality"),
+          priority: Number(form.get("priority")), deadline_ms: Number(form.get("deadline_ms")),
+          period_ms: Number(form.get("period_ms")), releases: Number(form.get("releases")),
+          timeout: Number(form.get("timeout"))
+        };
+        if (manifest.releases > 1 && !manifest.period_ms) throw new Error("Multiple releases require a positive period.");
+        if (manifest.criticality !== "unspecified" && !manifest.deadline_ms) {
+          throw new Error("Hard and soft criticality require a positive deadline.");
+        }
+        var url = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2) + "\n"], {type: "application/json"}));
+        var download = document.createElement("a");
+        download.href = url;
+        download.download = manifest.id + ".json";
+        download.click();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showApplicationError("");
+      } catch (error) {
+        showApplicationError(error instanceof SyntaxError ? "Arguments must be a valid JSON array of strings." : error.message);
+      }
+    });
+
     function paint(capture) {
       var jobs = capture.jobs || [];
       reviewedJobs = jobs;
+      captureJobs.replaceChildren(R.renderCaptureJobs(jobs));
       var completed = jobs.filter(function (job) { return job.status === "completed"; }).length;
       var failed = jobs.filter(function (job) { return job.status === "failed"; }).length;
-      status.textContent = (capture.capture_id ? "Capture " + capture.capture_id + " · " : "") +
-        capture.state + " · " + completed + " complete · " + failed + " failed · " +
+      var message = capture.state + " · " + completed + " complete · " + failed + " failed · " +
         (jobs.length - completed - failed) + " running.";
+      status.setAttribute("data-state", capture.state);
+      if (status.textContent !== message) status.textContent = message;
       start.disabled = capture.state === "capturing" || capture.state === "stopping";
       stop.disabled = demo.disabled = capture.state !== "capturing";
       review.disabled = !jobs.length;
       convert.disabled = capture.state !== "stopped" || !completed || workflow.phase !== "DRAFT";
+      draftHint.hidden = capture.state !== "stopped" || !completed || workflow.phase === "DRAFT";
       if (detail.open) renderReview();
     }
 
@@ -3905,7 +3989,6 @@
           renderReview();
           detail.hidden = true;
           detail.open = false;
-          document.getElementById("capture-artifact").hidden = true;
         } else if (action === "convert") {
           if (workflow.phase !== "DRAFT") throw new Error("Open a new draft or edit the current workload first.");
           var tick = Number(document.getElementById("capture-tick-us").value);
@@ -3918,11 +4001,19 @@
               linux_capture_artifact: record.artifact}
           };
           document.getElementById("capture-download").href = "/capture/artifacts/" + encodeURIComponent(record.artifact);
+          var missingWait = record.conversion.filter(function (row) {
+            return row.measurement_model === "command_aggregate" && row.block_io_wait_ns === null;
+          }).length;
+          document.getElementById("capture-import-summary").textContent =
+            "Linux conversion · " + record.tasks.length + " " + (record.tasks.length === 1 ? "task" : "tasks") +
+            " · " + (record.tick_ns / 1000) + " µs per tick" +
+            (missingWait ? " · Block I/O timing unavailable for " + missingWait +
+              (missingWait === 1 ? " application job" : " application jobs") : "");
           document.getElementById("capture-artifact").hidden = false;
           refreshTaskSurface();
-          updateConfigStrip();
           mode.value = "manual";
           updateMode();
+          manualMode.focus({preventScroll: true});
           setState("success", "Linux tasks imported", "Review the task values, then submit for simulation.");
           return;
         } else if (action !== "status") {
@@ -3933,7 +4024,10 @@
       } catch (error) {
         if (sequence !== statusSequence) return;
         if (statusOnly) {
+          status.setAttribute("data-state", "error");
           status.textContent = error.message;
+          captureJobs.replaceChildren();
+          draftHint.hidden = true;
           start.disabled = stop.disabled = review.disabled = demo.disabled = convert.disabled = true;
         } else {
           actionError.textContent = error.message;
@@ -3947,7 +4041,9 @@
     function updateMode() {
       var capture = mode.value === "capture";
       panel.hidden = !capture;
-      manager.hidden = capture;
+      editor.hidden = capture;
+      manualMode.setAttribute("aria-pressed", String(!capture));
+      captureMode.setAttribute("aria-pressed", String(capture));
       if (timer !== null) window.clearInterval(timer);
       timer = null;
       if (capture) {
@@ -3956,10 +4052,19 @@
       }
     }
     mode.addEventListener("change", updateMode);
+    manualMode.addEventListener("click", function () {
+      mode.value = "manual";
+      updateMode();
+    });
+    captureMode.addEventListener("click", function () {
+      mode.value = "capture";
+      updateMode();
+    });
     [[start, "start"], [stop, "stop"], [review, "review"], [demo, "demo"], [convert, "convert"]]
       .forEach(function (control) {
         control[0].addEventListener("click", function () { run(control[1]); });
       });
+    updateMode();
   }
 
   function bindForms() {
@@ -4188,6 +4293,19 @@
    */
 
   window.AhsMain = window.AhsMain || {};
+
+  window.AhsMain.loadMeasuredWorkload = function (record, experimentId) {
+    if (workflow.phase !== "DRAFT") throw new Error("Open a new draft or edit the workload before importing.");
+    window.__inlineWorkload = record.tasks.map(makeTask);
+    importedCapture = {
+      tasks: JSON.stringify(normalizedTasks()),
+      metadata: {linux_worker_run: experimentId, linux_capture_tick_ns: String(record.tick_ns)}
+    };
+    document.getElementById("capture-artifact").hidden = true;
+    refreshTaskSurface();
+    document.getElementById("btn-workload-manual").click();
+    setState("success", "Measured worker tasks imported", "Review the measured workload before simulation.");
+  };
 
   window.AhsMain.comparisonState = function () {
     return state.comparison;

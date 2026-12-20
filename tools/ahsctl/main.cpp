@@ -813,7 +813,6 @@ int printUsage() {
         << "      [--cores N] [--quantum Q]\n"
         << "  report [--compare a,b,c]     master terminal demonstration (defaults to all)\n"
         << "      [--cores N] [--quantum Q]\n"
-        << "      [--cores N]              the recorded experiment\n"
         << "  version                      show software/build identity (Phase 24)\n"
         << "  experiment list              list stored experiments (Phase 24)\n"
         << "  experiment show <id>         show manifest for stored experiment\n"

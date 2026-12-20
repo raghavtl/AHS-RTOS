@@ -108,13 +108,145 @@
           <span class="section-kicker">STEP 01</span>
           <h2 class="panel-title">Create Workload</h2>
           <p class="panel-hint">
-            Define real-time tasks for the AHS-RTOS engine.
-            Each task specifies arrival, deadline, priority, and CPU/I/O execution phases.
+            Enter tasks or convert measured Ubuntu jobs into a workload for the AHS-RTOS engine.
           </p>
         </div>
-        <div class="boundary-indicator">TASK FORM → AHS-RTOS ENGINE</div>
       </div>
 
+      <div class="workload-source" role="group" aria-label="Workload input">
+        <button type="button" class="workload-source-option" id="btn-workload-manual" aria-pressed="true" aria-controls="workload-editor">
+          <strong>Task Editor</strong>
+          <span>Enter tasks manually or review imported values.</span>
+        </button>
+        <button type="button" class="workload-source-option" id="btn-workload-capture" aria-pressed="false" aria-controls="linux-capture">
+          <strong>Linux Workload Capture</strong>
+          <span>Measure registered Ubuntu jobs and import them as tasks.</span>
+        </button>
+        <select id="workload-input-mode" hidden>
+          <option value="manual">Manual Task Creation</option>
+          <option value="capture">Linux Workload Capture</option>
+        </select>
+      </div>
+
+      <section class="panel capture-panel" id="linux-capture" hidden aria-label="Linux workload capture">
+        <div class="capture-heading">
+          <h2 class="panel-title">Capture Ubuntu jobs</h2>
+          <p class="panel-hint">Start capture, then launch an approved application from Ubuntu or run the built-in demo. Stop capture to review and import completed jobs for simulation.</p>
+        </div>
+        <div class="capture-toolbar">
+          <div class="capture-actions">
+            <button type="button" class="btn-primary" id="btn-capture-start" disabled>Start Capture</button>
+            <button type="button" class="btn-secondary" id="btn-capture-stop" disabled>Stop Capture</button>
+            <button type="button" class="btn-secondary" id="btn-capture-demo" disabled>Run Demo Workloads</button>
+          </div>
+          <p id="capture-status" class="capture-status" role="status"></p>
+        </div>
+        <details class="capture-applications" id="capture-applications">
+          <summary>Register and select a local application</summary>
+          <p class="panel-hint">Download a configuration, then approve it in Ubuntu with <code>python3 -m ahs_capture register PATH_TO_JSON</code>.</p>
+          <form id="capture-app-form" class="capture-app-form">
+            <label>Application ID<input name="id" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="file-checksum"></label>
+            <label>Display name<input name="name" maxlength="100"></label>
+            <label>Executable<input name="executable" required placeholder="sha256sum"></label>
+            <label>Arguments (JSON array)<input name="arguments" value="[]" required></label>
+            <label>Working directory<input name="cwd" placeholder="Ubuntu path"></label>
+            <label>Priority<input name="priority" type="number" value="0" min="0" max="2147483647" required></label>
+            <label>Relative deadline (ms)<input name="deadline_ms" type="number" value="0" min="0" max="2147483647" required></label>
+            <label>Period (ms)<input name="period_ms" type="number" value="0" min="0" max="2147483647" required></label>
+            <label>Criticality<select name="criticality"><option value="unspecified">Unspecified</option><option value="soft">Soft</option><option value="hard">Hard</option></select></label>
+            <label>Releases<input name="releases" type="number" value="1" min="1" max="20" required></label>
+            <label>Timeout per release (s)<input name="timeout" type="number" value="30" min="1" max="100" required></label>
+            <button type="submit" class="btn-secondary">Download configuration</button>
+          </form>
+          <div class="capture-actions capture-app-selection">
+            <label for="capture-app-list">Approved application</label>
+            <select id="capture-app-list"><option value="">Select an application</option></select>
+            <button type="button" class="btn-secondary" id="btn-capture-app-refresh">Refresh list</button>
+          </div>
+          <p id="capture-app-command" class="panel-hint" role="status"></p>
+          <p id="capture-app-error" class="capture-error" role="alert" hidden></p>
+        </details>
+        <p id="capture-error" class="capture-error" role="alert" hidden></p>
+        <details id="operator-panel" class="capture-applications">
+          <summary>Linux application execution and worker experiments</summary>
+          <p class="panel-hint">Enable worker controls in the Ubuntu gateway, then enter your local operator key.</p>
+          <div class="capture-actions capture-app-selection">
+            <label for="operator-key">Operator key</label>
+            <input id="operator-key" type="password" autocomplete="off">
+            <button id="operator-connect" type="button" class="btn-secondary">Connect</button>
+          </div>
+          <p id="operator-message" class="panel-hint" role="status"></p>
+          <section id="operator-controls" hidden>
+            <div class="capture-actions capture-app-selection">
+              <label for="operator-profile">Predefined profile</label><select id="operator-profile"></select>
+              <button type="button" id="operator-run-profile" class="btn-secondary">Run profile</button>
+            </div>
+            <div class="capture-actions capture-app-selection">
+              <label for="operator-program">Approved command</label><select id="operator-program"></select>
+              <label for="operator-file">Sample file</label><input id="operator-file" value="sample.csv" maxlength="64">
+              <button type="button" id="operator-launch" class="btn-secondary">Run command</button>
+              <button type="button" id="operator-run-registration" class="btn-secondary">Run selected registration</button>
+              <button type="button" id="operator-terminate" class="btn-secondary" disabled>Cancel command</button>
+            </div>
+            <p class="panel-hint">Commands and profiles join an active capture. Cooperative worker runs have their own results.</p>
+            <div class="capture-app-form">
+              <label>Execution mode<select id="operator-mode">
+                <option value="live">AHS-RTOS cooperative workers</option>
+                <option value="standard">Standard Linux applications</option>
+              </select></label>
+              <label>Policy<select id="operator-policy"><option value="auto">Auto</option></select></label>
+              <label>Workers<input id="operator-workers" type="number" min="1" max="8" value="2"></label>
+              <label>RR quantum (ticks)<input id="operator-quantum" type="number" min="1" max="100" value="2"></label>
+              <label>Queue balancing<select id="operator-balance">
+                <option value="both">Migration and stealing</option>
+                <option value="migration">Migration</option>
+                <option value="stealing">Stealing</option>
+                <option value="off">Off</option>
+              </select></label>
+              <label>Deadline filter<select id="operator-required">
+                <option value="false">Rank predicted misses</option>
+                <option value="true">Require all predicted deadlines met</option>
+              </select></label>
+            </div>
+            <label class="operator-jobs-label" for="operator-jobs">Cooperative jobs (JSON)</label>
+            <textarea id="operator-jobs" rows="8" spellcheck="false"></textarea>
+            <p class="panel-hint" id="operator-operations"></p>
+            <div class="capture-actions capture-app-selection">
+              <button type="button" id="operator-start" class="btn-primary">Run worker experiment</button>
+              <button type="button" id="operator-cancel" class="btn-secondary" disabled>Cancel worker run</button>
+              <label for="operator-history">Saved runs</label><select id="operator-history"></select>
+              <button type="button" id="operator-load" class="btn-secondary">Open run</button>
+              <button type="button" id="operator-replay" class="btn-secondary">Rerun workload</button>
+            </div>
+            <div class="capture-actions capture-app-selection">
+              <label for="operator-baseline">Standard Linux run ID</label><input id="operator-baseline" maxlength="24">
+              <label for="operator-live-id">Cooperative run ID</label><input id="operator-live-id" maxlength="24">
+              <button type="button" id="operator-compare" class="btn-secondary">Compare measured runs</button>
+            </div>
+            <div id="operator-output" class="view-holder" aria-live="polite"></div>
+          </section>
+        </details>
+        <div id="capture-jobs" class="view-holder" aria-label="Captured workload"></div>
+        <div class="capture-footer">
+          <button type="button" class="btn-secondary" id="btn-capture-review" aria-controls="capture-review-details" disabled>Review Captured Tasks</button>
+          <div class="capture-conversion">
+            <label for="capture-tick-us">Microseconds per tick</label>
+            <input id="capture-tick-us" type="number" min="1" max="100000" step="1" value="1000">
+            <button type="button" class="btn-primary" id="btn-capture-import" disabled>Convert &amp; Import</button>
+          </div>
+        </div>
+        <p id="capture-draft-hint" class="panel-hint" hidden>In Task Editor, choose Edit Workload or New Workload to open a draft for import.</p>
+        <details id="capture-review-details" hidden>
+          <summary>Registered jobs and raw measurements</summary>
+          <pre class="report-pre" id="capture-review"></pre>
+        </details>
+      </section>
+
+      <div id="workload-editor">
+      <div id="capture-artifact" class="capture-artifact" hidden>
+        <strong id="capture-import-summary"></strong>
+        <a id="capture-download">Download measurements and conversion</a>
+      </div>
 
       <!-- Workflow state banner -->
 
@@ -136,41 +268,6 @@
         <li data-step="executing"><span class="workflow-step-index">04</span><span>EXECUTING</span></li>
         <li data-step="completed"><span class="workflow-step-index">05</span><span>COMPLETED</span></li>
       </ol>
-
-
-      <div class="configuration-strip">
-        <label for="workload-input-mode">Workload input</label>
-        <select id="workload-input-mode">
-          <option value="manual">Manual Task Creation</option>
-          <option value="capture">Linux Workload Capture</option>
-        </select>
-      </div>
-
-      <section class="panel" id="linux-capture" hidden aria-label="Linux workload capture">
-        <div class="section-heading">
-          <div>
-            <h2 class="panel-title">Linux Workload Capture</h2>
-            <p class="panel-hint">Start capture before launching registered jobs in Ubuntu. Stop and review the completed measurements before replacing the current draft.</p>
-          </div>
-        </div>
-        <div class="submission-actions">
-          <button type="button" class="btn-primary" id="btn-capture-start" disabled>Start Capture</button>
-          <button type="button" class="btn-secondary" id="btn-capture-stop" disabled>Stop Capture</button>
-          <button type="button" class="btn-secondary" id="btn-capture-review" disabled>Review Captured Tasks</button>
-          <button type="button" class="btn-secondary" id="btn-capture-demo" disabled>Run Demo Workloads</button>
-          <label for="capture-tick-us">Microseconds per tick</label>
-          <input id="capture-tick-us" type="number" min="1" max="100000" step="1" value="1000">
-          <button type="button" class="btn-primary" id="btn-capture-import" disabled>Convert &amp; Import</button>
-        </div>
-        <p id="capture-status" class="panel-hint" role="status"></p>
-        <p id="capture-error" class="panel-hint" role="alert" hidden></p>
-        <details id="capture-review-details" hidden>
-          <summary>Registered jobs and raw measurements</summary>
-          <pre class="report-pre" id="capture-review"></pre>
-        </details>
-      </section>
-      <p id="capture-artifact" class="panel-hint" hidden><a id="capture-download">Download the raw measurements and conversion record</a></p>
-
       <!-- Multi-task manager -->
 
       <div class="task-manager" id="task-manager">
@@ -390,6 +487,7 @@
         <div class="submission-experiment" id="submission-experiment" aria-live="polite"></div>
         <div class="form-errors" id="submission-errors" hidden aria-live="polite"></div>
       </section>
+      </div>
 
     </section>
 
@@ -1083,6 +1181,7 @@
   <script src="/assets/js/render.js"></script>
   <script src="/assets/js/benchmark.js"></script>
   <script src="/assets/js/reproducibility.js"></script>
+  <script src="/assets/js/live-work.js"></script>
   <script src="/assets/js/main.js"></script>
 
 </body>

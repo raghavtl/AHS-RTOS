@@ -13,21 +13,21 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .capture import CaptureError, CaptureStore
+from .capture import CaptureError, CaptureStore, process_stat
 from .cpu_trace import trace_cpu
+from .registry import ApplicationRegistry, configuration
 from .workloads import PROFILES, execute
 
 DEFAULT_PORT = 8081
 MAX_BODY = 8 * 1024 * 1024
 DEMO_PROFILES = tuple(PROFILES)
+PROFILE_ALIASES = {"python_cpu": "cpu", "io_task": "io"}
 
 
 def interrupt_worker(_signal, _frame):
@@ -43,51 +43,67 @@ def request(port, action, body=None, token=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    message = urllib.request.Request(f"http://127.0.0.1:{port}/capture/{action}",
-                                    json.dumps(body).encode() if body is not None else None,
-                                    headers=headers)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
-        with urllib.request.urlopen(message, timeout=10) as reply:
-            return json.load(reply)
-    except urllib.error.HTTPError as error:
-        reply = json.load(error)
-        raise CaptureError(reply.get("error", str(error))) from error
-    except urllib.error.URLError as error:
-        raise CaptureError(f"Capture service unavailable at port {port}: {error.reason}") from error
+        connection.request("GET" if body is None else "POST", f"/capture/{action}",
+                           None if body is None else json.dumps(body).encode(), headers)
+        reply = connection.getresponse()
+        result = json.load(reply)
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        raise CaptureError(f"Capture service unavailable at port {port}: {error}") from error
+    finally:
+        connection.close()
+    if reply.status != 200:
+        raise CaptureError(result.get("error", f"Capture request failed with HTTP {reply.status}"))
+    return result
 
 
 def run_jobs(args):
     token = (args.data_dir / "worker-token").read_text(encoding="ascii").strip()
     trace = os.environ.get("AHS_CAPTURE_IO_TRACE", "")
-    origin = 0
+    origin = None
     capture_id = os.environ.get("AHS_CAPTURE_SESSION")
     period = PROFILES[args.profile]["period_ms"] * 1_000_000
     if args.releases > 1 and period <= 0:
         raise CaptureError("Multiple releases require a profile with a configured period")
+    pid = os.getpid()
+    fields = process_stat(pid)
+    invocation = uuid.uuid4().hex
     for repetition in range(args.releases):
-        lease = request(args.port, "jobs/begin", {
-            "profile": args.profile, "launch_ns": time.monotonic_ns(), "pid": os.getpid(),
-            "io_trace": trace, "expected_capture_id": capture_id,
-            "cpu_trace": os.environ.get("AHS_CAPTURE_CPU_TRACE", ""),
-        }, token)
-        capture_id = lease["capture_id"]
+        scheduled = None
+        if origin is not None:
+            scheduled = origin + repetition * period
+            delay = scheduled - time.monotonic_ns()
+            if delay > 0:
+                time.sleep(delay / 1_000_000_000)
+        lease = None
         try:
-            if repetition:
-                delay = origin + repetition * period - time.monotonic_ns()
-                if delay > 0:
-                    time.sleep(delay / 1_000_000_000)
+            signals = signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGINT, signal.SIGTERM))
+            try:
+                lease = request(args.port, "jobs/begin", {
+                    "profile": args.profile, "launch_ns": time.monotonic_ns(), "pid": pid,
+                    "io_trace": trace, "expected_capture_id": capture_id,
+                    "cpu_trace": os.environ.get("AHS_CAPTURE_CPU_TRACE", ""),
+                    "pid_start_ticks": int(fields[19]) if len(fields) > 19 else None,
+                    "invocation": invocation, "release_index": repetition + 1, "release_count": args.releases,
+                    "scheduled_ns": scheduled,
+                }, token)
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, signals)
+            capture_id = lease["capture_id"]
             released = time.monotonic_ns()
-            if not repetition:
+            if origin is None:
                 origin = released
             measurement = execute(args.profile, args.data_dir)
             ended = request(args.port, "jobs/finish", {
                 **lease, "release_ns": released, "measurements": measurement,
             }, token)
         except (CaptureError, OSError, KeyboardInterrupt) as error:
-            try:
-                request(args.port, "jobs/finish", {**lease, "error": str(error) or "worker interrupted"}, token)
-            except (CaptureError, OSError) as report_error:
-                print(f"Capture could not record the worker failure: {report_error}", file=sys.stderr)
+            if lease is not None:
+                try:
+                    request(args.port, "jobs/finish", {**lease, "error": str(error) or "worker interrupted"}, token)
+                except (CaptureError, OSError) as report_error:
+                    print(f"Capture could not record the worker failure: {report_error}", file=sys.stderr)
             raise
         print(f"{args.profile} job {ended['id']} completed  "
               f"CPU {measurement['process_cpu_ns']/1_000_000:.3f} ms  "
@@ -130,9 +146,14 @@ def demo(args):
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, engine_port, store):
+    def __init__(self, port, engine_port, store, worker_control=False):
         self.engine_port = engine_port
         self.store = store
+        self.registry = ApplicationRegistry(store.directory)
+        self.controls = None
+        if worker_control:
+            from .controls import OperatorControls
+            self.controls = OperatorControls(store.directory, engine_port, self.registry, store)
         self.demo_lock = threading.Lock()
         self.demo_process = None
         super().__init__(("127.0.0.1", port), Handler)
@@ -218,9 +239,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "Could not read or save the capture"})
 
     def handle_capture(self, action):
+        if action.startswith("operator/"):
+            self.handle_operator(action.removeprefix("operator/"))
+            return
         if action == "status" and self.command == "GET":
             state = self.server.store.action("status", {})
+            for job in state["jobs"]:
+                if job["status"] == "running" and "pid_start_ticks" in job:
+                    fields = process_stat(job["pid"])
+                    job["linux_state"] = (fields[0].decode("ascii") if len(fields) > 19 and
+                                          int(fields[19]) == job["pid_start_ticks"] else None)
+                    if job["linux_state"] is not None and len(fields) > 21:
+                        job["sampled_rss_bytes"] = max(0, int(fields[21])) * os.sysconf("SC_PAGE_SIZE")
             self.send_json(200, {**state, "profiles": list(PROFILES)})
+            return
+        if action == "applications" and self.command == "GET":
+            self.send_json(200, {"applications": self.server.registry.list()})
             return
         if self.command == "GET" and action.startswith("artifacts/"):
             name = action.removeprefix("artifacts/")
@@ -256,6 +290,22 @@ class Handler(BaseHTTPRequestHandler):
                   else self.server.store.action(action, data))
         self.send_json(200, result)
 
+    def handle_operator(self, action):
+        controls = self.server.controls
+        if controls is None or self.command != "POST":
+            self.send_json(404, {"error": "Start the local gateway with --worker-control"})
+            return
+        if not controls.authorised(self.headers.get("Authorization", "")):
+            self.send_json(403, {"error": "Local operator key required"})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.send_json(415, {"error": "Operator requests require application/json"})
+            return
+        body = json.loads(self.read_body())
+        if not isinstance(body, dict):
+            raise CaptureError("Expected a JSON object")
+        self.send_json(200, controls.action(action, body, self.server.server_port))
+
     def forward(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.engine_port, timeout=120)
         body = self.read_body() if self.command == "POST" else None
@@ -290,18 +340,44 @@ def number(low, high):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for verb in ("serve", "run", "demo"):
+    for verb in ("serve", "run", "demo", "launch", "register", "list-apps", "run-app",
+                 "start", "stop", "status", "convert", "operator", "operator-key", "observe"):
         command = sub.add_parser(verb)
         command.add_argument("--port", type=number(1, 65535), default=DEFAULT_PORT)
         command.add_argument("--data-dir", type=Path, default=default_directory())
+        if verb == "register":
+            command.add_argument("manifest", type=Path, help="JSON configuration approved by the local user")
+        if verb == "run-app":
+            command.add_argument("application_id", help="ID of an application registered on this machine")
+        if verb == "convert":
+            command.add_argument("--tick-us", type=number(1, 100_000), default=1000)
         if verb == "serve":
             command.add_argument("--engine-port", type=number(1, 65535), default=8080)
+            command.add_argument("--worker-control", action="store_true",
+                                 help="enable authenticated loopback application and worker controls")
+        if verb == "operator":
+            command.add_argument("action", choices=("options", "start", "status", "list", "cancel", "result",
+                                                   "replay", "compare", "launch", "launch-profile", "terminate"))
+            command.add_argument("--request", type=Path, help="JSON request body")
+            command.add_argument("--id", dest="experiment", help="saved worker experiment ID")
+        if verb == "observe":
+            command.add_argument("pid", type=number(1, 2**31-1))
+            command.add_argument("--seconds", type=number(1, 15), default=3)
         if verb == "run":
-            command.add_argument("profile", choices=tuple(PROFILES))
+            command.add_argument("profile", choices=(*PROFILES, *PROFILE_ALIASES))
             command.add_argument("--releases", type=number(1, 20), default=1)
             tracing = command.add_mutually_exclusive_group()
             tracing.add_argument("--trace-io", action="store_true", help="save a task-scoped strace syscall trace")
             tracing.add_argument("--trace-cpu", action="store_true", help="save task-scoped perf switch events")
+        if verb == "launch":
+            command.add_argument("--name", help="display name (defaults to the executable basename)")
+            command.add_argument("--priority", type=number(0, 2**31-1), default=0)
+            command.add_argument("--deadline-ms", type=number(0, 2**31-1), default=0)
+            command.add_argument("--period-ms", type=number(0, 2**31-1), default=0)
+            command.add_argument("--criticality", choices=("unspecified", "soft", "hard"), default="unspecified")
+            command.add_argument("--releases", type=number(1, 20), default=1)
+            command.add_argument("--timeout", type=number(1, 100), default=30, help="seconds per release")
+            command.add_argument("argv", nargs=argparse.REMAINDER, metavar="-- PROGRAM [ARG ...]")
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
         parser.error("The workload collector must run in Linux or Ubuntu under WSL 2")
@@ -309,6 +385,7 @@ def main():
         if args.command == "serve":
             import fcntl
 
+            signal.signal(signal.SIGTERM, interrupt_worker)
             if args.port == args.engine_port:
                 raise CaptureError("The dashboard gateway and engine require different ports")
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -317,21 +394,57 @@ def main():
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as error:
                     raise CaptureError("A capture gateway already owns this data directory") from error
-                with Gateway(args.port, args.engine_port, CaptureStore(args.data_dir)) as server:
+                with Gateway(args.port, args.engine_port, CaptureStore(args.data_dir), args.worker_control) as server:
                     print(f"AHS-RTOS capture dashboard at http://127.0.0.1:{server.server_port}/", flush=True)
-                    server.serve_forever()
+                    try:
+                        server.serve_forever()
+                    finally:
+                        if server.controls:
+                            server.controls.close()
         elif args.command == "run":
+            args.profile = PROFILE_ALIASES.get(args.profile, args.profile)
             if args.trace_io:
                 return trace_jobs(args)
             if args.trace_cpu:
                 return trace_cpu(args)
             signal.signal(signal.SIGTERM, interrupt_worker)
             run_jobs(args)
+        elif args.command == "register":
+            registry = ApplicationRegistry(args.data_dir)
+            value = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
+            print(json.dumps(registry.register(value), indent=2))
+        elif args.command == "list-apps":
+            print(json.dumps(ApplicationRegistry(args.data_dir).list(), indent=2))
+        elif args.command in ("start", "stop", "status", "convert"):
+            body = None if args.command == "status" else {}
+            if args.command == "convert":
+                body["tick_us"] = args.tick_us
+            print(json.dumps(request(args.port, args.command, body), indent=2))
+        elif args.command in ("operator", "operator-key"):
+            key = json.loads((args.data_dir / "operator-key.json").read_text(encoding="utf-8"))
+            if args.command == "operator-key":
+                print(key)
+            else:
+                body = json.loads(args.request.read_text(encoding="utf-8-sig")) if args.request else {}
+                if args.experiment is not None and isinstance(body, dict):
+                    body["id"] = args.experiment
+                print(json.dumps(request(args.port, "operator/" + args.action, body, key), indent=2))
+        elif args.command == "observe":
+            from .controls import observe
+            print(json.dumps(observe(args.pid, args.seconds), indent=2))
+        elif args.command in ("launch", "run-app"):
+            from .launcher import launch_jobs
+
+            signal.signal(signal.SIGTERM, interrupt_worker)
+            registered = None
+            if args.command == "run-app":
+                registered = configuration(ApplicationRegistry(args.data_dir).load(args.application_id))
+            return launch_jobs(args, request, registered)
         else:
             return demo(args)
     except KeyboardInterrupt:
         return 130
-    except (CaptureError, OSError) as error:
+    except (CaptureError, OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         print(f"Capture: {error}", file=sys.stderr)
         return 1
     return 0

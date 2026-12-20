@@ -1904,6 +1904,8 @@ test("Results replay distinguishes a verified trace, legacy metrics and a mismat
 
 test("main accepts zero task attributes and executes the measured winner", async () => {
   const posted = [];
+  let pendingTrials = 0;
+  let peakTrials = 0;
   const page = loadMain((url, options) => {
     if (url === "/health") return okEnvelope({status: "ok"})();
     if (url === "/schedulers") return okEnvelope({schedulers: [
@@ -1931,7 +1933,12 @@ test("main accepts zero task attributes and executes the measured winner", async
           task_count: 1, response_count: 1, turnaround_sum: 2, waiting_sum: 0, response_sum: 0, max_response: 0},
         comparison_key: [0, 2, 0, 0, 2, 1], tie_break_priority: {fcfs: 0, edf: 1, adaptive: 2}[req.scheduler]};
     }
-    return okEnvelope(raw)();
+    if (url !== "/comparisons/run") return okEnvelope(raw)();
+    peakTrials = Math.max(peakTrials, ++pendingTrials);
+    return tick(5).then(() => {
+      pendingTrials--;
+      return okEnvelope(raw)();
+    });
   });
   await tick(50);
   global.window.__inlineWorkload = [{
@@ -1940,11 +1947,13 @@ test("main accepts zero task attributes and executes the measured winner", async
   }];
   page.elements.get("input-auto-scheduler").checked = true;
   page.submit();
-  await tick(100);
+  const finishBy = Date.now() + 3000;
+  while (!global.window.__lastAhsRaw && Date.now() < finishBy) await tick(10);
   assert.deepEqual(posted.map(([url, req]) => [url, req.scheduler]), [
     ["/workloads/classify", "fcfs"], ["/comparisons/run", "fcfs"], ["/comparisons/run", "edf"],
     ["/comparisons/run", "adaptive"], ["/experiments", "fcfs"]
   ]);
+  assert.strictEqual(peakTrials, 1, "measure each candidate without a burst of loopback requests");
   assert.strictEqual(global.window.AhsMain.comparisonState().rows.length, 3);
   assert.strictEqual(global.window.__lastAhsRaw.mode, "fcfs");
   assert.strictEqual(posted.at(-1)[1].workload.tasks[0].deadline, 0);
@@ -2494,6 +2503,7 @@ test(
       comparison.winner,
       "gedf"
     );
+    assert.strictEqual(comparison.selected, null, "a draft comparison has no recorded scheduler");
 
     assert.ok(
       comparison.reasons.length >= 1,
@@ -2828,6 +2838,39 @@ test("an incomplete comparison retains failed rows and withholds a winner", () =
   assert.strictEqual(result.winner, null);
   assert.strictEqual(result.rows.length, 3);
   assert.strictEqual(result.rows[2].evaluable, false);
+});
+
+test("measured ties report the deciding rule without changing the ranking", () => {
+  const model = loadModel();
+  const run = (scheduler, starts = 2, proof = false, tier = 0) => ({
+    scheduler,
+    raw: {
+      mode: scheduler,
+      workload: {task_count: 2},
+      execution: {
+        all_completed: true, total_time: 6, deadlines: {missed: 0},
+        selection_key: [0, 0, 0, 9, 3, 3, 6, starts],
+        comparison_key: [0, 9, 3, 3, 6, starts],
+        applicable_analytic_proof: proof, tie_break_priority: tier
+      }
+    }
+  });
+
+  const alphabetical = model.aggregateComparison([run("fcfs"), run("rr", 3), run("dqrr")]);
+  assert.strictEqual(alphabetical.winner, "dqrr");
+  assert.deepStrictEqual(alphabetical.measuredLeaders, ["dqrr", "fcfs"]);
+  assert.strictEqual(alphabetical.tieBreak, "policy ID order");
+  assert.match(alphabetical.reasons[0], /2 policies share the best measured key/);
+  const applicable = model.aggregateComparison([run("adaptive", 2, false, 1), run("fcfs")]);
+  assert.strictEqual(applicable.winner, "fcfs");
+  assert.strictEqual(applicable.tieBreak, "policy applicability");
+  const proof = model.aggregateComparison([run("dqrr"), run("edf", 2, true)]);
+  assert.strictEqual(proof.winner, "edf");
+  assert.strictEqual(proof.tieBreak, "applicable analytical proof");
+  const measured = model.aggregateComparison([run("dqrr", 3, true), run("fcfs")]);
+  assert.strictEqual(measured.winner, "fcfs");
+  assert.strictEqual(measured.tie, false);
+  assert.strictEqual(measured.tieBreak, null);
 });
 
 test(
@@ -3348,6 +3391,8 @@ test(
 class AnimatedStubElement
   extends StubElement {
 
+  get nodeType() { return 1; }
+
   getContext() {
     return {
       clearRect() {},
@@ -3471,6 +3516,72 @@ test(
     );
 
     env.clear();
+  }
+);
+
+test(
+  "Linux capture shows live job status and measured time before conversion",
+  () => {
+    const env = loadRenderForReplay();
+    try {
+      const capture = env.render.renderCaptureJobs([
+        {id: 1, profile: "cpu", pid: 101, status: "completed", release_ns: 1_000_000,
+          measurements: {process_cpu_ns: 1_250_000, completion_ns: 3_000_000}},
+        {id: 2, profile: "io", status: "running"},
+        {id: 3, profile: "mixed", status: "failed", error: "interrupted"}
+      ]);
+      const rows = capture.children[0].children[1].children;
+      const cells = row => row.children.map(cell => cell.textContent || cell.children[0].children[0].textContent);
+      assert.deepStrictEqual(cells(rows[0]), ["T1", "cpu", "completed", "1.250", "2.000", "101"]);
+      assert.deepStrictEqual(cells(rows[1]), ["T2", "io", "running", env.model.NA, env.model.NA, env.model.NA]);
+      assert.deepStrictEqual(cells(rows[2]), ["T3", "mixed", "failed", env.model.NA, env.model.NA, env.model.NA]);
+      assert.strictEqual(rows[2].children[2].children[0].children[1].textContent, "interrupted");
+    } finally {
+      env.clear();
+    }
+  }
+);
+
+test(
+  "Linux capture shows actual application identity and unavailable block I/O wait",
+  () => {
+    const env = loadRenderForReplay();
+    try {
+      const capture = env.render.renderCaptureJobs([{
+        id: 4, profile: "command", application: {name: "Compress", program: "gzip"}, pid: 123,
+        status: "completed", release_ns: 1_000_000, measurements: {
+          process_cpu_ns: 4_000_000, completion_ns: 6_000_000,
+          io_counters: {rchar: 512, wchar: 64}, block_io_wait_ns: null
+        }
+      }]);
+      const cells = capture.children[0].children[1].children[0].children;
+      assert.strictEqual(cells[0].textContent, "T4");
+      assert.strictEqual(cells[5].textContent, "123");
+      assert.deepStrictEqual(cells[1].children[0].children.map(node => node.textContent), [
+        "Compress", "gzip", "Read 512 B · wrote 64 B (syscall counters)", "Block I/O wait unavailable",
+        "Average CPU use 80.0% of one core"
+      ]);
+    } finally {
+      env.clear();
+    }
+  }
+);
+
+test(
+  "Analysis keeps the executed scheduler visible while other policies are measured",
+  () => {
+    const env = loadRenderForReplay();
+    try {
+      const raw = referenceResponse();
+      const selected = "gedf";
+      const section = env.render.renderSchedulerAnalysis({raw, selectedScheduler: selected}, true);
+      const descendants = node => [node, ...node.children.flatMap(descendants)];
+      const labels = descendants(section).filter(node => node.className === "report-tag ok");
+      assert.deepStrictEqual(labels.map(node => node.textContent),
+        [env.model.schedulerLabel(selected) + " · Selected"]);
+    } finally {
+      env.clear();
+    }
   }
 );
 

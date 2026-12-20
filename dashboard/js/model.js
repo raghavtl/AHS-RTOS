@@ -4883,12 +4883,23 @@
       });
       var leader = ordered[0];
       var peers = ordered.filter(function (row) { return compareRank(measuredCost(row), measuredCost(leader)) === 0; });
-      reasons.push(schedulerLabel(leader.scheduler) + " led with key [" + measuredCost(leader).join(", ") + "].");
-      reasons.push(rankingExplanation(leader, ordered[peers.length]));
+      var tieBreak = null;
       if (peers.length > 1) {
-        reasons.push("Equal measurements resolved by applicable analytical proof, policy applicability, then policy ID.");
+        var sameProof = peers.filter(function (row) { return row.analyticProof === leader.analyticProof; });
+        var sameTier = sameProof.filter(function (row) { return row.tier === leader.tier; });
+        tieBreak = sameProof.length === 1 ? "applicable analytical proof" :
+          sameTier.length === 1 ? "policy applicability" : "policy ID order";
+        reasons.push(peers.length + " policies share the best measured key. " +
+          schedulerLabel(leader.scheduler) + " wins the tie by " + tieBreak + ".");
+      } else {
+        reasons.push(schedulerLabel(leader.scheduler) + " has the lowest measured key.");
       }
-      return {rows: rows, winner: leader.scheduler, tie: peers.length > 1, reasons: reasons};
+      reasons.push("Measured key [" + measuredCost(leader).join(", ") + "]. " +
+        rankingExplanation(leader, ordered[peers.length]));
+      return {
+        rows: rows, winner: leader.scheduler, tie: peers.length > 1, tieBreak: tieBreak,
+        measuredLeaders: peers.map(function (row) { return row.scheduler; }), reasons: reasons
+      };
     }
 
     if (evaluated.length < 2) {

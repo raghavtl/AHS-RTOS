@@ -107,6 +107,8 @@ def io_work(measure, data_dir, blocks):
 
 
 def execute(profile, data_dir):
+    import resource
+
     measured = Measurements()
     start = time.monotonic_ns()
     cpu_start = time.process_time_ns()
@@ -124,4 +126,5 @@ def execute(profile, data_dir):
     return {
         "start_ns": start, "completion_ns": time.monotonic_ns(),
         "process_cpu_ns": cpu_end - cpu_start, "stages": measured.stages,
+        "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     }

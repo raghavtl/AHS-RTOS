@@ -89,7 +89,10 @@ def row_for(document: Optional[Dict[str, Any]],
     if document is None:
         return row
     execution = document["execution"]
-    if not execution.get("skipped"):
+    if execution.get("skipped"):
+        row["skipped"] = "True"
+        row["skip_reason"] = execution.get("reason") or skip_reason
+    else:
         row.update({
             "total_time": str(execution["total_time"]),
             "cpu_busy_time": str(execution["cpu_busy_time"]),

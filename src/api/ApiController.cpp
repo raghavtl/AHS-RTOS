@@ -5,11 +5,14 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../application/SchedulerNames.h"
+#include "../application/ExperimentValidator.h"
+#include "../application/adapters/WorkloadAdapter.h"
 #include "../application/adapters/SchedulerAdapter.h"
 #include "../benchmark/BenchmarkComparison.h"
 #include "../benchmark/BenchmarkExporter.h"
@@ -74,6 +77,98 @@ HttpResponse methodNotAllowed(const std::string& allow) {
     return response;
 }
 
+HttpResponse dispatchCheckpoint(const JsonValue& document, const RequestMapper& mapper) {
+    const auto invalid = [](const std::string& message) {
+        return errorResponse(makeApiError(400, "invalid_dispatch", "validation", message, ""));
+    };
+    const auto* request = document.find("request");
+    const auto* ready = document.find("ready");
+    const auto* core = document.find("worker");
+    if (!request || !ready || !ready->asArray() || ready->size() == 0 || ready->size() > 128 ||
+        !core || !core->asInteger() || *core->asInteger() < 0) {
+        return invalid("Supply a request, worker index and nonempty ready queue.");
+    }
+    ApiError error;
+    const auto model = mapper.map(*request, error);
+    if (!model) return errorResponse(error);
+    if (model->workload.file || model->workload.tasks.size() > 128 ||
+        static_cast<std::size_t>(*core->asInteger()) >= model->coreCount ||
+        !app::ExperimentValidator{}.validate(*model).valid) {
+        return invalid("Dispatch requires a valid bounded inline workload and worker index.");
+    }
+    auto loaded = app::WorkloadAdapter{}.fromTasks(model->workload.tasks);
+    if (loaded.failed) return invalid("Unable to load the dispatch workload.");
+    auto plan = app::SchedulerAdapter{}.build(loaded.workload, *model);
+    if (!plan.scheduler) return invalid("Policy could not dispatch this workload.");
+    const auto index = static_cast<std::size_t>(*core->asInteger());
+    std::vector<Task> tasks;
+    std::set<int> seen;
+    tasks.reserve(ready->size());
+    for (const auto& entry : *ready->asArray()) {
+        const auto id = entry.find("id");
+        const auto remaining = entry.find("remaining");
+        const auto ioRemaining = entry.find("io_remaining");
+        const auto since = entry.find("ready_time");
+        if (!id || !id->asInteger() || !remaining || !remaining->asInteger() ||
+            *id->asInteger() <= 0 || *id->asInteger() > std::numeric_limits<int>::max() ||
+            *remaining->asInteger() <= 0 || *remaining->asInteger() > 1000000 ||
+            (ioRemaining && (!ioRemaining->asInteger() || *ioRemaining->asInteger() < 0 ||
+                             *ioRemaining->asInteger() > 1000000)) ||
+            !since || !since->asInteger() || *since->asInteger() < 0 ||
+            *since->asInteger() > std::numeric_limits<int>::max()) {
+            return invalid("A ready entry must include id, remaining and ready_time.");
+        }
+        const int identifier = static_cast<int>(*id->asInteger());
+        const auto source = std::find_if(loaded.workload.begin(), loaded.workload.end(),
+            [identifier](const Task& task) { return task.getId() == identifier; });
+        if (source == loaded.workload.end() || !seen.insert(identifier).second ||
+            *since->asInteger() < source->getArrivalTime()) {
+            return invalid("Ready entries must refer to unique released tasks.");
+        }
+        Task task(identifier, source->getArrivalTime(), source->getPriority(), source->getDeadline(),
+                  source->getPeriod(), source->getWcet(), source->getCriticality());
+        task.addPhase(PhaseType::CPU, static_cast<int>(*remaining->asInteger()));
+        if (ioRemaining && *ioRemaining->asInteger() > 0) {
+            task.addPhase(PhaseType::IO, static_cast<int>(*ioRemaining->asInteger()));
+        }
+        task.setState(TaskState::READY);
+        task.setReadyTime(static_cast<int>(*since->asInteger()));
+        tasks.push_back(std::move(task));
+    }
+    std::vector<const Task*> eligible;
+    for (const auto& task : tasks) {
+        eligible.push_back(&task);
+        plan.scheduler->onTaskReady(&task);
+    }
+    const Task* selected = plan.scheduler->selectNextTaskForCore(eligible, index);
+    if (!selected) return invalid("The policy did not select an eligible task.");
+    if (const auto* active = document.find("running")) {
+        const auto id = active->asInteger();
+        const auto running = std::find_if(eligible.begin(), eligible.end(),
+            [id](const Task* task) { return id && task->getId() == *id; });
+        if (running == eligible.end()) return invalid("The running task must appear in the ready snapshot.");
+        const auto currentRank = plan.scheduler->preemptionRank(**running, index);
+        const auto selectedRank = plan.scheduler->preemptionRank(*selected, index);
+        // The engine keeps the running task on equal or inapplicable ranks.
+        if (!currentRank || !selectedRank || *selectedRank >= *currentRank) selected = *running;
+    }
+    // The selected task remains READY and participates in the dynamic median.
+    const int quantum = plan.scheduler->dispatchQuantum(index, eligible);
+    auto result = JsonValue::makeObject();
+    result.put("task", JsonValue::makeInteger(selected->getId()));
+    result.put("quantum", JsonValue::makeInteger(quantum));
+    const auto dispatchPolicy = plan.scheduler->activeDispatchPolicy(index);
+    result.put("effective_policy", JsonValue::makeString(
+        dispatchPolicy.empty() ? plan.scheduler->policyNameForCore(index) : dispatchPolicy));
+    result.put("checkpoint_preemption",
+               JsonValue::makeBoolean(plan.scheduler->preemptionRank(*selected, index).has_value()));
+    HttpResponse response;
+    response.status = 200;
+    response.headers["Content-Type"] = kJsonContentType;
+    response.body = result.serialize();
+    return response;
+}
+
 } // namespace
 
 ApiController::ApiController(const ahs::app::ExperimentService& service,
@@ -102,7 +197,7 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
             return dashboardAsset(request);
         }
         if (request.target == "/experiments" || request.target == "/comparisons/run" ||
-            request.target == "/workloads/classify") {
+            request.target == "/workloads/classify" || request.target == "/schedulers/dispatch") {
             return methodNotAllowed("POST");
         }
         if (request.target == "/experiments/list") {
@@ -169,7 +264,7 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
         }
     } else if (request.method == HttpMethod::POST) {
         if (request.target == "/experiments" || request.target == "/comparisons/run" ||
-            request.target == "/workloads/classify") {
+            request.target == "/workloads/classify" || request.target == "/schedulers/dispatch") {
             return handleExperiment(request);
         }
         if (request.target == "/experiments/validate") {
@@ -239,7 +334,7 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
             return methodNotAllowed("GET");
         }
         if (request.target == "/experiments" || request.target == "/comparisons/run" ||
-            request.target == "/workloads/classify") {
+            request.target == "/workloads/classify" || request.target == "/schedulers/dispatch") {
             return methodNotAllowed("POST");
         }
         if (request.target == "/experiments/list") {
@@ -305,6 +400,8 @@ HttpResponse ApiController::handleExperiment(
                 parseError.message + ".",
             ""));
     }
+
+    if (request.target == "/schedulers/dispatch") return dispatchCheckpoint(document, mapper_);
 
     ApiError error;
     const auto* workload = document.find("workload");

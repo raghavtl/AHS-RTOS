@@ -3838,3 +3838,8 @@ input[type="number"]:focus {
 .suitability-unsuitable { color: var(--text-dim); }
 
 .empty-note { padding:20px; text-align:center; color: var(--text-dim); font-size:0.82rem; border:1px dashed var(--border); border-radius:6px; }
+
+#input-quantum[hidden] { display: none; }
+.policy-selected { color: #087443; font-weight: 700; }
+.policy-other { color: #ad3035; font-weight: 600; }
+.timeline-seg.busy { overflow: hidden; text-align: center; }

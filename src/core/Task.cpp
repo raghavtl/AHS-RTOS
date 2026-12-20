@@ -4,7 +4,7 @@
 namespace ahs {
 
 Task::Task(int id, int arrivalTime, int priority, int deadline, int period, int wcet)
-    : id_(id), arrival_(arrivalTime), priority_(priority), deadline_(deadline), period_(period), wcet_(wcet),
+    : id_(id), arrival_(arrivalTime), readyTime_(arrivalTime), priority_(priority), deadline_(deadline), period_(period), wcet_(wcet),
       state_(TaskState::NEW), currentIndex_(0), executed_(false), immutableCompleted_(false) {
     if (id < 0) throw std::invalid_argument("id must be non-negative");
     if (arrivalTime < 0) throw std::invalid_argument("arrival must be non-negative");

@@ -1,1 +1,1 @@
-scheduler=edf;coreCount=1;quantum=null;workloadFile=null;workloadTasks=[id=5;arrival=0;priority=3;deadline=20;period=20;wcet=5;phases=[cpu:5],id=6;arrival=1;priority=4;deadline=15;period=15;wcet=3;phases=[cpu:3]];experimentName=CHALLENGE_FRESH_EXP;description=;metadata={};seed=null;repetition=null;
+scheduler=edf;coreCount=4;quantum=null;workloadFile=null;workloadTasks=[];experimentName=;description=;metadata={};seed=null;repetition=null;

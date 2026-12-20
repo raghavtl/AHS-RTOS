@@ -1,5 +1,7 @@
 #include "ExecutionResult.h"
 
+#include <limits>
+
 #include <stdexcept>
 
 namespace ahs {
@@ -67,12 +69,31 @@ bool ExecutionResult::allCompleted() const noexcept {
     return completionTimes_.size() == taskCount_;
 }
 
+std::optional<TaskLatency> ExecutionResult::taskLatency(const Task& task) const {
+    const auto completion = completionTime(task.getId());
+    if (!completion) return std::nullopt;
+
+    TaskLatency metrics{*completion, *completion - task.getArrivalTime(), 0, {}, {}};
+    long long service = 0;
+    for (const Phase& phase : task.getPhases()) service += phase.duration;
+    // I/O delays progress concurrently with other tasks and have no device queue.
+    metrics.readyWaiting = static_cast<int>(metrics.turnaround - service);
+    const auto start = firstCpuStarts_.find(task.getId());
+    if (start != firstCpuStarts_.end()) {
+        metrics.firstCpuStart = start->second;
+        metrics.response = start->second - task.getArrivalTime();
+    }
+    return metrics;
+}
+
 void ExecutionResult::setTaskCount(std::size_t count) {
     taskCount_ = count;
 }
 
 void ExecutionResult::setCoreCount(std::size_t count) {
     coreCount_ = count;
+    perCoreQuantum_.assign(count, 0);
+    perCorePolicy_.resize(count);
     perCoreBusy_.assign(count, 0);
     perCoreIdle_.assign(count, 0);
     perCoreMigrations_.assign(count, 0);
@@ -88,10 +109,16 @@ void ExecutionResult::setTotalTime(int time) {
 }
 
 void ExecutionResult::addCpuBusyTime(int time) {
+    if (time > std::numeric_limits<int>::max() - cpuBusyTime_) {
+        throw std::overflow_error("aggregate CPU busy time exceeds the supported integer range");
+    }
     cpuBusyTime_ += time;
 }
 
 void ExecutionResult::addCpuIdleTime(int time) {
+    if (time > std::numeric_limits<int>::max() - cpuIdleTime_) {
+        throw std::overflow_error("aggregate CPU idle time exceeds the supported integer range");
+    }
     cpuIdleTime_ += time;
 }
 

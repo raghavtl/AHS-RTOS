@@ -22,6 +22,7 @@ namespace ahs {
  */
 class RMScheduler : public Scheduler {
 public:
+    std::optional<long long> preemptionRank(const Task& task, std::size_t) const override;
     [[nodiscard]] std::string name() const override;
     [[nodiscard]] const Task* selectNextTask(
         const std::vector<const Task*>& eligibleTasks) const override;

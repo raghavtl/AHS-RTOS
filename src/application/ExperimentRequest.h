@@ -39,10 +39,9 @@ struct TaskSpec {
     std::vector<PhaseSpec> phases;
 };
 
-// Workload input: a `.txt` workload file OR an inline task listing. Exactly
-// one of the two must be supplied; an explicitly empty inline listing (no
-// file, no tasks) is a valid empty workload and is never substituted with
-// the default workload.
+// Workload input: a `.txt` workload file OR an inline task listing. When
+// neither file nor tasks are supplied, the workload is explicitly empty and
+// is never substituted with the default workload.
 struct WorkloadSpec {
     std::optional<std::string> file;
     std::vector<TaskSpec> tasks;
@@ -52,8 +51,8 @@ struct ExperimentRequest {
     WorkloadSpec workload;
 
     // One of the supported scheduler identifiers:
-    //   lowestid, fcfs, sjf, priority, rr, rr4, edf, rm,
-    //   adaptive, hybrid, phase13, phase14, phase15, phase16, phase17
+    //   fcfs, sjf, priority, rr, rr4, edf, rm
+    // Compatibility-only engine identifiers remain accepted by the engine.
     std::string scheduler;
 
     // Number of simulated cores, 1..kMaxSimulatedCores (64).

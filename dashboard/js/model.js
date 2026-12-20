@@ -732,6 +732,7 @@
           safeObject(core);
 
         return {
+          policy: str(core, "policy"),
           core:
             num(
               core,
@@ -869,7 +870,22 @@
         raw
       );
 
+    var active = new Map();
+    var intervals = [];
+    events.events.forEach(function (event) {
+      if (event.core == null || event.time == null) return;
+      if (event.type === "CPU") active.set(event.core, event);
+      if (event.type === "CPU_COMPLETED" || event.type === "PREEMPTED") {
+        var start = active.get(event.core);
+        if (start && start.taskId === event.taskId && start.time < event.time) {
+          intervals.push({core: event.core, task: event.taskId, start: start.time, end: event.time});
+        }
+        active.delete(event.core);
+      }
+    });
+
     return {
+      intervals: intervals,
       totalTime:
         num(
           execution,
@@ -1712,12 +1728,10 @@
         execution.deadlines
       );
 
+    var assessedCount = num(deadlines, "assessed_count");
     return {
-      allMet:
-        bool(
-          deadlines,
-          "all_met"
-        ),
+      assessedCount: assessedCount,
+      allMet: assessedCount === 0 ? null : bool(deadlines, "all_met"),
 
       metCount:
         num(
@@ -2042,6 +2056,12 @@
    * ---------------------------------------------------------------
    */
 
+  function coreQuanta(execution) {
+    return arr(execution, "per_core").filter(function (core) {
+      return core.quantum > 0;
+    }).map(function (core) { return "core " + core.core + " = " + core.quantum; }).join(", ");
+  }
+
   function normalizeScheduling(raw) {
     var execution =
       safeObject(
@@ -2064,6 +2084,8 @@
       );
 
     return {
+      queueStatsRecorded: queue.mode === "global",
+      coreQuanta: coreQuanta(execution),
       scheduler:
         str(
           raw,
@@ -2153,7 +2175,10 @@
         execution.event_counts
       );
 
+    var trace = normalizeExecutionEvents(raw);
     return {
+      queueMode: str(execution, "queue", "mode"),
+      movements: trace.events.filter(function (e) { return e.type === "STOLEN" || e.type === "MIGRATED"; }),
       totals: {
         migrations:
           num(
@@ -2217,57 +2242,27 @@
         raw
       );
 
-    var authoritative =
-      null;
-
-    /*
-     * Prefer G-EDF for multicore analysis.
-     * This is selection of an existing analyzer result,
-     * not a new schedulability calculation.
-     */
-
-    if (
-      analysis.gedf &&
-      analysis.gedf.valid === true
-    ) {
-      authoritative =
-        analysis.gedf;
-    } else if (
-      analysis.edf &&
-      analysis.edf.valid === true
-    ) {
-      authoritative =
-        analysis.edf;
-    } else if (
-      analysis.rm &&
-      analysis.rm.valid === true
-    ) {
-      authoritative =
-        analysis.rm;
-    } else if (
-      analysis.gedf
-    ) {
-      authoritative =
-        analysis.gedf;
-    } else if (
-      analysis.edf
-    ) {
-      authoritative =
-        analysis.edf;
-    } else {
-      authoritative =
-        analysis.rm;
+    var policy = (str(raw, "scheduler") || "").toLowerCase();
+    var mode = (str(raw, "mode") || "").toLowerCase();
+    if (policy === "hybrid") {
+      policy = (str(raw, "hybrid", "selected_policy") || "").toLowerCase();
     }
 
-    authoritative =
-      authoritative ||
-      {
-        status:
-          NA,
+    var authoritative = null;
+    if (["gedf", "g-edf", "global-edf", "phase16", "phase17"].indexOf(mode) !== -1 ||
+        ["gedf", "g-edf", "global-edf", "phase16", "phase17"].indexOf(policy) !== -1) {
+      authoritative = analysis.gedf;
+    } else if ((num(raw, "core_count") || 1) === 1) {
+      if (policy === "rm" || policy === "rate monotonic") {
+        authoritative = analysis.rm;
+      } else if (policy === "edf") {
+        authoritative = analysis.edf;
+      }
+    }
 
-        reason:
-          NA
-      };
+    if (!authoritative) {
+      authoritative = { status: NA, reason: "See the observed execution results for this policy." };
+    }
 
     var verdict =
       authoritative.status;
@@ -2278,8 +2273,9 @@
     var statusName =
       "unknown";
 
-    var verdictLabel =
-      "INCONCLUSIVE";
+    var verdictLabel = authoritative.status === NA
+      ? "ANALYSIS NOT AVAILABLE"
+      : "INCONCLUSIVE";
 
     if (
       overview.executionSkipped
@@ -2341,140 +2337,43 @@
         "INVALID INPUT";
     }
 
+    var execution = safeObject(raw.execution);
+    var completedCount = isObject(execution.completions) ? Object.keys(execution.completions).length : null;
+    var completionsReported = num(execution, "event_counts", "COMPLETED");
     var checks = [
       {
-        label:
-          "Executed tasks match workload task count",
-
-        valid:
-          !isObject(
-            raw.execution
-          ) ||
-          num(
-            raw,
-            "workload",
-            "task_count"
-          ) === null ||
-          (
-            (
-              num(
-                raw,
-                "execution",
-                "event_counts",
-                "COMPLETED"
-              ) || 0
-            ) <=
-            (
-              num(
-                raw,
-                "workload",
-                "task_count"
-              ) || 0
-            )
-          )
+        label: "Completion tally matches the trace and workload",
+        valid: completedCount === null || overview.taskCount === null ||
+          ((completionsReported === null || completionsReported === completedCount) &&
+            completedCount <= overview.taskCount &&
+            overview.allCompleted === (completedCount === overview.taskCount))
       },
-
       {
-        label:
-          "Per-core busy + idle equals total time",
-
-        valid:
-          !(
-            overview.totalTime !==
-              null &&
-            overview.totalTime >
-              0
-          ) ||
-          cores.every(
-            function (core) {
-              return (
-                core.busy !== null &&
-                core.idle !== null &&
-                (
-                  core.busy +
-                  core.idle
-                ) ===
-                  overview.totalTime
-              );
-            }
-          )
+        label: "Per-core busy + idle equals total time",
+        valid: overview.totalTime === null || cores.every(function (core) {
+          return core.busy !== null && core.idle !== null &&
+            core.busy + core.idle === overview.totalTime;
+        })
       },
-
       {
-        label:
-          "Deadline accounting is consistent",
-
-        valid:
-          !isObject(
-            raw.execution
-          ) ||
-          (
-            (
-              num(
-                raw,
-                "execution",
-                "deadlines",
-                "met_count"
-              ) || 0
-            ) +
-            (
-              num(
-                raw,
-                "execution",
-                "deadlines",
-                "missed"
-              ) || 0
-            ) ===
-            (
-              num(
-                raw,
-                "workload",
-                "task_count"
-              ) || 0
-            )
-          )
+        label: "Deadline accounting is consistent",
+        valid: deadlines.metCount === null || deadlines.missed === null ||
+          deadlines.metCount + deadlines.missed ===
+            (deadlines.assessedCount === null ? deadlines.tasks.length : deadlines.assessedCount)
       },
-
       {
-        label:
-          "Migration and steal totals match per-core sums",
-
-        valid:
-          !isObject(
-            raw.execution
-          ) ||
-          overview.migrations === null ||
-          cores.reduce(
-            function (
-              sum,
-              core
-            ) {
-              return (
-                sum +
-                (
-                  core.migrations ||
-                  0
-                )
-              );
-            },
-            0
-          ) ===
-            overview.migrations
+        label: "Migration and steal totals match per-core sums",
+        valid: ["migrations", "steals"].every(function (key) {
+          return overview[key] === null || cores.reduce(function (sum, core) {
+            return sum + (core[key] || 0);
+          }, 0) === overview[key];
+        })
       },
-
       {
-        label:
-          "Capacity utilization is within [0, 1]",
-
-        valid:
-          overview.capacityUtilization ===
-            null ||
-          (
-            overview.capacityUtilization >=
-              0 &&
-            overview.capacityUtilization <=
-              1
-          )
+        label: "Capacity utilization matches busy and elapsed ticks",
+        valid: overview.capacityUtilization === null || overview.cpuBusyTime === null ||
+          overview.cores === null || overview.totalTime === null ||
+          matchesEngineRatio(overview.capacityUtilization, overview.cpuBusyTime, overview.cores * overview.totalTime)
       }
     ];
 
@@ -2494,8 +2393,9 @@
       allCompleted:
         overview.allCompleted,
 
-      completedCount:
-        overview.taskCount,
+      completedCount: completedCount,
+      capacityUtilization: overview.capacityUtilization,
+      steals: overview.steals,
 
       totalTime:
         overview.totalTime,
@@ -2534,17 +2434,13 @@
    */
 
   var SCHEDULER_CATALOG = [
-    { id: "lowestid", name: "Lowest-ID" },
     { id: "fcfs", name: "FCFS" },
     { id: "sjf", name: "SJF" },
     { id: "priority", name: "Priority" },
     { id: "rr", name: "Round Robin" },
     { id: "rr4", name: "Round Robin (Q=4)" },
     { id: "edf", name: "EDF" },
-    { id: "rm", name: "Rate Monotonic" },
-    { id: "adaptive", name: "Adaptive" },
-    { id: "hybrid", name: "Hybrid" },
-    { id: "gedf", name: "G-EDF" }
+    { id: "rm", name: "Rate Monotonic" }
   ];
 
   var SCHEDULER_IDS = SCHEDULER_CATALOG.map(
@@ -2672,6 +2568,203 @@
 
   /*
    * ---------------------------------------------------------------
+   * PHASE STRING PARSER AND PRETTY-PRINTER
+   * ---------------------------------------------------------------
+   *
+   * Parse phase strings in format "CPU:5,IO:3,CPU:5" and format
+   * phase objects back to display strings.
+   *
+   * Requirements: 20.1, 20.2, 20.3, 20.4, 20.5, 20.6
+   */
+
+  /**
+   * Parse a phase string into structured phase objects.
+   *
+   * Format: "CPU:5,IO:3,CPU:5" or "cpu:5,io:3"
+   *
+   * @param {string} phaseString - The comma-separated phase string
+   * @returns {Object} { valid: boolean, phases: Array, errors: Array }
+   */
+  function parsePhaseString(phaseString) {
+    if (typeof phaseString !== "string") {
+      return {
+        valid: false,
+        phases: [],
+        errors: ["Phase input must be a string"]
+      };
+    }
+
+    // Trim whitespace
+    phaseString = phaseString.trim();
+
+    // Empty string returns empty valid result
+    if (phaseString.length === 0) {
+      return {
+        valid: true,
+        phases: [],
+        errors: []
+      };
+    }
+
+    var phases = [];
+    var errors = [];
+    var parts = phaseString.split(",");
+
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i].trim();
+
+      if (part.length === 0) {
+        errors.push("Empty phase at position " + (i + 1));
+        continue;
+      }
+
+      var colonIndex = part.indexOf(":");
+
+      if (colonIndex === -1) {
+        errors.push("Phase at position " + (i + 1) + " missing ':' separator (expected format: TYPE:DURATION)");
+        continue;
+      }
+
+      var type = part.substring(0, colonIndex).trim().toUpperCase();
+      var durationStr = part.substring(colonIndex + 1).trim();
+
+      // Validate type
+      if (type !== "CPU" && type !== "IO") {
+        errors.push("Phase at position " + (i + 1) + " has invalid type '" + type + "' (must be CPU or IO)");
+        continue;
+      }
+
+      // Validate duration
+      var duration = parseInt(durationStr, 10);
+
+      if (isNaN(duration) || !isFinite(duration) || duration < 1 || String(duration) !== durationStr) {
+        errors.push("Phase at position " + (i + 1) + " has invalid duration '" + durationStr + "' (must be a positive integer)");
+        continue;
+      }
+
+      phases.push({
+        type: type,
+        duration: duration
+      });
+    }
+
+    return {
+      valid: errors.length === 0,
+      phases: phases,
+      errors: errors
+    };
+  }
+
+  /**
+   * Format phase objects back into display string.
+   *
+   * @param {Array} phases - Array of phase objects with type and duration
+   * @returns {string} Formatted phase string like "CPU:5,IO:3,CPU:5"
+   */
+  function formatPhaseArray(phases) {
+    if (!Array.isArray(phases)) {
+      return "";
+    }
+
+    var parts = [];
+
+    for (var i = 0; i < phases.length; i++) {
+      var phase = safeObject(phases[i]);
+      var type = str(phase, "type");
+      var duration = num(phase, "duration");
+
+      if (type !== null && duration !== null) {
+        parts.push(type.toUpperCase() + ":" + duration);
+      }
+    }
+
+    return parts.join(",");
+  }
+
+  /**
+   * Validate a task definition object.
+   *
+   * @param {Object} task - Task object with id, arrival, deadline, period, priority, phases
+   * @param {number} index - Task index for error messages (optional)
+   * @returns {Object} { valid: boolean, errors: Array }
+   */
+  function validateTaskDefinition(task, index) {
+    task = safeObject(task);
+    var errors = [];
+    var fieldPrefix = index !== undefined ? "task[" + index + "]" : "task";
+
+    function addError(field, message) {
+      errors.push({
+        field: fieldPrefix + "." + field,
+        message: message
+      });
+    }
+
+    // Validate task ID
+    var id = task.id;
+    if (typeof id !== "number" || !isFinite(id) || id > 2147483647 || Math.floor(id) !== id || id < 0) {
+      addError("id", "Task ID must be a non-negative integer");
+    }
+
+    // Validate arrival time
+    var arrival = task.arrival;
+    if (typeof arrival !== "number" || !isFinite(arrival) || arrival > 2147483647 || Math.floor(arrival) !== arrival || arrival < 0) {
+      addError("arrival", "Arrival time must be a non-negative integer");
+    }
+
+    // Validate deadline
+    var deadline = task.deadline;
+    if (typeof deadline !== "number" || !isFinite(deadline) || deadline > 2147483647 || Math.floor(deadline) !== deadline || deadline < 0) {
+      addError("deadline", "Deadline must be a non-negative integer");
+    }
+
+    // Validate period
+    var period = task.period;
+    if (typeof period !== "number" || !isFinite(period) || period > 2147483647 || Math.floor(period) !== period || period < 0) {
+      addError("period", "Period must be a non-negative integer");
+    }
+
+    if (task.wcet !== undefined && (!Number.isInteger(task.wcet) || task.wcet < 0 || task.wcet > 2147483647)) {
+      addError("wcet", "WCET must be a non-negative integer.");
+    }
+
+    // Validate priority
+    var priority = task.priority;
+    if (typeof priority !== "number" || !isFinite(priority) || priority > 2147483647 || Math.floor(priority) !== priority || priority < 0) {
+      addError("priority", "Priority must be a non-negative integer");
+    }
+
+    // Validate phases
+    if (!Array.isArray(task.phases) || task.phases.length === 0) {
+      addError("phases", "Task must have at least one execution phase");
+    } else {
+      for (var i = 0; i < task.phases.length; i++) {
+        var phase = safeObject(task.phases[i]);
+        var type = phase.type;
+        var duration = phase.duration;
+
+        if (typeof type !== "string") {
+          addError("phases[" + i + "].type", "Phase type must be a string");
+        } else if (type.toUpperCase() !== "CPU" && type.toUpperCase() !== "IO") {
+          addError("phases[" + i + "].type", "Phase type must be 'CPU' or 'IO'");
+
+        }
+
+        if (typeof duration !== "number" || !isFinite(duration) || duration > 2147483647 || Math.floor(duration) !== duration || duration < 1) {
+          addError("phases[" + i + "].duration", "Phase duration must be a positive integer");
+        }
+      }
+
+    }
+
+    return {
+      valid: errors.length === 0,
+      errors: errors
+    };
+  }
+
+  /*
+   * ---------------------------------------------------------------
    * REQUEST VALIDATION (CLIENT SIDE)
    * ---------------------------------------------------------------
    *
@@ -2688,6 +2781,116 @@
       Math.floor(value) === value &&
       value >= 0
     );
+  }
+
+  /*
+   * ---------------------------------------------------------------
+   * WORKLOAD SUMMARY CALCULATOR
+   * ---------------------------------------------------------------
+   *
+   * Calculates aggregate metrics from an array of task definitions.
+   *
+   * Requirements: 2.7, 17.1, 17.2, 17.3, 17.4, 17.5
+   * Design: Data Models > Workload Object Structure
+   *
+   * INPUT:
+   *   tasks: Array of task objects with phases
+   *   cores: Number of cores (for utilization calculation)
+   *
+   * OUTPUT:
+   *   {
+   *     taskCount: number,
+   *     totalCpuDemand: number,
+   *     totalIoDemand: number,
+   *     cpuIoRatio: number | null,
+   *     utilization: number | null,
+   *     maxDeadline: number,
+   *     hasPeriodic: boolean,
+   *     isMulticore: boolean
+   *   }
+   */
+  function calculateWorkloadSummary(tasks, cores) {
+    // Default parameters
+    if (!Array.isArray(tasks)) {
+      tasks = [];
+    }
+
+    if (
+      typeof cores !== "number" ||
+      !isFinite(cores) ||
+      cores < 1
+    ) {
+      cores = 1;
+    }
+
+    // Initialize accumulators
+    var totalCpuDemand = 0;
+    var totalIoDemand = 0;
+    var maxDeadline = 0;
+    var hasPeriodic = false;
+    var periodicUtilization = 0;
+
+    // Process each task
+    tasks.forEach(
+      function (task) {
+        task = safeObject(task);
+
+        var taskCpuDemand = 0;
+        var phases = arr(task, "phases");
+        phases.forEach(
+          function (phase) {
+            phase = safeObject(phase);
+
+            var type = (str(phase, "type") || "").toUpperCase();
+            var duration = num(phase, "duration");
+
+            if (duration !== null && duration > 0) {
+              if (type === "CPU") {
+                taskCpuDemand += duration;
+                totalCpuDemand += duration;
+              } else if (type === "IO" || type === "I/O") {
+                totalIoDemand += duration;
+              }
+            }
+          }
+        );
+
+        // Track max deadline
+        var deadline = num(task, "deadline");
+        if (deadline !== null && deadline > maxDeadline) {
+          maxDeadline = deadline;
+        }
+
+        // Check for periodic tasks
+        var period = num(task, "period");
+        if (period !== null && period > 0) {
+          hasPeriodic = true;
+          periodicUtilization += taskCpuDemand / period;
+        }
+      }
+    );
+
+    // Calculate CPU/I/O ratio
+    var cpuIoRatio = null;
+    if (totalIoDemand > 0) {
+      cpuIoRatio = totalCpuDemand / totalIoDemand;
+    } else if (totalCpuDemand > 0) {
+      // Infinite ratio (all CPU, no I/O)
+      cpuIoRatio = Infinity;
+    }
+
+    var utilization = hasPeriodic ? periodicUtilization : null;
+
+    return {
+      taskCount: tasks.length,
+      totalCpuDemand: totalCpuDemand,
+      totalIoDemand: totalIoDemand,
+      cpuIoRatio: cpuIoRatio,
+      utilization: utilization,
+      maxDeadline: maxDeadline,
+      hasPeriodic: hasPeriodic,
+      isMulticore: cores > 1
+    };
   }
 
   function validateRequest(payload) {
@@ -2714,7 +2917,7 @@
         "missing_scheduler",
         "A scheduler is required."
       );
-    } else if (
+    } else if (scheduler !== "auto" &&
       !isKnownScheduler(scheduler)
     ) {
       add(
@@ -2760,7 +2963,7 @@
       payload.quantum !== undefined &&
       payload.quantum !== null
     ) {
-      if (scheduler !== "rr") {
+      if (scheduler !== "rr" && scheduler !== "auto") {
         add(
           "quantum",
           "quantum_requires_round_robin",
@@ -2772,12 +2975,13 @@
         !isFinite(payload.quantum) ||
         Math.floor(payload.quantum) !==
           payload.quantum ||
-        payload.quantum < 1
+        payload.quantum < 1 ||
+        payload.quantum > 2147483647
       ) {
         add(
           "quantum",
           "invalid_quantum",
-          "Quantum must be a positive integer."
+          "Quantum must be an integer from 1 to 2147483647."
         );
       }
     }
@@ -2806,6 +3010,9 @@
     }
 
     if (hasTasks) {
+      if (workload.tasks.length > 1000) {
+        add("workload.tasks", "too_many_tasks", "Task count must not exceed 1000.");
+      }
       var seenIds = {};
 
       workload.tasks.forEach(
@@ -2986,6 +3193,7 @@
       safeObject(
         raw.workload
       );
+    var profile = safeObject(workload.classification);
 
     var taskCount =
       num(
@@ -3011,11 +3219,7 @@
         "cpu_io_ratio"
       );
 
-    var utilization =
-      num(
-        workload,
-        "utilization"
-      );
+    var utilization = profile.valid === true ? num(profile, "periodic_cpu_demand") : num(workload, "utilization");
 
     var labels = [];
 
@@ -3050,9 +3254,9 @@
           : null;
 
       if (cpuShare !== null) {
-        if (cpuShare >= 0.70) {
+        if (cpuDemand >= 2 * ioDemand) {
           type = "CPU-HEAVY";
-        } else if (cpuShare <= 0.30) {
+        } else if (2 * cpuDemand <= ioDemand) {
           type = "I/O-HEAVY";
         } else {
           type = "MIXED CPU/I/O";
@@ -3067,7 +3271,7 @@
             formatNumber(ioDemand, 0) +
             " (CPU share " +
             formatRatio(cpuShare, 1) +
-            ", 70%/30% heuristic thresholds)."
+            ", using the engine classification thresholds of 2.0 and 0.5 CPU/I/O)."
         );
       }
     }
@@ -3131,43 +3335,61 @@
       );
     }
 
-    var periodicPresent =
-      false;
+    var tasks = normalizeTasks(raw);
+    var cores = num(raw, "core_count");
+    var periodicCount = tasks.filter(function (task) { return task.period > 0; }).length;
+    var deadlineCount = tasks.filter(function (task) { return task.deadline > 0; }).length;
+    var periodicRealtimeCount = tasks.filter(function (task) {
+      return task.period > 0 && task.deadline > 0;
+    }).length;
+    var arrivals = new Set(tasks.map(function (task) { return task.arrival; }));
+    var priorities = new Set(tasks.map(function (task) { return task.priority; }));
 
-    var deadlineCarrying =
-      false;
-
-    normalizeTasks(raw).forEach(
-      function (task) {
-        if (
-          task.period !== null &&
-          task.period > 0
-        ) {
-          periodicPresent = true;
-        }
-
-        if (
-          task.deadline !== null
-        ) {
-          deadlineCarrying = true;
-        }
+    if (profile.valid === true && profile.task_count) {
+      rationale.push("Engine profile: " + profile.compute_mix + " from " + profile.cpu_ticks +
+        " CPU ticks in " + profile.cpu_bursts + " bursts and " + profile.io_ticks +
+        " I/O ticks in " + profile.io_bursts + " bursts.");
+      rationale.push(profile.periodic + " of " + profile.task_count + " tasks have a period, " +
+        profile.deadlines + " have a deadline and " + profile.periodic_deadlines + " have both.");
+      rationale.push(profile.release_times + " distinct release time(s) from tick " +
+        profile.first_arrival + " to " + profile.last_arrival + ", " +
+        (profile.varied_priorities ? "varied priorities" : "uniform priorities") +
+        ", and " + profile.cores + " configured core(s).");
+      if (utilization !== null) {
+        rationale.push(formatRatio(utilization / profile.cores, 2) +
+          " of configured periodic CPU capacity, calculated as Σ(CPU phase ticks ÷ period) ÷ cores.");
       }
-    );
+    } else if (tasks.length) {
+      var releaseTimes = Array.from(arrivals);
+      var implicitDeadlines = tasks.filter(function (task) {
+        return task.period > 0 && task.deadline === task.period;
+      }).length;
+      rationale.push(periodicCount + " of " + tasks.length + " tasks have a period, " +
+        deadlineCount + " have a deadline and " + periodicRealtimeCount + " have both (" +
+        implicitDeadlines + " with deadline equal to period).");
+      rationale.push(arrivals.size + " distinct release time(s) from tick " +
+        Math.min.apply(null, releaseTimes) + " to " + Math.max.apply(null, releaseTimes) + ", " +
+        priorities.size + " distinct priority level(s), and " + cores + " configured core(s).");
+      if (utilization !== null && cores > 1) {
+        rationale.push(formatRatio(utilization / cores, 2) +
+          " of configured periodic CPU capacity, calculated as Σ(CPU phase ticks ÷ period) ÷ cores.");
+      }
+    }
 
     if (
       taskCount > 0 &&
-      periodicPresent
+      periodicRealtimeCount > 0
     ) {
       labels.push(
         "PERIODIC REAL-TIME PROFILE"
       );
 
       rationale.push(
-        "Tasks define positive periods and deadlines (periodic real-time model)."
+        "At least one task has a positive period and relative deadline."
       );
     } else if (
       taskCount > 0 &&
-      deadlineCarrying
+      deadlineCount > 0
     ) {
       labels.push(
         "DEADLINE-CARRYING"
@@ -3176,6 +3398,8 @@
       rationale.push(
         "Tasks define deadlines but not a full periodic model."
       );
+    } else if (periodicCount > 0) {
+      labels.push("PERIODIC WITHOUT DEADLINES");
     } else if (taskCount > 0) {
       labels.push(
         "NO DEADLINE / PERIOD METADATA"
@@ -3187,11 +3411,10 @@
     }
 
     return {
-      source:
-        "dashboard-derived",
+      source: profile.valid === true ? "core engine" : "dashboard-derived",
 
       note:
-        "Heuristic derived by the dashboard from authoritative workload and analysis data. Not an engine verdict.",
+        "Workload characteristics use the recorded CPU and I/O demand. Scheduler verdicts are reported separately.",
 
       type:
         type,
@@ -3245,597 +3468,272 @@
     };
   }
 
-  /*
-   * ---------------------------------------------------------------
-   * SCHEDULER COMPARISON AGGREGATION
-   * ---------------------------------------------------------------
-   *
-   * Deterministic, explainable ranking of measured engine results.
-   *
-   * Every run is an independent request: same workload, same core
-   * configuration, one scheduler per request.  Only engine-reported
-   * values participate; no value is fabricated.
-   */
+  // Core comparison uses a lexicographic key of measured integer totals.
+  function matchesEngineRatio(reported, numerator, denominator) {
+    // The API serializes ratios with six significant digits.
+    return typeof reported === "number" &&
+      Math.abs(reported - (denominator ? numerator / denominator : 0)) <= 5.1e-7;
+  }
 
-  var COMPARISON_WEIGHTS = {
-    deadlineMisses:
-      40,
-
-    totalTime:
-      25,
-
-    migrations:
-      10,
-
-    steals:
-      10,
-
-    contextSwitches:
-      5,
-
-    capacityUtilization:
-      10
-  };
-
-  var COMPARISON_WEIGHT_DESCRIPTIONS = {
-    deadlineMisses:
-      "Real-time guarantee: every missed deadline counts heavily against the scheduler.",
-
-    totalTime:
-      "Total execution span: shorter is better.",
-
-    migrations:
-      "Migration overhead: fewer is better.",
-
-    steals:
-      "Work-stealing overhead: fewer is better.",
-
-    contextSwitches:
-      "Context-switch overhead: fewer is better.",
-
-    capacityUtilization:
-      "Capacity utilization: higher indicates better multicore load distribution."
-  };
-
-  function comparisonRow(run) {
-    run =
-      safeObject(run);
-
-    var scheduler =
-      run.scheduler;
-
-    if (run.error) {
-      return {
-        scheduler:
-          scheduler,
-
-        error:
-          true,
-
-        message:
-          run.message ||
-          "Run failed.",
-
-        evaluable:
-          false,
-
-        score:
-          null
-      };
+  function verifyWorkloadProfile(raw, request) {
+    var tasks = request.workload.tasks;
+    var workload = safeObject(safeObject(raw).workload);
+    var profile = safeObject(workload.classification);
+    var summary = calculateWorkloadSummary(tasks, request.cores);
+    var arrivals = tasks.map(function (task) { return task.arrival; });
+    var deadlineTasks = tasks.filter(function (task) { return task.deadline > 0; });
+    var periods = tasks.filter(function (task) { return task.period > 0; }).length;
+    var varied = new Set(tasks.map(function (task) { return task.priority; })).size > 1;
+    var counts = {CPU: 0, IO: 0};
+    tasks.forEach(function (task) {
+      task.phases.forEach(function (phase) { counts[phase.type.toUpperCase()]++; });
+    });
+    var mix = !counts.CPU && !counts.IO ? "NONE" : !counts.IO || summary.cpuIoRatio >= 2
+      ? "CPU_BOUND" : summary.cpuIoRatio <= 0.5 ? "IO_BOUND" : "MIXED";
+    function matches(reported, expected) {
+      return expected === null ? reported === null : typeof reported === "number" &&
+        Math.abs(reported - expected) <= Math.abs(expected) * 5.1e-6;
     }
-
-    var raw =
-      safeObject(
-        run.raw
-      );
-
-    var execution =
-      safeObject(
-        raw.execution
-      );
-
-    var skipped =
-      bool(
-        execution,
-        "skipped"
-      );
-
-    if (skipped === true) {
-      return {
-        scheduler:
-          scheduler,
-
-        skipped:
-          true,
-
-        reason:
-          str(
-            execution,
-            "reason"
-          ) || "Execution was skipped.",
-
-        evaluable:
-          false,
-
-        score:
-          null,
-
-        mode:
-          str(
-            raw,
-            "mode"
-          ) || scheduler,
-
-        schedulerResolved:
-          str(
-            raw,
-            "scheduler"
-          ) || scheduler
-      };
+    if (profile.valid !== true || profile.cores !== request.cores || profile.task_count !== tasks.length ||
+        profile.cpu_ticks !== summary.totalCpuDemand || profile.io_ticks !== summary.totalIoDemand ||
+        profile.cpu_bursts !== counts.CPU || profile.io_bursts !== counts.IO || profile.compute_mix !== mix ||
+        profile.first_arrival !== (arrivals.length ? Math.min.apply(null, arrivals) : 0) ||
+        profile.last_arrival !== (arrivals.length ? Math.max.apply(null, arrivals) : 0) ||
+        profile.release_times !== new Set(arrivals).size || profile.deadlines !== deadlineTasks.length ||
+        profile.periodic !== periods || profile.varied_priorities !== varied ||
+        profile.periodic_deadlines !== deadlineTasks.filter(function (task) { return task.period > 0; }).length ||
+        !matches(profile.cpu_io_ratio, counts.IO ? summary.cpuIoRatio : null) ||
+        !matches(profile.periodic_cpu_demand, periods === tasks.length ? summary.utilization : null)) {
+      throw new Error("The engine workload profile does not reconcile with the submitted tasks.");
     }
+    return profile;
+  }
 
-    var workload =
-      safeObject(
-        raw.workload
-      );
-
-    var totals =
-      safeObject(
-        execution.totals
-      );
-
-    var deadlines =
-      safeObject(
-        execution.deadlines
-      );
-
-    var completions =
-      safeObject(
-        execution.completions
-      );
-
-    var completed =
-      0;
-
-    Object.keys(completions)
-      .forEach(function (key) {
-        var time =
-          completions[key];
-
-        if (
-          time !== null &&
-          time !== undefined
-        ) {
-          completed += 1;
-        }
+  function verifyTrial(raw, request) {
+    var expectedMode = request.scheduler === "gedf" ? "phase17" : request.scheduler;
+    var tasks = request.workload.tasks;
+    var recorded = normalizeTasks(raw);
+    var sameTasks = recorded.length === tasks.length && tasks.every(function (task, i) {
+      var actual = recorded[i];
+      return ["id", "arrival", "deadline", "period", "priority", "wcet"].every(function (key) {
+        return actual[key] === (task[key] || 0);
+      }) && actual.phases.length === task.phases.length && actual.phases.every(function (phase, index) {
+        return phase.type === task.phases[index].type.toUpperCase() &&
+          phase.duration === task.phases[index].duration;
       });
+    });
+    if (!sameTasks || raw.mode !== expectedMode || raw.core_count !== request.cores ||
+        raw.workload.task_count !== tasks.length ||
+        (request.quantum !== undefined && raw.quantum !== request.quantum)) {
+      throw new Error("The trial does not match the submitted workload or policy.");
+    }
+    var execution = raw.execution;
+    if (execution && execution.skipped === true && execution.reason) return;
+    if (!execution || execution.success !== true || !Array.isArray(execution.events)) {
+      throw new Error("The trial has no completed execution trace.");
+    }
 
-    var deadlineMisses =
-      num(
-        deadlines,
-        "missed"
-      );
+    var elapsed = execution.total_time;
+    var capacity = request.cores * elapsed;
+    var summary = calculateWorkloadSummary(tasks, request.cores);
+    var busy = execution.cpu_busy_time;
+    if (busy !== summary.totalCpuDemand || execution.cpu_idle_time !== capacity - busy ||
+        !matchesEngineRatio(execution.capacity_utilization, busy, capacity) ||
+        !Array.isArray(execution.per_core) || execution.per_core.length !== request.cores ||
+        execution.per_core.some(function (core, index) {
+          return core.core !== index || core.busy < 0 || core.idle < 0 ||
+            core.busy + core.idle !== elapsed || !matchesEngineRatio(core.utilization, core.busy, elapsed);
+        }) || execution.per_core.reduce(function (sum, core) { return sum + core.busy; }, 0) !== busy) {
+      throw new Error("The trial CPU totals and utilization do not reconcile.");
+    }
 
+    var completions = safeObject(execution.completions);
+    var deadlineTasks = tasks.filter(function (task) { return task.deadline > 0; });
+    var met = deadlineTasks.filter(function (task) {
+      return completions[task.id] <= task.arrival + task.deadline;
+    }).length;
+    var deadlines = safeObject(execution.deadlines);
+    var records = new Map(arr(deadlines, "tasks").map(function (entry) { return [entry.task_id, entry]; }));
+    if (tasks.some(function (task) {
+      var completion = completions[task.id];
+      return !Number.isInteger(completion) || completion < task.arrival || completion > elapsed;
+    }) || Object.keys(completions).length !== tasks.length ||
+        deadlines.assessed_count !== deadlineTasks.length || deadlines.met_count !== met ||
+        deadlines.missed !== deadlineTasks.length - met || deadlines.all_met !== (met === deadlineTasks.length) ||
+        records.size !== deadlineTasks.length || deadlineTasks.some(function (task) {
+          var expected = task.arrival + task.deadline;
+          var entry = records.get(task.id);
+          return !entry || entry.deadline !== expected || entry.completion !== completions[task.id] ||
+            entry.met !== (entry.completion <= expected);
+        })) {
+      throw new Error("The trial completions and deadline totals do not reconcile.");
+    }
+
+    var eventCounts = {};
+    var firstStarts = new Map();
+    var movements = execution.per_core.map(function () { return {MIGRATED: 0, STOLEN: 0}; });
+    execution.events.forEach(function (event) {
+      eventCounts[event.type] = (eventCounts[event.type] || 0) + 1;
+      if (event.type === "CPU" && !firstStarts.has(event.task)) firstStarts.set(event.task, event.time);
+      if (event.type === "MIGRATED" || event.type === "STOLEN") {
+        if (!movements[event.core] || !movements[event.target_core] || event.core === event.target_core) {
+          throw new Error("The trial contains an invalid movement.");
+        }
+        movements[event.target_core][event.type]++;
+      }
+    });
+    var counters = {MIGRATED: "migrations", STOLEN: "steals", CPU: "context_switches", PREEMPTED: "preemptions"};
+    var totals = safeObject(execution.totals);
+    if (Object.keys(counters).some(function (type) {
+      return totals[counters[type]] !== (eventCounts[type] || 0);
+    }) || execution.per_core.some(function (core, i) {
+      return core.migrations !== movements[i].MIGRATED || core.steals !== movements[i].STOLEN;
+    })) {
+      throw new Error("The trial activity counters do not match the execution trace.");
+    }
+
+    var busyByCore = Array(request.cores).fill(0);
+    var nextCoreTime = Array(request.cores).fill(0);
+    var busyByTask = new Map();
+    var nextTaskTime = new Map(tasks.map(function (task) { return [task.id, task.arrival]; }));
+    normalizeTimeline(raw).intervals.forEach(function (span) {
+      if (!nextTaskTime.has(span.task) || span.start < nextTaskTime.get(span.task) ||
+          span.start < nextCoreTime[span.core] || nextCoreTime[span.core] === undefined ||
+          span.end > completions[span.task]) {
+        throw new Error("The trial contains overlapping or invalid CPU intervals.");
+      }
+      var ticks = span.end - span.start;
+      busyByCore[span.core] += ticks;
+      busyByTask.set(span.task, (busyByTask.get(span.task) || 0) + ticks);
+      nextCoreTime[span.core] = span.end;
+      nextTaskTime.set(span.task, span.end);
+    });
+    if (execution.per_core.some(function (core, i) { return core.busy !== busyByCore[i]; }) ||
+        tasks.some(function (task) {
+          return (busyByTask.get(task.id) || 0) !== calculateWorkloadSummary([task], request.cores).totalCpuDemand;
+        })) {
+      throw new Error("The trial CPU intervals do not reconcile with the submitted bursts.");
+    }
+
+    var latency = safeObject(execution.latency);
+    var timing = new Map(arr(latency, "tasks").map(function (entry) { return [entry.task_id, entry]; }));
+    var turnaroundSum = 0, waitingSum = 0, responseSum = 0, maxResponse = null;
+    if (timing.size !== tasks.length || tasks.some(function (task) {
+      var entry = timing.get(task.id);
+      var completion = completions[task.id];
+      var turnaround = completion - task.arrival;
+      var waiting = turnaround - task.phases.reduce(function (sum, phase) { return sum + phase.duration; }, 0);
+      var first = firstStarts.has(task.id) ? firstStarts.get(task.id) : null;
+      var response = first === null ? null : first - task.arrival;
+      turnaroundSum += turnaround;
+      waitingSum += waiting;
+      if (response !== null) {
+        maxResponse = Math.max(maxResponse === null ? 0 : maxResponse, response);
+        responseSum += response;
+      }
+      return !entry || waiting < 0 || (response !== null && response < 0) ||
+        entry.completion !== completion || entry.turnaround !== turnaround || entry.waiting !== waiting ||
+        entry.first_cpu_start !== first || entry.response !== response;
+    }) || latency.task_count !== tasks.length || latency.response_count !== firstStarts.size ||
+        latency.turnaround_sum !== turnaroundSum || latency.waiting_sum !== waitingSum ||
+        latency.response_sum !== responseSum || latency.max_response !== maxResponse ||
+        JSON.stringify(execution.comparison_key) !== JSON.stringify([
+          deadlineTasks.length - met, turnaroundSum, maxResponse || 0, responseSum, elapsed, totals.context_switches
+        ])) {
+      throw new Error("The trial latency metrics and ranking key do not reconcile with the trace.");
+    }
+  }
+
+  function normalizeLatency(raw) {
+    var latency = safeObject(safeObject(safeObject(raw).execution).latency);
+    var count = num(latency, "task_count");
+    var responseCount = num(latency, "response_count");
     return {
-      scheduler:
-        scheduler,
-
-      schedulerResolved:
-        str(
-          raw,
-          "scheduler"
-        ) || scheduler,
-
-      mode:
-        str(
-          raw,
-          "mode"
-        ) || scheduler,
-
-      taskCount:
-        num(
-          workload,
-          "task_count"
-        ) || 0,
-
-      totalTime:
-        num(
-          execution,
-          "total_time"
-        ),
-
-      capacityUtilization:
-        num(
-          execution,
-          "capacity_utilization"
-        ),
-
-      allCompleted:
-        bool(
-          execution,
-          "all_completed"
-        ),
-
-      completed:
-        completed,
-
-      deadlineMisses:
-        deadlineMisses === null
-          ? 0
-          : deadlineMisses,
-
-      metCount:
-        num(
-          deadlines,
-          "met_count"
-        ),
-
-      migrations:
-        num(
-          totals,
-          "migrations"
-        ),
-
-      steals:
-        num(
-          totals,
-          "steals"
-        ),
-
-      contextSwitches:
-        num(
-          totals,
-          "context_switches"
-        ),
-
-      preemptions:
-        num(
-          totals,
-          "preemptions"
-        ),
-
-      success:
-        bool(
-          execution,
-          "success"
-        ),
-
-      evaluable:
-        true,
-
-      score:
-        null
+      tasks: arr(latency, "tasks"),
+      turnaround: count && num(latency, "turnaround_sum") !== null ? latency.turnaround_sum / count : null,
+      waiting: count && num(latency, "waiting_sum") !== null ? latency.waiting_sum / count : null,
+      response: responseCount && num(latency, "response_sum") !== null ? latency.response_sum / responseCount : null,
+      maxResponse: num(latency, "max_response")
     };
   }
 
-  function metricMax(rows, key) {
-    var max = 0;
-
-    rows.forEach(function (row) {
-      var value =
-        row[key];
-
-      if (
-        typeof value === "number" &&
-        isFinite(value) &&
-        value > max
-      ) {
-        max = value;
-      }
-    });
-
-    return max > 0 ? max : 1;
+  function comparisonRow(run) {
+    var raw = safeObject(run.raw);
+    var execution = safeObject(raw.execution);
+    var totals = safeObject(execution.totals);
+    var deadlines = safeObject(execution.deadlines);
+    var key = arr(execution, "comparison_key");
+    var tier = num(execution, "tie_break_priority");
+    var assessed = num(deadlines, "assessed_count");
+    var met = num(deadlines, "met_count");
+    var row = {
+      scheduler: run.scheduler,
+      schedulerResolved: str(raw, "scheduler") || run.scheduler,
+      skipped: execution.skipped === true,
+      quantum: num(raw, "quantum"),
+      coreQuanta: coreQuanta(execution),
+      theory: safeObject(raw.analysis)[run.scheduler === "phase17" ? "gedf" : run.scheduler],
+      taskCount: num(raw, "workload", "task_count"),
+      completed: Object.keys(safeObject(execution.completions)).length,
+      totalTime: num(execution, "total_time"),
+      capacityUtilization: num(execution, "capacity_utilization"),
+      deadlineMisses: num(deadlines, "missed"),
+      metCount: met,
+      assessedDeadlines: assessed,
+      migrations: num(totals, "migrations"),
+      steals: num(totals, "steals"),
+      contextSwitches: num(totals, "context_switches"),
+      preemptions: num(totals, "preemptions"),
+      latency: normalizeLatency(raw),
+      key: key,
+      tier: tier
+    };
+    row.evaluable = !run.error && !row.skipped && execution.all_completed === true &&
+      key.length === 6 && key.every(function (n) { return Number.isSafeInteger(n) && n >= 0; }) &&
+      [0, 1, 2].includes(tier) && met !== null && assessed === met + row.deadlineMisses &&
+      row.totalTime !== null && row.capacityUtilization !== null;
+    row.error = !row.evaluable && !row.skipped;
+    row.message = run.message || (row.skipped ? execution.reason : "Incomplete execution or missing comparison metrics.");
+    return row;
   }
 
-  function scoreRow(row, maxes) {
-    var weights =
-      COMPARISON_WEIGHTS;
+  var RANK_LABELS = ["deadline misses", "total turnaround", "worst CPU response",
+    "total CPU response", "elapsed time", "CPU starts"];
 
-    var score =
-      (
-        weights.deadlineMisses *
-        (
-          row.deadlineMisses || 0
-        ) /
-        maxes.deadlineMisses
-      ) +
-      (
-        weights.totalTime *
-        (
-          row.totalTime || 0
-        ) /
-        maxes.totalTime
-      ) +
-      (
-        weights.migrations *
-        (
-          row.migrations || 0
-        ) /
-        maxes.migrations
-      ) +
-      (
-        weights.steals *
-        (
-          row.steals || 0
-        ) /
-        maxes.steals
-      ) +
-      (
-        weights.contextSwitches *
-        (
-          row.contextSwitches || 0
-        ) /
-        maxes.contextSwitches
-      ) +
-      (
-        weights.capacityUtilization *
-        (
-          1 -
-          (
-            row.capacityUtilization || 0
-          ) /
-          maxes.capacityUtilization
-        )
-      );
-
-    return score;
+  function compareKeys(a, b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
   }
 
   function aggregateComparison(runs) {
-    runs =
-      Array.isArray(runs)
-        ? runs
-        : [];
-
-    var rows =
-      runs.map(
-        function (run, index) {
-          var row =
-            comparisonRow(run);
-
-          row.sequence =
-            index;
-
-          return row;
-        }
-      );
-
-    var evaluated =
-      rows.filter(function (row) {
-        return row.evaluable;
-      });
-
-    var winner =
-      null;
-
-    var tie =
-      false;
-
-    var reasons = [];
-
-    if (evaluated.length >= 2) {
-      var maxes = {
-        deadlineMisses:
-          metricMax(
-            evaluated,
-            "deadlineMisses"
-          ),
-
-        totalTime:
-          metricMax(
-            evaluated,
-            "totalTime"
-          ),
-
-        migrations:
-          metricMax(
-            evaluated,
-            "migrations"
-          ),
-
-        steals:
-          metricMax(
-            evaluated,
-            "steals"
-          ),
-
-        contextSwitches:
-          metricMax(
-            evaluated,
-            "contextSwitches"
-          ),
-
-        capacityUtilization:
-          metricMax(
-            evaluated,
-            "capacityUtilization"
-          )
-      };
-
-      evaluated.forEach(function (row) {
-        row.score =
-          scoreRow(
-            row,
-            maxes
-          );
-      });
-
-      evaluated.sort(
-        function (a, b) {
-          if (
-            a.score !== b.score
-          ) {
-            return (
-              a.score -
-              b.score
-            );
-          }
-
-          return (
-            a.sequence -
-            b.sequence
-          );
-        }
-      );
-
-      var best =
-        evaluated[0];
-
-      var second =
-        evaluated[1];
-
-      var tolerance =
-        Math.max(
-          0.02 * best.score,
-          0.0001
-        );
-
-      if (
-        second.score -
-          best.score <=
-        tolerance
-      ) {
-        tie = true;
-
-        reasons.push(
-          "No clear winner: the best and runner-up weighted scores ("
-            + formatNumber(best.score, 3)
-            + " vs "
-            + formatNumber(second.score, 3)
-            + ") are within the 2% tolerance."
-        );
-      } else {
-        winner =
-          best.scheduler;
-
-        function bestMetric(
-          key,
-          display,
-          direction
-        ) {
-          var values =
-            evaluated.map(
-              function (row) {
-                return {
-                  row: row,
-                  value:
-                    row[key] === null ||
-                    row[key] === undefined
-                      ? null
-                      : row[key]
-                };
-              }
-            ).filter(function (entry) {
-              return entry.value !== null;
-            });
-
-          if (values.length === 0) {
-            return;
-          }
-
-          var extreme =
-            values.slice().sort(
-              function (a, b) {
-                if (
-                  direction ===
-                  "max"
-                ) {
-                  return (
-                    b.value -
-                    a.value
-                  );
-                }
-
-                return (
-                  a.value -
-                  b.value
-                );
-              }
-            )[0];
-
-          if (
-            extreme.row.scheduler ===
-            best.scheduler
-          ) {
-            reasons.push(
-              direction === "max"
-                ? "highest " +
-                    display +
-                    " among the compared schedulers (" +
-                    formatNumber(extreme.value, 3) +
-                    ")."
-                : "lowest " +
-                    display +
-                    " among the compared schedulers (" +
-                    formatNumber(extreme.value, 3) +
-                    ")."
-            );
-          }
-        }
-
-        bestMetric(
-          "deadlineMisses",
-          "deadline misses",
-          "min"
-        );
-
-        bestMetric(
-          "totalTime",
-          "total execution time",
-          "min"
-        );
-
-        bestMetric(
-          "migrations",
-          "migration overhead",
-          "min"
-        );
-
-        bestMetric(
-          "steals",
-          "work-stealing overhead",
-          "min"
-        );
-
-        bestMetric(
-          "contextSwitches",
-          "context-switch overhead",
-          "min"
-        );
-
-        bestMetric(
-          "capacityUtilization",
-          "capacity utilization",
-          "max"
-        );
-
-        reasons.push(
-          "Best weighted score under the explicit weights (" +
-            formatNumber(best.score, 3) +
-            ")."
-        );
-      }
+    var rows = (Array.isArray(runs) ? runs : []).map(comparisonRow);
+    var evaluated = rows.filter(function (row) { return row.evaluable; }).sort(function (a, b) {
+      return compareKeys(a.key, b.key) || a.tier - b.tier ||
+        (a.scheduler < b.scheduler ? -1 : a.scheduler > b.scheduler ? 1 : 0);
+    });
+    var best = evaluated[0];
+    if (!best) {
+      return { rows: rows, winner: null, tie: false, tied: [],
+        reasons: ["No completed candidate supplied all required metrics."] };
     }
-
-    return {
-      rows:
-        rows,
-
-      winner:
-        winner,
-
-      tie:
-        tie,
-
-      reasons:
-        reasons,
-
-      weights:
-        COMPARISON_WEIGHTS,
-
-      weightDescriptions:
-        COMPARISON_WEIGHT_DESCRIPTIONS
-    };
+    var tied = evaluated.filter(function (row) { return compareKeys(row.key, best.key) === 0; })
+      .map(function (row) { return row.scheduler; });
+    var reasons = [best.assessedDeadlines
+      ? schedulerLabel(best.scheduler) + " met " + best.metCount + " of " + best.assessedDeadlines +
+        " deadlines, with the fewest observed misses."
+      : "The workload has no deadlines to assess."];
+    var next = evaluated.find(function (row) { return compareKeys(row.key, best.key) !== 0; });
+    if (next) {
+      var firstDifference = best.key.findIndex(function (value, i) { return value !== next.key[i]; });
+      reasons.push("The first difference versus " + schedulerLabel(next.scheduler) + " was " +
+        RANK_LABELS[firstDifference] + " (" + best.key[firstDifference] + " vs " +
+        next.key[firstDifference] + ").");
+    }
+    if (tied.length > 1) reasons.push("Equal measured rank: " + tied.map(schedulerLabel).join(", ") + ".");
+    return { rows: rows, winner: tied.length === 1 ? best.scheduler : null,
+      tie: tied.length > 1, tied: tied, reasons: reasons };
   }
 
   /*
@@ -4328,11 +4226,28 @@
     stateOf:
       stateOf,
 
+    calculateWorkloadSummary:
+      calculateWorkloadSummary,
     validateRequest:
       validateRequest,
 
+    parsePhaseString:
+      parsePhaseString,
+
+    formatPhaseArray:
+      formatPhaseArray,
+
+    validateTaskDefinition:
+      validateTaskDefinition,
+
     classifyWorkload:
       classifyWorkload,
+    verifyTrial:
+      verifyTrial,
+    verifyWorkloadProfile:
+      verifyWorkloadProfile,
+    normalizeLatency:
+      normalizeLatency,
 
     aggregateComparison:
       aggregateComparison,

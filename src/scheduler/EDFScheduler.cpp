@@ -1,9 +1,17 @@
 #include "EDFScheduler.h"
 
+#include <limits>
+
+#include "../realtime/RealtimeTypes.h"
+
 namespace ahs {
 
 std::string EDFScheduler::name() const {
     return "EDF";
+}
+
+std::optional<long long> EDFScheduler::preemptionRank(const Task& task, std::size_t) const {
+    return task.getDeadline() > 0 ? absoluteDeadline(task) : std::numeric_limits<long long>::max();
 }
 
 const Task* EDFScheduler::selectNextTask(
@@ -27,12 +35,8 @@ const Task* EDFScheduler::selectNextTask(
         // a later arrival never wins merely because its relative deadline is
         // smaller. The sum is computed in wide arithmetic so extreme values
         // cannot overflow.
-        const long long deadline =
-            static_cast<long long>(task->getArrivalTime()) +
-            static_cast<long long>(task->getDeadline());
-        const long long selectedDeadline =
-            static_cast<long long>(selected->getArrivalTime()) +
-            static_cast<long long>(selected->getDeadline());
+        const auto deadline = preemptionRank(*task, 0);
+        const auto selectedDeadline = preemptionRank(*selected, 0);
         if (deadline < selectedDeadline) {
             selected = task;
         } else if (deadline == selectedDeadline) {

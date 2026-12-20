@@ -1,4 +1,5 @@
 #include "HybridScheduler.h"
+#include "MultiCoreScheduler.h"
 
 #include <memory>
 #include <sstream>
@@ -9,10 +10,6 @@
 #include "../realtime/SchedulabilityAnalyzer.h"
 
 namespace ahs {
-
-std::unique_ptr<Scheduler> makeMultiCoreScheduler(
-    const Workload& workload,
-    std::size_t coreCount);
 
 HybridScheduler::HybridScheduler(
     const Workload& workload,
@@ -52,6 +49,10 @@ HybridScheduler::HybridScheduler(
 
         profile_ = buildWorkloadProfile(classification, edfAnalysis, rmAnalysis, workload, 1);
         decision_ = makeHybridDecision(profile_);
+        if (profile_.realTimePresent && profile_.totalIoExecution > 0 && decision_.realTimeSafe) {
+            decision_.realTimeSafe = false;
+            decision_.reason += ". The CPU-only bound does not cover this workload's I/O.";
+        }
 
         selectedScheduler_ = makeHybridScheduler(decision_.selectedPolicy);
         valid_ = (selectedScheduler_ != nullptr);
@@ -59,53 +60,12 @@ HybridScheduler::HybridScheduler(
         return;
     }
 
-    // Multi-core mode (coreCount > 1): Phase 13
-    if (coreCount > 1) {
-        WorkloadClassifier classifier(cpuBoundRatio, ioBoundRatio);
-        const auto classification = classifier.classify(workload);
-
-        if (!classification.valid) {
-            decision_.selectedPolicy = HybridPolicy::NONE;
-            decision_.reason = "invalid workload: " + classification.reason;
-            valid_ = false;
-            return;
-        }
-
-        SchedulabilityAnalyzer schedulability;
-        const auto edfAnalysis = schedulability.analyze(workload, RealtimePolicy::EDF);
-        const auto rmAnalysis = schedulability.analyze(workload, RealtimePolicy::RATE_MONOTONIC);
-
-        profile_ = buildWorkloadProfile(classification, edfAnalysis, rmAnalysis, workload, coreCount);
-        decision_ = makeHybridDecision(profile_);
-
-        selectedScheduler_ = makeMultiCoreScheduler(workload, coreCount);
-
-        valid_ = (selectedScheduler_ != nullptr);
-
-        if (!valid_ || !selectedScheduler_) {
-            // Fall back to single-core behavior
-            WorkloadClassifier classifier2(cpuBoundRatio, ioBoundRatio);
-            const auto classification2 = classifier2.classify(workload);
-
-            if (classification2.valid) {
-                SchedulabilityAnalyzer schedulability;
-                const auto edfAnalysis = schedulability.analyze(workload, RealtimePolicy::EDF);
-                const auto rmAnalysis = schedulability.analyze(workload, RealtimePolicy::RATE_MONOTONIC);
-
-                profile_ = buildWorkloadProfile(classification2, edfAnalysis, rmAnalysis, workload, 1);
-                decision_ = makeHybridDecision(profile_);
-                selectedScheduler_ = makeHybridScheduler(decision_.selectedPolicy);
-                valid_ = (selectedScheduler_ != nullptr);
-            }
-        }
-
-        return;
-    }
-
-    // Should not reach here
-    decision_.selectedPolicy = HybridPolicy::NONE;
-    decision_.reason = "unexpected core count";
-    valid_ = false;
+    auto multicore = std::make_unique<MultiCoreScheduler>(
+        workload, coreCount, nullptr, cpuBoundRatio, ioBoundRatio);
+    profile_ = multicore->getProfile();
+    decision_ = multicore->getDecision();
+    valid_ = multicore->isValid();
+    selectedScheduler_ = std::move(multicore);
 }
 
 std::string HybridScheduler::name() const {
@@ -117,7 +77,7 @@ std::string HybridScheduler::name() const {
     } else {
         std::ostringstream n;
         n << "Hybrid-MC [" << profile_.coreCount << " cores, "
-          << hybridPolicyName(decision_.selectedPolicy) << "]";
+          << "per-core policies]";
         return n.str();
     }
 }
@@ -143,6 +103,28 @@ const Task* HybridScheduler::selectNextTaskForCore(
     // Propagate core-aware dispatch to the underlying scheduler
     // (MultiCoreScheduler overrides selectNextTaskForCore for per-core policies)
     return selectedScheduler_->selectNextTaskForCore(eligibleTasks, coreId);
+}
+
+int HybridScheduler::getQuantum() const {
+    return selectedScheduler_ ? selectedScheduler_->getQuantum() : 0;
+}
+int HybridScheduler::quantumForCore(std::size_t core) const {
+    return selectedScheduler_ ? selectedScheduler_->quantumForCore(core) : 0;
+}
+std::string HybridScheduler::policyNameForCore(std::size_t core) const {
+    return selectedScheduler_ ? selectedScheduler_->policyNameForCore(core) : name();
+}
+std::optional<long long> HybridScheduler::preemptionRank(const Task& task, std::size_t core) const {
+    return selectedScheduler_ ? selectedScheduler_->preemptionRank(task, core) : std::nullopt;
+}
+bool HybridScheduler::sharedPreemptionOrder() const {
+    return selectedScheduler_ && selectedScheduler_->sharedPreemptionOrder();
+}
+void HybridScheduler::reset() const {
+    if (selectedScheduler_) selectedScheduler_->reset();
+}
+void HybridScheduler::onTaskReady(const Task* task) const {
+    if (selectedScheduler_) selectedScheduler_->onTaskReady(task);
 }
 
 const HybridDecision& HybridScheduler::getDecision() const {

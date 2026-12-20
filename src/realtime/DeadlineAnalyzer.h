@@ -12,7 +12,7 @@ namespace ahs {
  * Responsibility: deterministic deadline feasibility reporting over actual
  * execution results.
  *
- * For every task in the workload, the analyzer compares the completion time
+ * For every task that declares a positive relative deadline, the analyzer compares the completion time
  * reported by the ExecutionResult against the task's absolute deadline
  * (arrival time + relative deadline):
  *

@@ -451,16 +451,11 @@ TEST(Phase16IntegrationTest, RrPreemptionRequeuesGloballyAndMigrates) {
     // T0 CPU6 d100, T1 CPU4 d30, T2 CPU4 d10, all arrival 0, 2 cores,
     // Round-Robin quantum 2.
     //
-    // t=0  c0<-T0, c1<-T1 (RR FIFO order T0, T1)
-    // t=2  T0, T1 preempted (2 units each); global queue {T0,T1,T2}
-    //      c0<-T2 (RR FIFO), c1<-T0 -> MIGRATION T0 Core 0 -> Core 1
-    // t=4  T2, T0 preempted; global queue {T0,T1,T2}
-    //      c0<-T1 -> MIGRATION T1 Core 1 -> Core 0; c1<-T0
-    // t=6  T0 (c1) and T1 (c0) complete (remaining 2 <= quantum);
-    //      c0<-T2
-    // t=8  T2 completes.
-    //
-    // Total migrations 2; busy 14 = 6+4+4; remaining time always preserved.
+    // t=0: cores 0 and 1 start T0 and T1, with T2 waiting.
+    // t=2: queue [T2, T0, T1]. Core 0 starts T2 and core 1 starts T0.
+    // t=4: queue [T1, T2, T0]. Core 0 starts T1 and core 1 starts T2.
+    // t=6: T1 and T2 complete. Core 0 resumes T0.
+    // t=8: T0 completes. Each core received two transfers.
     Workload workload = cpuOnlyWorkload(
         {{0, 0, 6, 100}, {1, 0, 4, 30}, {2, 0, 4, 10}});
 
@@ -469,42 +464,28 @@ TEST(Phase16IntegrationTest, RrPreemptionRequeuesGloballyAndMigrates) {
 
     EXPECT_EQ(result.totalTime(), 8);
     EXPECT_EQ(result.cpuBusyTime(), 14);
-    EXPECT_EQ(result.completionTime(0), 6);
+    EXPECT_EQ(result.completionTime(0), 8);
     EXPECT_EQ(result.completionTime(1), 6);
-    EXPECT_EQ(result.completionTime(2), 8);
+    EXPECT_EQ(result.completionTime(2), 6);
     EXPECT_TRUE(result.allCompleted());
 
-    // Preemption happened 4 times: T0@2 (c0), T1@2 (c1), T2@4 (c0), T0@4 (c1).
     EXPECT_EQ(countEvents(result, EventType::PREEMPTED), 4u);
+    EXPECT_EQ(result.totalMigrations(), 4);
+    EXPECT_EQ(countEvents(result, EventType::TASK_MIGRATED), 4u);
+    EXPECT_EQ(result.migrationsPerCore()[0], 2);
+    EXPECT_EQ(result.migrationsPerCore()[1], 2);
 
-    // Two real cross-core migrations, one into each core, with matching
-    // events, counters, and decision lines.
-    EXPECT_EQ(result.totalMigrations(), 2);
-    EXPECT_EQ(countEvents(result, EventType::TASK_MIGRATED), 2u);
-    EXPECT_EQ(result.migrationsPerCore()[0], 1);
-    EXPECT_EQ(result.migrationsPerCore()[1], 1);
-
-    int migrationCount = 0;
+    // Each movement is (tick, task, source core, destination core).
+    std::vector<std::vector<int>> movements;
     for (const auto& event : result.trace()) {
-        if (event.type != EventType::TASK_MIGRATED) {
-            continue;
-        }
-        migrationCount++;
+        if (event.type != EventType::TASK_MIGRATED) continue;
         ASSERT_TRUE(event.taskId.has_value());
         ASSERT_TRUE(event.coreId.has_value());
         ASSERT_TRUE(event.targetCoreId.has_value());
-        if (migrationCount == 1) {
-            EXPECT_EQ(*event.taskId, 0);
-            EXPECT_EQ(*event.coreId, 0);
-            EXPECT_EQ(*event.targetCoreId, 1);
-            EXPECT_EQ(event.startTime, 2);
-        } else {
-            EXPECT_EQ(*event.taskId, 1);
-            EXPECT_EQ(*event.coreId, 1);
-            EXPECT_EQ(*event.targetCoreId, 0);
-            EXPECT_EQ(event.startTime, 4);
-        }
+        movements.push_back({event.startTime, *event.taskId, *event.coreId, *event.targetCoreId});
     }
+    const std::vector<std::vector<int>> expected = {{2, 0, 0, 1}, {4, 1, 1, 0}, {4, 2, 0, 1}, {6, 0, 1, 0}};
+    EXPECT_EQ(movements, expected);
 
     // Every task executed its exact CPU budget (no loss, no duplication).
     std::map<int, long long> executed;
@@ -524,7 +505,7 @@ TEST(Phase16IntegrationTest, RrPreemptionRequeuesGloballyAndMigrates) {
             migLines++;
         }
     }
-    EXPECT_EQ(migLines, 2);
+    EXPECT_EQ(migLines, result.totalMigrations());
 
     // Queue statistics: 3 arrivals + 4 preemption requeues = 7 enqueues;
     // the queue never exceeds 3 READY tasks.

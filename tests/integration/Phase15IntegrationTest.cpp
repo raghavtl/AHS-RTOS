@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -285,31 +286,35 @@ TEST(Phase15IntegrationTest, NoTaskExecutionDuplicationAfterMigration) {
 // Work stealing
 // ---------------------------------------------------------------------------
 
-TEST(Phase15IntegrationTest, IdleCoreStealsSingleTask) {
-    // A single task on core 1 (id 1 % 4 == 1); three cores idle. Migration
-    // is rejected (cannot improve balance), so the idle core 0 must steal.
+TEST(Phase15IntegrationTest, IdleCoreStealsFromBusyOwner) {
+    // Both IDs are initially owned by core 1. At tick 1 the owner has
+    // 3 running ticks and an 8-tick queued task. Moving the queued task
+    // would overshoot the balance, but an idle core can take the work.
     Workload workload;
-    Task task(1, 0, 5, 20, 10, 6);
-    task.addPhase(PhaseType::CPU, 6);
-    workload.addTask(std::move(task));
+    Task running(1, 0);
+    running.addPhase(PhaseType::CPU, 4);
+    workload.addTask(std::move(running));
+    Task queued(5, 1);
+    queued.addPhase(PhaseType::CPU, 8);
+    workload.addTask(std::move(queued));
 
     const ExecutionResult result = runPhase15(workload, 4);
 
     EXPECT_EQ(result.totalMigrations(), 0);
     EXPECT_EQ(result.totalSteals(), 1);
-    EXPECT_EQ(countEvents(result, EventType::TASK_STOLEN), 1u);
     EXPECT_EQ(result.stealsPerCore()[0], 1);
-    EXPECT_EQ(result.cpuBusyTime(), 6);
-
-    // The stolen task must actually execute on the stealing core.
-    bool startedOnZero = false;
-    for (const auto& event : result.trace()) {
-        if (event.type == EventType::CPU_STARTED && event.taskId == 1) {
-            startedOnZero = (event.coreId == 0);
-        }
-    }
-    EXPECT_TRUE(startedOnZero);
-    EXPECT_EQ(result.completionTime(1), 6);
+    EXPECT_EQ(result.cpuBusyTime(), 12);
+    EXPECT_EQ(result.completionTime(1), 4);
+    EXPECT_EQ(result.completionTime(5), 9);
+    const auto stolen = std::find_if(result.trace().begin(), result.trace().end(), [](const TraceEvent& event) {
+        return event.type == EventType::TASK_STOLEN;
+    });
+    ASSERT_NE(stolen, result.trace().end());
+    EXPECT_EQ(stolen->taskId, 5);
+    EXPECT_EQ(stolen->startTime, 1);
+    EXPECT_EQ(stolen->state, TaskState::READY);
+    EXPECT_EQ(stolen->coreId, 1);
+    EXPECT_EQ(stolen->targetCoreId, 0);
 }
 
 TEST(Phase15IntegrationTest, MoreCoresThanTasksStillCorrect) {
@@ -321,7 +326,8 @@ TEST(Phase15IntegrationTest, MoreCoresThanTasksStillCorrect) {
     const ExecutionResult result = runPhase15(workload, 8);
 
     ASSERT_EQ(result.coreCount(), 8u);
-    EXPECT_EQ(result.totalSteals(), 1);
+    EXPECT_EQ(result.totalSteals(), 0);
+    EXPECT_EQ(result.perCoreMetrics()[1].busyTime, 6);
     EXPECT_EQ(result.totalMigrations(), 0);
     EXPECT_EQ(result.cpuBusyTime(), 6);
     EXPECT_TRUE(result.allCompleted());

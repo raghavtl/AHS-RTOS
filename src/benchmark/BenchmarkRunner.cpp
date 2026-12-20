@@ -67,17 +67,8 @@ BenchmarkRunResult BenchmarkRunner::runOne(const BenchmarkConfig& config,
     result.timestamp = nowTimestamp();
     // Generate workload
     try {
-        // Determine actual task count: profile may override? Use config taskCount
-        double utilOverride = config.utilizationTarget;
-        auto tasks = WorkloadGenerator::generateForProfile(profile, config.taskCount, seed + repetition, utilOverride);
-        // For reproducibility across repetitions with same seed, we vary seed+rep to produce distinct workloads per rep while keeping deterministic
-        // But spec says same config+seed -> same workload, so repetitions with same seed should produce same workload? Actually matrix includes seed x repetition; repetition should rerun same workload multiple times, not generate new seed.
-        // Correction: repetition should reuse same seed workload, not seed+rep. So we should generate with base seed only, ignoring repetition for generation.
-        // Let's regenerate with exact seed for workload identity
-        if (config.repetitions >1) {
-            // For repetition dimension, workload should be identical across reps (same seed/profile)
-            tasks = WorkloadGenerator::generateForProfile(profile, config.taskCount, seed, utilOverride);
-        }
+        auto tasks = WorkloadGenerator::generateForProfile(
+            profile, config.taskCount, seed, config.utilizationTarget);
         result.spec.workloadText = WorkloadGenerator::toFileText(tasks);
         result.spec.workloadHash = WorkloadGenerator::fileHash(result.spec.workloadText);
         result.spec.workloadId = WorkloadGenerator::workloadId(tasks, seed);

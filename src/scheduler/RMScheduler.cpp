@@ -1,9 +1,15 @@
 #include "RMScheduler.h"
 
+#include <limits>
+
 namespace ahs {
 
 std::string RMScheduler::name() const {
     return "RM";
+}
+
+std::optional<long long> RMScheduler::preemptionRank(const Task& task, std::size_t) const {
+    return task.getPeriod() > 0 ? task.getPeriod() : std::numeric_limits<long long>::max();
 }
 
 const Task* RMScheduler::selectNextTask(
@@ -23,9 +29,11 @@ const Task* RMScheduler::selectNextTask(
             continue;
         }
         // Shorter period = higher fixed priority.
-        if (task->getPeriod() < selected->getPeriod()) {
+        const auto period = preemptionRank(*task, 0);
+        const auto selectedPeriod = preemptionRank(*selected, 0);
+        if (period < selectedPeriod) {
             selected = task;
-        } else if (task->getPeriod() == selected->getPeriod()) {
+        } else if (period == selectedPeriod) {
             // Equal periods share the same RMS priority; resolve the tie
             // with the project convention: earliest arrival, then lowest
             // task ID.

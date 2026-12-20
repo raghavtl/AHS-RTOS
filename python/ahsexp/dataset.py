@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import os
 from typing import Any, Dict, List, Optional
 
@@ -89,7 +90,11 @@ def row_for(document: Optional[Dict[str, Any]],
     if document is None:
         return row
     execution = document["execution"]
-    if not execution.get("skipped"):
+    is_skipped = bool(skipped or execution.get("skipped", False))
+    row["skipped"] = str(is_skipped)
+    if is_skipped:
+        row["skip_reason"] = str(execution.get("reason", skip_reason))
+    else:
         row.update({
             "total_time": str(execution["total_time"]),
             "cpu_busy_time": str(execution["cpu_busy_time"]),
@@ -176,8 +181,18 @@ def read_rows(path: str) -> List[Dict[str, str]]:
 def numeric(row: Dict[str, str], column: str,
             default: float = 0.0) -> float:
     """Read a numeric column safely; missing values become `default`."""
-    value = row.get(column, "")
+    value = numeric_or_none(row, column)
+    return default if value is None else value
+
+
+def numeric_or_none(row: Dict[str, str],
+                    column: str) -> Optional[float]:
+    """Return a finite numeric value, or None when the field is unavailable."""
+    value = row.get(column)
+    if value in ("", None):
+        return None
     try:
-        return float(value) if value not in ("", None) else default
-    except ValueError:
-        return default
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None

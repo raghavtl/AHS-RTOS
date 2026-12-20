@@ -38,7 +38,7 @@ CommandResult runProgram(const std::string& args) {
 
 const std::vector<std::string>& schedulerNames() {
     static const std::vector<std::string> names = {
-        "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm", "all"
+        "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm", "all"
     };
     return names;
 }
@@ -250,11 +250,9 @@ TEST(CliHelpTest, MulticoreModeKeepsSingleCpuResponseTimeScope) {
 TEST(CliHelpTest, HelpOutputDocumentsPhase15Mode) {
     const auto result = runProgram("--help");
     ASSERT_EQ(result.exitCode, 0);
-    EXPECT_NE(result.output.find("phase15"), std::string::npos);
-    EXPECT_NE(result.output.find("load balancing + work stealing"),
-              std::string::npos);
-    EXPECT_NE(result.output.find("phase15 <cores> [workloadFile]"),
-              std::string::npos);
+    EXPECT_EQ(result.output.find("lowestid"), std::string::npos);
+    EXPECT_EQ(result.output.find("phase15"), std::string::npos);
+    EXPECT_NE(result.output.find("EDF"), std::string::npos);
 }
 
 TEST(CliHelpTest, Phase15SingleCoreRunsUnchanged) {
@@ -271,16 +269,13 @@ TEST(CliHelpTest, Phase15SingleCoreRunsUnchanged) {
     EXPECT_EQ(result.output.find("STOLEN"), std::string::npos);
 }
 
-TEST(CliHelpTest, Phase15FourCoresShowWorkStealing) {
-    // basic_workload mostly occupies the core selected by taskId % cores;
-    // free cores steal the remaining READY tasks.
+TEST(CliHelpTest, Phase15IdleOwnersKeepTheirWork) {
+    // Each reference task has an owner that can dispatch it locally.
     const auto result = runProgram("phase15 4");
     ASSERT_EQ(result.exitCode, 0);
-    EXPECT_NE(result.output.find("STOLEN"), std::string::npos);
+    EXPECT_EQ(result.output.find("STOLEN"), std::string::npos);
     EXPECT_NE(result.output.find("total migrations: 0"), std::string::npos);
-    EXPECT_NE(result.output.find("total steals:     "), std::string::npos);
-    EXPECT_NE(result.output.find("BALANCING DECISIONS"),
-              std::string::npos);
+    EXPECT_NE(result.output.find("total steals:     0"), std::string::npos);
 }
 
 TEST(CliHelpTest, Phase15ImbalancedWorkloadShowsMigrations) {
@@ -355,11 +350,9 @@ TEST(CliHelpTest, Phase15MissingWorkloadFileRejected) {
 TEST(CliHelpTest, HelpOutputDocumentsPhase16Mode) {
     const auto result = runProgram("--help");
     ASSERT_EQ(result.exitCode, 0);
-    EXPECT_NE(result.output.find("phase16"), std::string::npos);
-    EXPECT_NE(result.output.find("global G-EDF multiprocessor scheduling"),
-              std::string::npos);
-    EXPECT_NE(result.output.find("phase16 <cores> [workloadFile]"),
-              std::string::npos);
+    EXPECT_EQ(result.output.find("phase16"), std::string::npos);
+    EXPECT_EQ(result.output.find("G-EDF"), std::string::npos);
+    EXPECT_EQ(result.output.find("gedf"), std::string::npos);
 }
 
 TEST(CliHelpTest, Phase16SingleCoreRunsGlobalPath) {
@@ -471,11 +464,9 @@ TEST(CliHelpTest, Phase16MissingWorkloadFileRejected) {
 TEST(CliHelpTest, HelpOutputDocumentsPhase17Mode) {
     const auto result = runProgram("--help");
     ASSERT_EQ(result.exitCode, 0);
-    EXPECT_NE(result.output.find("phase17"), std::string::npos);
-    EXPECT_NE(result.output.find("G-EDF schedulability analysis"),
-              std::string::npos);
-    EXPECT_NE(result.output.find("phase17 <cores> [workloadFile]"),
-              std::string::npos);
+    EXPECT_EQ(result.output.find("phase17"), std::string::npos);
+    EXPECT_EQ(result.output.find("G-EDF"), std::string::npos);
+    EXPECT_EQ(result.output.find("gedf"), std::string::npos);
 }
 
 TEST(CliHelpTest, Phase17TwoCoresProveSchedulable) {
@@ -667,7 +658,7 @@ TEST(CliHelpTest, JsonModeDeterministicAcrossRuns) {
 TEST(CliHelpTest, JsonModeAllEmitsNdjSon) {
     const auto result = runProgram("all --json");
     ASSERT_EQ(result.exitCode, 0);
-    // "all" emits one document per scheduler: eight leading-brace documents.
+    // "all" emits one document per public scheduler: seven documents.
     std::size_t documents = 0;
     std::size_t position = 0;
     while (true) {
@@ -678,7 +669,7 @@ TEST(CliHelpTest, JsonModeAllEmitsNdjSon) {
         ++documents;
         position = found + 1;
     }
-    EXPECT_EQ(documents, 8u);
+    EXPECT_EQ(documents, 7u);
 }
 
 TEST(CliHelpTest, JsonModeUnknownSchedulerRejected) {

@@ -85,10 +85,8 @@ class Phase18IntegrationTest(unittest.TestCase):
         self.assertTrue(outcome.succeeded)
         from ahsexp import parser
         documents = parser.parse_documents(outcome.stdout)
-        self.assertEqual(len(documents), 8)
-        schedulers = {document["scheduler"] for document in documents}
-        self.assertEqual(schedulers, {"lowestid", "fcfs", "sjf", "priority",
-                                      "rr", "rr4", "edf", "rm"})
+        self.assertEqual([document["scheduler"] for document in documents],
+                         ["fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm"])
         for document in documents:
             self.assertEqual(validate.validate_document(document), [])
 

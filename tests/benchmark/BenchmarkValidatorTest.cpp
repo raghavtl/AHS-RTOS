@@ -66,10 +66,29 @@ TEST(BenchmarkValidatorTest, DerivedMetricsFromAuthoritative) {
     ASSERT_TRUE(err.empty());
     auto& m = ds.runs[0].metrics;
     EXPECT_TRUE(m.derivedThroughput.has_value());
-    EXPECT_TRUE(m.derivedSuccessRate.has_value());
+    EXPECT_FALSE(m.derivedSuccessRate.has_value());
+    EXPECT_EQ(m.metCount + m.missedDeadlines, 0);
     // derived should equal authoritative computation
     double expectedThroughput = (double)m.completedCount / (double)m.totalTime;
     EXPECT_NEAR(*m.derivedThroughput, expectedThroughput, 1e-9);
+}
+
+TEST(BenchmarkValidatorTest, DeadlineSuccessUsesAssessedTasks) {
+    BenchmarkConfig config;
+    config.profiles = {"low-utilization"};
+    config.schedulers = {"fcfs"};
+    config.cores = {1};
+    config.seeds = {42};
+    config.taskCount = 3;
+    std::string error;
+    const auto dataset = BenchmarkRunner::run(config, error);
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_EQ(dataset.runs.size(), 1u);
+    const auto& metrics = dataset.runs[0].metrics;
+    const int assessed = metrics.metCount + metrics.missedDeadlines;
+    ASSERT_GT(assessed, 0);
+    ASSERT_TRUE(metrics.derivedSuccessRate.has_value());
+    EXPECT_DOUBLE_EQ(*metrics.derivedSuccessRate, static_cast<double>(metrics.metCount) / assessed);
 }
 
 TEST(BenchmarkValidatorTest, InvalidConfigRejected) {

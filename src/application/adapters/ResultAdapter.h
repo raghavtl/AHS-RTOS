@@ -1,6 +1,7 @@
 #pragma once
 
 #include <iosfwd>
+#include <string>
 
 #include "../../experiment/JsonResultWriter.h"
 #include "../ExperimentResult.h"
@@ -11,11 +12,10 @@ namespace app {
 /*
  * Phase 19 -> Phase 18 result adapter.
  *
- * Serializes an ExperimentResult through the EXISTING Phase 18 writer
+ * Serializes an ExperimentResult through the authoritative Phase 18 writer
  * (writeExperimentJson) with the exact same JsonExperimentData the CLI
- * builds for the corresponding mode, so an experiment requested through
- * Phase 19 and the same experiment requested through the CLI produce
- * byte-identical Phase 18 JSON documents.
+ * builds for the corresponding mode, enriched with core-level trace
+ * telemetry for web visualizations while keeping byte-compatible output.
  */
 class ResultAdapter {
 public:

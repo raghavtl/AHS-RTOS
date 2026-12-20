@@ -6,10 +6,12 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace ctl {
@@ -51,6 +53,17 @@ const JsonValue* recordedEvents(const JsonValue& doc) {
 
 long long coreCountOf(const JsonValue& doc) {
     return intOf(at(doc, {"core_count"}), 0);
+}
+
+std::string cpuIoRatioText(const JsonValue& doc) {
+    const auto cpu = intOf(at(doc, {"workload", "cpu_demand"}));
+    const auto io = intOf(at(doc, {"workload", "io_demand"}));
+    if (io == 0) {
+        return cpu > 0 ? "infinite (no I/O demand)" : "N/A";
+    }
+    std::ostringstream ratio;
+    ratio << std::fixed << std::setprecision(2) << static_cast<double>(cpu) / io;
+    return ratio.str();
 }
 
 std::string verdictText(bool ok, const char* okText, const char* noText) {
@@ -113,7 +126,8 @@ std::vector<TaskInfo> tasksOf(const JsonValue& doc) {
 std::map<long long, long long> deadlinesOf(const std::vector<TaskInfo>& tasks) {
     std::map<long long, long long> deadlines;
     for (const TaskInfo& task : tasks) {
-        deadlines[task.id] = task.deadline;
+        deadlines[task.id] = task.deadline > 0
+            ? task.arrival + task.deadline : std::numeric_limits<long long>::max();
     }
     return deadlines;
 }
@@ -506,59 +520,6 @@ void printNotAvailableEngine(const std::string& what,
 }
 
 // ---------------------------------------------------------------------------
-// Comparison scoring (presentation-level, identical to the dashboard)
-// ---------------------------------------------------------------------------
-
-double metricMax(const std::vector<ComparisonRow>& rows, long long key) {
-    double maximum = 0;
-    for (const ComparisonRow& row : rows) {
-        const double value =
-            key == 0
-                ? static_cast<double>(row.deadlineMisses)
-                : key == 1
-                      ? static_cast<double>(row.totalTime)
-                      : key == 2
-                            ? static_cast<double>(row.migrations)
-                            : key == 3
-                                  ? static_cast<double>(row.steals)
-                                  : static_cast<double>(row.contextSwitches);
-        if (value > maximum) {
-            maximum = value;
-        }
-    }
-    return maximum > 0 ? maximum : 1.0;
-}
-
-double utilizationMax(const std::vector<ComparisonRow>& rows) {
-    double maximum = 0;
-    for (const ComparisonRow& row : rows) {
-        if (row.capacityUtilization > maximum) {
-            maximum = row.capacityUtilization;
-        }
-    }
-    return maximum > 0 ? maximum : 1.0;
-}
-
-double scoreRow(const ComparisonRow& row,
-                const std::vector<ComparisonRow>& rows) {
-    // Identical weighted scoring to the Phase 21 dashboard comparison lab
-    // (deadlineMisses 40, totalTime 25, migrations 10, steals 10,
-    // contextSwitches 5, capacityUtilization 10). Lower is better.
-    const double missesMax = metricMax(rows, 0);
-    const double timeMax = metricMax(rows, 1);
-    const double migrationsMax = metricMax(rows, 2);
-    const double stealsMax = metricMax(rows, 3);
-    const double switchesMax = metricMax(rows, 4);
-    const double utilizationMaxValue = utilizationMax(rows);
-    return 40.0 * row.deadlineMisses / missesMax +
-           25.0 * row.totalTime / timeMax +
-           10.0 * row.migrations / migrationsMax +
-           10.0 * row.steals / stealsMax +
-           5.0 * row.contextSwitches / switchesMax +
-           10.0 * (1.0 - row.capacityUtilization / utilizationMaxValue);
-}
-
-// ---------------------------------------------------------------------------
 // Report eligibility helpers (single source of truth for scheduler naming is
 // shared with the engine: src/application/SchedulerNames.h).
 // ---------------------------------------------------------------------------
@@ -609,6 +570,357 @@ std::string workloadTypeLabel(const JsonValue& doc,
 }  // namespace
 
 // ---------------------------------------------------------------------------
+// Section 03: INPUT VALIDATION
+// ---------------------------------------------------------------------------
+
+void renderInputValidation(const JsonValue& doc) {
+    std::cout << std::endl;
+    std::cout << ctl::term::section(3, "INPUT VALIDATION") << std::endl;
+    const JsonValue* validation = at(doc, {"validation"});
+    if (validation == nullptr) {
+        std::cout << "No validation record in the engine document." << std::endl;
+        std::cout << "(Run with a scheduler that records validation, or use"
+                  << std::endl;
+        std::cout << " 'ahsctl experiment run' to produce a full document.)"
+                  << std::endl;
+        return;
+    }
+    const bool valid = boolOf(at(*validation, {"valid"}));
+    std::cout << "Status     : " << (valid ? "PASSED" : "FAILED") << std::endl;
+    const JsonValue* errors = at(*validation, {"errors"});
+    if (errors != nullptr && errors->isArray() && !errors->asArray()->empty()) {
+        std::cout << "Errors     : " << std::endl;
+        for (const JsonValue& err : *errors->asArray()) {
+            std::cout << "  - " << stringOf(at(err, {"message"})) << std::endl;
+        }
+    } else {
+        std::cout << "Errors     : (none)" << std::endl;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Section 06: SCHEDULER CATALOG
+// ---------------------------------------------------------------------------
+
+void renderSchedulerCatalog(const JsonValue& doc) {
+    std::cout << std::endl;
+    std::cout << ctl::term::section(6, "SCHEDULER CATALOG") << std::endl;
+    std::cout << "Available schedulers (public names, per SchedulerNames.h):"
+              << std::endl;
+    std::cout << std::endl;
+    const std::vector<ahs::app::SchedulerDescriptor> catalog =
+        ahs::app::comparisonSchedulers();
+    for (const auto& entry : catalog) {
+        std::cout << "  " << std::left << std::setw(16) << entry.id
+                  << " -> " << entry.name << std::endl;
+    }
+    std::cout << std::endl;
+    std::cout << "Compatibility aliases are accepted by the engine but are not"
+              << std::endl;
+    std::cout << "part of the faculty-facing scheduler catalog." << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// Section 08: ADAPTIVE DECISION
+// ---------------------------------------------------------------------------
+
+void renderAdaptiveDecision(const JsonValue& doc) {
+    std::cout << std::endl;
+    std::cout << ctl::term::section(8, "ADAPTIVE DECISION") << std::endl;
+    const JsonValue* adaptive = at(doc, {"adaptive"});
+    if (adaptive == nullptr) {
+        std::cout << "Adaptive analysis not recorded for this run." << std::endl;
+        std::cout << "Run with scheduler 'adaptive' to record its recommendation."
+                  << std::endl;
+        return;
+    }
+    const JsonValue* classification = at(*adaptive, {"classification"});
+    const JsonValue* recommendation = at(*adaptive, {"recommendation"});
+
+    if (classification != nullptr && boolOf(at(*classification, {"valid"}))) {
+        std::cout << "Classification (engine):" << std::endl;
+        std::cout << "  Type         : "
+                  << stringOf(at(*classification, {"type"})) << std::endl;
+        std::cout << "  Compute mix  : "
+                  << stringOf(at(*classification, {"compute_mix"}))
+                  << std::endl;
+        std::cout << "  CPU/I/O ratio: " << cpuIoRatioText(doc) << std::endl;
+        std::cout << "  Real-time    : "
+                  << (boolOf(at(*classification, {"real_time_present"}))
+                          ? "PRESENT"
+                          : "NOT PRESENT")
+                  << std::endl;
+        std::cout << "  Periodic     : "
+                  << (boolOf(at(*classification, {"periodic_present"}))
+                          ? "PRESENT"
+                          : "NOT PRESENT")
+                  << std::endl;
+        std::cout << "  Utilization  : "
+                  << pct(doubleOf(at(*classification, {"utilization"})))
+                  << std::endl;
+    } else {
+        std::cout << "Classification : NOT AVAILABLE FROM ENGINE" << std::endl;
+    }
+
+    std::cout << std::endl;
+    if (recommendation != nullptr &&
+        !stringOf(at(*recommendation, {"scheduler"})).empty()) {
+        std::cout << "Recommendation (engine):" << std::endl;
+        std::cout << "  Scheduler : "
+                  << ctl::schedulerDisplayName(stringOf(at(*recommendation, {"scheduler"})))
+                  << std::endl;
+        std::cout << "  RT safe   : "
+                  << (boolOf(at(*recommendation, {"real_time_safe"}))
+                          ? "YES"
+                          : "NO")
+                  << std::endl;
+        std::cout << "  Reason    : "
+                  << stringOf(at(*recommendation, {"reason"})) << std::endl;
+    } else {
+        std::cout << "Recommendation : NOT AVAILABLE FROM ENGINE" << std::endl;
+        std::cout << "Run with scheduler 'adaptive' to record the engine's "
+                     "recommendation."
+                  << std::endl;
+    }
+
+    // Show analysis vs execution configuration distinction
+    const std::string scheduler = stringOf(at(doc, {"scheduler"}), "-");
+    const long long cores = coreCountOf(doc);
+    std::cout << std::endl;
+    std::cout << "CONFIGURATION CONTEXT" << std::endl;
+    std::cout << "  Analysis cores : 1 (adaptive analysis always runs on 1 core)"
+              << std::endl;
+    std::cout << "  Execution cores: " << cores << std::endl;
+    if (cores != 1) {
+        std::cout
+            << "  NOTE: Recommendation was generated for single-core configuration."
+            << std::endl;
+        std::cout << "        Actual execution used " << cores << " core(s)."
+                  << std::endl;
+    }
+    std::cout << "  Scheduler used : "
+              << ctl::schedulerDisplayName(scheduler) << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// Section 20: REPLAY / DATA INTEGRITY
+// ---------------------------------------------------------------------------
+
+void renderReplayDataIntegrity(const JsonValue& doc) {
+    std::cout << std::endl;
+    std::cout << ctl::term::section(20, "REPLAY / DATA INTEGRITY")
+              << std::endl;
+    std::cout
+        << "RECORDED      : values/events returned by the AHS-RTOS engine"
+        << std::endl;
+    std::cout
+        << "DERIVED       : deterministic queue/timeline reconstruction"
+        << std::endl;
+    std::cout << "INPUT         : task definitions supplied by the operator"
+              << std::endl;
+    std::cout << "INFERRED      : reconstructed from recorded events (e.g., "
+                 "READY queue)"
+              << std::endl;
+    std::cout
+        << "NOT AVAILABLE : missing engine facts are never fabricated"
+        << std::endl;
+    std::cout << std::endl;
+    std::cout
+        << "Every execution metric above comes from the authoritative"
+        << std::endl;
+    std::cout
+        << "engine document. The terminal only organizes those facts"
+        << std::endl;
+    std::cout << "for demonstration and analysis." << std::endl;
+    std::cout << std::endl;
+
+    // Replay verification
+    const JsonValue* replay = at(doc, {"replay"});
+    if (replay != nullptr) {
+        std::cout << "REPLAY VERIFICATION" << std::endl;
+        std::cout << "  Status      : "
+                  << stringOf(at(*replay, {"status"}), "NOT RUN") << std::endl;
+        const std::string match = stringOf(at(*replay, {"match"}), "");
+        if (!match.empty()) {
+            std::cout << "  Trace match : " << match << std::endl;
+        }
+        const std::string divergence = stringOf(at(*replay, {"divergence"}), "");
+        if (!divergence.empty()) {
+            std::cout << "  Divergence  : " << divergence << std::endl;
+        }
+    } else {
+        std::cout
+            << "REPLAY VERIFICATION : NOT RUN (use 'ahsctl replay' or"
+            << std::endl;
+        std::cout
+            << "                     record with reproducibility enabled)"
+            << std::endl;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Section 21: FINAL VERDICT / RECOMMENDATION
+// ---------------------------------------------------------------------------
+
+void renderFinalVerdictRecommendation(const JsonValue& doc,
+                                       const std::vector<TaskInfo>& tasks) {
+    std::cout << std::endl;
+    std::cout << ctl::term::section(21, "FINAL VERDICT / RECOMMENDATION")
+              << std::endl;
+    std::cout << "Executed scheduler: "
+              << ctl::schedulerDisplayName(stringOf(at(doc, {"scheduler"}), "-"))
+              << std::endl;
+
+    const bool skipped = executionSkipped(doc);
+    const JsonValue* exec = execution(doc);
+    const JsonValue* gedf = at(doc, {"analysis", "gedf"});
+    const JsonValue* feasibility = at(doc, {"feasibility"});
+    const JsonValue* recommendation = at(doc, {"adaptive", "recommendation"});
+
+    const long long taskCount = intOf(at(doc, {"workload", "task_count"}), 0);
+    const long long completed =
+        exec != nullptr && at(*exec, {"completions"}) != nullptr
+            ? static_cast<long long>(at(*exec, {"completions"})->size())
+            : 0;
+    const long long missed =
+        exec != nullptr ? intOf(at(*exec, {"deadlines", "missed"})) : 0;
+    const long long met =
+        exec != nullptr ? intOf(at(*exec, {"deadlines", "met_count"})) : 0;
+    const long long assessed = met + missed;
+    const long long migrations =
+        exec != nullptr ? intOf(at(*exec, {"totals", "migrations"})) : 0;
+    const long long steals =
+        exec != nullptr ? intOf(at(*exec, {"totals", "steals"})) : 0;
+
+    // Feasibility
+    std::cout << "Feasibility (engine) : ";
+    if (gedf != nullptr) {
+        std::cout << stringOf(at(*gedf, {"status"}), "-") << " (G-EDF";
+        const JsonValue* bound = at(*gedf, {"bound"});
+        if (bound != nullptr && !skipped) {
+            std::cout << ": utilization "
+                      << pct(doubleOf(at(*gedf, {"utilization"})))
+                      << ", bound " << pct(doubleOf(bound), 3);
+        }
+        std::cout << ")";
+    } else if (feasibility != nullptr) {
+        std::cout << stringOf(at(*feasibility, {"verdict"}), "-");
+    } else {
+        std::cout << "not recorded for this run";
+    }
+    std::cout << std::endl;
+
+    // Execution outcome
+    std::cout << "Execution outcome    : ";
+    if (skipped) {
+        std::cout << "NOT EXECUTED - the engine did not run the workload";
+        const JsonValue* skipReason =
+            exec != nullptr ? at(*exec, {"reason"}) : nullptr;
+        if (skipReason != nullptr) {
+            std::cout << " (" << stringOf(skipReason) << ")";
+        }
+        std::cout << std::endl;
+    } else {
+        std::cout << completed << "/" << taskCount << " task(s) completed";
+        if (assessed > 0) {
+            std::cout << "; " << met << "/" << assessed
+                      << " deadlines met (" << missed << " missed)";
+        } else {
+            std::cout << "; no deadlines assessed";
+        }
+        std::cout << std::endl;
+    }
+
+    // Overall verdict
+    std::cout << "Overall verdict      : ";
+    if (skipped) {
+        std::cout << "NOT EXECUTED" << std::endl;
+    } else if (assessed == 0 && completed == taskCount) {
+        std::cout << "PASSED - all tasks completed; no deadlines assessed" << std::endl;
+    } else if (missed == 0 && completed == taskCount) {
+        std::cout
+            << "PASSED - all tasks completed and all deadlines met "
+               "within the simulation window"
+            << std::endl;
+    } else if (missed == 0) {
+        std::cout << "REVIEW - all deadlines met, but "
+                  << (taskCount - completed)
+                  << " task(s) did not complete" << std::endl;
+    } else {
+        std::cout << "FAILED - " << missed << " deadline miss(es) recorded"
+                  << std::endl;
+    }
+
+    // Recommendation
+    std::cout << std::endl;
+    std::cout << "RECOMMENDATION" << std::endl;
+    std::cout << "Adaptive mode executes the engine's workload-based recommendation.\n";
+    std::cout << std::endl;
+
+    if (recommendation != nullptr &&
+        !stringOf(at(*recommendation, {"scheduler"})).empty()) {
+        std::cout << "Recommended      : "
+                  << ctl::schedulerDisplayName(stringOf(at(*recommendation, {"scheduler"})))
+                  << std::endl;
+        std::cout << "RT safe         : "
+                  << (boolOf(at(*recommendation, {"real_time_safe"}))
+                          ? "YES"
+                          : "NO")
+                  << std::endl;
+        const std::string reason = stringOf(at(*recommendation, {"reason"}));
+        if (!reason.empty()) {
+            std::cout << "Reason          : " << reason << std::endl;
+        }
+        std::cout << "Recommendation source : ENGINE (adaptive analysis)"
+                  << std::endl;
+    } else {
+        std::cout << "Recommended      : NOT AVAILABLE FROM ENGINE"
+                  << std::endl;
+        std::cout << "Recommendation source : NONE" << std::endl;
+        std::cout << "Reason          : the recorded document contains no "
+                     "adaptive recommendation."
+                  << std::endl;
+    }
+
+    std::cout << std::endl;
+    std::cout << "Reason (terminal, from recorded facts):" << std::endl;
+    if (skipped) {
+        std::cout << "  - the engine did not execute the workload";
+        const JsonValue* skipReason =
+            exec != nullptr ? at(*exec, {"reason"}) : nullptr;
+        if (skipReason != nullptr) {
+            std::cout << " (" << stringOf(skipReason) << ")";
+        }
+        std::cout << std::endl;
+    } else {
+        std::cout << "  - " << completed << "/" << taskCount
+                  << " tasks completed within the simulation window"
+                  << std::endl;
+        if (assessed > 0) {
+            std::cout << "  - " << met << "/" << assessed
+                      << " deadlines met (" << missed << " missed)" << std::endl;
+        } else {
+            std::cout << "  - no deadlines assessed" << std::endl;
+        }
+        if (migrations > 0) {
+            std::cout << "  - " << migrations
+                      << " recorded migration(s)"
+                      << std::endl;
+        }
+        if (steals > 0) {
+            std::cout << "  - " << steals
+                      << " recorded work-steal(s) kept free cores busy"
+                      << std::endl;
+        }
+        if (migrations == 0 && steals == 0 && taskCount > 0) {
+            std::cout
+                << "  - no migration or work-stealing events recorded"
+                << std::endl;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Public interface
 // ---------------------------------------------------------------------------
 
@@ -640,11 +952,9 @@ std::string reportEligibilityFailure(const JsonValue& doc) {
         return "the recorded workload is empty - the engine never executes an "
                "empty workload";
     }
-    if (schedulerNeedsPositivePeriods(scheduler) &&
-        !allTasksHavePositivePeriods(doc)) {
-        return "real-time schedulability analysis requires period > 0 for "
-               "every task";
-    }
+    // Aperiodic/deadline-only workloads are valid execution inputs. Their
+    // periodic EDF/RM/G-EDF proofs remain NOT AVAILABLE rather than causing
+    // an otherwise successful recorded execution to be rejected.
     if (schedulerNeedsGedfAnalysis(scheduler) &&
         at(doc, {"analysis", "gedf"}) == nullptr) {
         return "the G-EDF scheduler requires the G-EDF schedulability "
@@ -710,27 +1020,61 @@ std::vector<ComparisonRow> buildComparison(const ApiRunner& runner,
             log << progress.str() << std::endl;
             continue;
         }
-        row.evaluable = true;
-        row.deadlineMisses =
-            exec != nullptr ? intOf(at(*exec, {"deadlines", "missed"})) : 0;
-        row.totalTime =
-            exec != nullptr ? intOf(at(*exec, {"total_time"})) : 0;
-        row.capacityUtilization =
-            exec != nullptr
-                ? doubleOf(at(*exec, {"capacity_utilization"}))
-                : 0.0;
-        row.completed =
-            exec != nullptr && at(*exec, {"completions"}) != nullptr
-                ? static_cast<long long>(at(*exec, {"completions"})->size())
-                : 0;
-        row.migrations =
-            exec != nullptr ? intOf(at(*exec, {"totals", "migrations"})) : 0;
-        row.steals =
-            exec != nullptr ? intOf(at(*exec, {"totals", "steals"})) : 0;
-        row.contextSwitches =
-            exec != nullptr
-                ? intOf(at(*exec, {"totals", "context_switches"}))
-                : 0;
+        const JsonValue* deadlines = at(parsed, {"execution", "deadlines"});
+        const JsonValue* totals = at(parsed, {"execution", "totals"});
+        row.met = intOf(at(parsed, {"execution", "deadlines", "met_count"}), -1);
+        row.deadlineMisses = intOf(at(parsed, {"execution", "deadlines", "missed"}), -1);
+        row.assessed = intOf(at(parsed, {"execution", "deadlines", "assessed_count"}),
+                             row.met + row.deadlineMisses);
+        row.totalTime = intOf(at(parsed, {"execution", "total_time"}), -1);
+        row.capacityUtilization = doubleOf(at(parsed, {"execution", "capacity_utilization"}), -1);
+        row.migrations = intOf(at(parsed, {"execution", "totals", "migrations"}), -1);
+        row.steals = intOf(at(parsed, {"execution", "totals", "steals"}), -1);
+        row.contextSwitches = intOf(at(parsed, {"execution", "totals", "context_switches"}), -1);
+        const auto* completions = at(parsed, {"execution", "completions"});
+        row.completed = completions ? static_cast<long long>(completions->size()) : 0;
+        row.quantum = intOf(at(parsed, {"quantum"}));
+        const auto* cores = at(parsed, {"execution", "per_core"});
+        if (!row.quantum && cores && cores->isArray()) {
+            for (const auto& core : *cores->asArray()) {
+                if (intOf(core.find("quantum")) > 0) {
+                    if (!row.coreQuanta.empty()) row.coreQuanta += ", ";
+                    row.coreQuanta += "core " + std::to_string(intOf(core.find("core"))) +
+                        " = " + std::to_string(intOf(core.find("quantum")));
+                }
+            }
+        }
+        const auto* key = at(parsed, {"execution", "comparison_key"});
+        if (key && key->isArray()) {
+            for (const auto& metric : *key->asArray()) row.rankingKey.push_back(intOf(&metric, -1));
+        }
+        row.tieBreakPriority = intOf(at(parsed, {"execution", "tie_break_priority"}), -1);
+        row.latencyCount = intOf(at(parsed, {"execution", "latency", "task_count"}));
+        row.responseCount = intOf(at(parsed, {"execution", "latency", "response_count"}));
+        row.turnaround = intOf(at(parsed, {"execution", "latency", "turnaround_sum"}));
+        row.waiting = intOf(at(parsed, {"execution", "latency", "waiting_sum"}));
+        row.response = intOf(at(parsed, {"execution", "latency", "response_sum"}));
+        row.evaluable = deadlines && totals && boolOf(at(parsed, {"execution", "all_completed"})) &&
+            row.totalTime >= 0 && row.capacityUtilization >= 0 && row.capacityUtilization <= 1 &&
+            row.met >= 0 && row.deadlineMisses >= 0 && row.met + row.deadlineMisses == row.assessed &&
+            row.migrations >= 0 && row.steals >= 0 && row.contextSwitches >= 0 &&
+            row.tieBreakPriority >= 0 && row.tieBreakPriority <= 2 &&
+            row.rankingKey.size() == 6 &&
+            std::all_of(row.rankingKey.begin(), row.rankingKey.end(), [](long long n) { return n >= 0; });
+        row.error = !row.evaluable;
+        if (row.error) row.message = "Incomplete execution or missing metrics";
+        const auto policy = ahs::app::isGlobalEdf(scheduler) ? "gedf" : scheduler;
+        if (policy == "edf" || policy == "rm" || policy == "gedf") {
+            const auto* test = at(parsed, {"analysis", policy});
+            if (test) {
+                row.theory = stringOf(at(*test, {"status"}));
+                if (boolOf(at(*test, {"valid"}))) {
+                    row.theory += " U=" + pct(doubleOf(at(*test, {"utilization"})), 2);
+                    const double bound = doubleOf(at(*test, {"bound"}));
+                    if (bound > 0) row.theory += " bound=" + pct(bound, 2);
+                }
+            }
+        }
         if (!silent) {
             progress << "  " << scheduler << " -> done (t=" << row.totalTime
                      << ", misses=" << row.deadlineMisses << ")";
@@ -743,136 +1087,56 @@ std::vector<ComparisonRow> buildComparison(const ApiRunner& runner,
 
 void printComparisonOutcome(const std::vector<ComparisonRow>& rows,
                             std::ostream& out) {
-    // Score every evaluable run up front (identical weighted scoring as the
-    // dashboard) so the suitability column is derived deterministically.
-    std::vector<double> scores(rows.size(), 0.0);
-    double bestScore = 0;
-    bool haveBest = false;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (!rows[i].evaluable) {
-            continue;
-        }
-        const double score = scoreRow(rows[i], rows);
-        scores[i] = score;
-        if (!haveBest || score < bestScore) {
-            bestScore = score;
-            haveBest = true;
-        }
-    }
-
-    auto suitabilityOf = [&](std::size_t i) -> std::string {
-        if (!rows[i].evaluable) {
-            return "N/A";
-        }
-        if (haveBest &&
-            scores[i] <= bestScore + std::max(0.02 * bestScore, 0.0001)) {
-            return "BEST";
-        }
-        return rows[i].deadlineMisses > 0 ? "UNSUITABLE" : "SUITABLE";
+    out << "\nRESULTS (authoritative API runs of the same workload)\n";
+    out << "Policy | ticks | CPU busy/capacity | deadlines met/assessed | mean turnaround | mean ready wait | mean CPU response | migrations | steals | CPU starts | ranking key | periodic CPU model\n";
+    const auto mean = [](long long sum, long long count) {
+        if (!count) return std::string("-");
+        std::ostringstream value;
+        value << std::fixed << std::setprecision(2) << static_cast<double>(sum) / count;
+        return value.str();
     };
-
-    out << std::endl;
-    out << "RESULTS (authoritative API runs of the same workload)" << std::endl;
-    out << ctl::term::rule() << std::endl;
-    out << "scheduler           time   util     miss  migr  steal  "
-           "switch  done  suit"
-        << std::endl;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        const ComparisonRow& row = rows[i];
-        const std::string displayName = ctl::schedulerDisplayName(row.scheduler);
+    std::vector<const ComparisonRow*> evaluated;
+    for (const auto& row : rows) {
+        out << ctl::schedulerDisplayName(row.scheduler);
         if (!row.evaluable) {
-            out << std::setw(19) << std::left << displayName
-                << (row.error ? "ERROR" : "SKIPPED") << std::endl;
+            out << " | " << (row.error ? "ERROR " : "SKIPPED ") << row.message << '\n';
             continue;
         }
-        std::ostringstream util;
-        util << std::fixed << std::setprecision(0)
-             << (row.capacityUtilization * 100.0) << "%";
-        out << std::setw(19) << std::left << displayName
-            << std::setw(8) << std::right << row.totalTime << " "
-            << std::setw(7) << std::right << util.str() << " "
-            << std::setw(6) << std::right << row.deadlineMisses << " "
-            << std::setw(6) << std::right << row.migrations << " "
-            << std::setw(7) << std::right << row.steals << " "
-            << std::setw(8) << std::right << row.contextSwitches << " "
-            << std::setw(6) << std::right << row.completed << " "
-            << suitabilityOf(i) << std::endl;
+        evaluated.push_back(&row);
+        if (row.quantum > 0) out << " (quantum " << row.quantum << " ticks)";
+        else if (!row.coreQuanta.empty()) out << " (quantum " << row.coreQuanta << " ticks)";
+        out << " | " << row.totalTime << " | " << pct(row.capacityUtilization, 2)
+            << " | " << row.met << '/' << row.assessed;
+        if (row.assessed) out << " (" << pct(double(row.met) / row.assessed, 2) << ")";
+        else out << " (no deadlines)";
+        out << " | " << mean(row.turnaround, row.latencyCount)
+            << " | " << mean(row.waiting, row.latencyCount)
+            << " | " << mean(row.response, row.responseCount)
+            << " | " << row.migrations << " | " << row.steals << " | " << row.contextSwitches
+            << " | ";
+        for (std::size_t i = 0; i < row.rankingKey.size(); ++i)
+            out << (i ? ", " : "") << row.rankingKey[i];
+        out << " | " << (row.theory.empty() ? "simulation only" : row.theory) << '\n';
     }
-
-    out << "Suitability: BEST = top weighted score (ties within the 2% "
-           "tolerance);"
-        << std::endl;
-    out << "             SUITABLE = NO deadline misses; UNSUITABLE = "
-           "deadline miss(es); N/A = not evaluable."
-        << std::endl;
-
-    std::vector<const ComparisonRow*> evaluated;
-    evaluated.reserve(rows.size());
-    for (const ComparisonRow& row : rows) {
-        if (row.evaluable) {
-            evaluated.push_back(&row);
-        }
-    }
-    if (evaluated.size() < 2) {
-        out << std::endl;
-        out << "BEST FOR THIS WORKLOAD : (not determinable - fewer "
-               "than two evaluable runs)"
-            << std::endl;
+    out << "Ranking key (lower left to right): misses, total turnaround, worst CPU response, total CPU response, elapsed, CPU starts.\n"
+           "Turnaround = completion - arrival. Ready wait = turnaround - CPU - I/O. CPU response = first CPU start - arrival. "
+           "Means divide by measured tasks. CPU response excludes I/O-only tasks. "
+           "Deadline rate = met / assessed. Utilization = busy / (cores * elapsed).\n"
+           "Periodic CPU model: U = sum(C/T). EDF and RM bounds apply on one core and G-EDF uses the configured cores. "
+           "The engine simulates one release per task.\n";
+    out << "\nBEST FOR THIS WORKLOAD\n" << ctl::term::rule() << '\n';
+    if (evaluated.empty() || std::any_of(rows.begin(), rows.end(), [](const auto& row) { return row.error; })) {
+        out << "Evaluation incomplete.\n";
         return;
     }
-
-    std::size_t bestIndex = 0;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (rows[i].evaluable && scores[i] == bestScore) {
-            bestIndex = i;
-            break;
-        }
-    }
-    double runnerScore = 0;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (rows[i].evaluable && i != bestIndex) {
-            runnerScore = scores[i];
-            break;
-        }
-    }
-    const ComparisonRow& best = rows[bestIndex];
-    const bool tie =
-        runnerScore - bestScore <= std::max(0.02 * bestScore, 0.0001);
-
-    out << std::endl;
-    out << "BEST FOR THIS WORKLOAD" << std::endl;
-    out << ctl::term::rule() << std::endl;
-    if (tie) {
-        std::size_t otherIndex = 0;
-        for (std::size_t i = 0; i < rows.size(); ++i) {
-            if (rows[i].evaluable && i != bestIndex) {
-                otherIndex = i;
-                break;
-            }
-        }
-        out << "Tie between " << ctl::schedulerDisplayName(best.scheduler)
-            << " and " << ctl::schedulerDisplayName(rows[otherIndex].scheduler)
-            << " (weighted scores within the 2% tolerance)." << std::endl;
-    } else {
-        out << "Scheduler : " << ctl::schedulerDisplayName(best.scheduler) << std::endl;
-        out << "Score     : " << std::fixed << std::setprecision(1)
-            << (100.0 - bestScore) << "%" << std::endl;
-        out << "Why       : deterministic workload-specific comparison of "
-               "authoritative"
-            << std::endl;
-        out << "             results (deadline misses 40%, execution time 25%, "
-               "migrations"
-            << std::endl;
-        out << "             10%, work stealing 10%, context switches 5%, "
-               "capacity"
-            << std::endl;
-        out << "             utilization 10%) - lower raw score is better."
-            << std::endl;
-        out << "             This is a deterministic score for THIS WORKLOAD AND "
-               "CONFIGURATION,"
-            << std::endl;
-        out << "             not a claim of universal scheduler superiority."
-            << std::endl;
+    std::sort(evaluated.begin(), evaluated.end(), [](const auto* a, const auto* b) {
+        return std::tie(a->rankingKey, a->tieBreakPriority, a->scheduler) <
+               std::tie(b->rankingKey, b->tieBreakPriority, b->scheduler);
+    });
+    const auto& best = *evaluated.front();
+    out << "Scheduler : " << ctl::schedulerDisplayName(best.scheduler) << '\n';
+    if (evaluated.size() > 1 && evaluated[1]->rankingKey == best.rankingKey) {
+        out << "Equal measured rank resolved by policy applicability, then policy ID.\n";
     }
 }
 
@@ -937,7 +1201,7 @@ void renderSystemStatus(const JsonValue& doc, const std::vector<TaskInfo>& tasks
         std::cout << "               required engine capabilities recorded; "
                      "workload "
                   << intOf(at(doc, {"workload", "task_count"}))
-                  << " task(s); periods > 0" << std::endl;
+                  << " task(s)" << std::endl;
     } else {
         std::cout << "  Status    : REJECTED" << std::endl;
         std::cout << "  Reason    : " << gateFailure << std::endl;
@@ -976,7 +1240,7 @@ void renderWhyAhsRtos() {
 
 void renderTaskPool(const std::vector<TaskInfo>& tasks) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(3, "WORKLOAD")
+    std::cout << ctl::term::section(2, "TASK / WORKLOAD INPUT")
               << std::endl;
     std::cout << "Operator flow : ahsctl task create -> staged task definition "
                  "-> experiment run -> REST API -> AHS-RTOS engine"
@@ -992,18 +1256,20 @@ void renderTaskPool(const std::vector<TaskInfo>& tasks) {
               << std::setw(8) << "Arrival"
               << std::setw(8) << "Period"
               << std::setw(10) << "Priority"
-              << std::setw(10) << "Deadline"
-              << std::setw(7) << "WCET"
+              << std::setw(14) << "Rel. Deadline"
+              << std::setw(16) << "WCET"
               << std::setw(6) << "CPU"
               << std::setw(6) << "I/O"
               << "Phases" << std::endl;
     for (const TaskInfo& task : tasks) {
+        std::string wcetStr = (task.wcet > 0) ? std::to_string(task.wcet)
+                                               : "NOT SPECIFIED";
         std::cout << std::left << std::setw(6) << taskLabel(task.id)
                   << std::setw(8) << task.arrival
                   << std::setw(8) << task.period
                   << std::setw(10) << task.priority
-                  << std::setw(10) << task.deadline
-                  << std::setw(7) << task.wcet
+                  << std::setw(14) << task.deadline
+                  << std::setw(16) << wcetStr
                   << std::setw(6) << task.cpu
                   << std::setw(6) << task.io
                   << phasePlanText(task) << std::endl;
@@ -1027,11 +1293,7 @@ void renderClassification(const JsonValue& doc,
         std::cout << "Compute mix          : "
                   << stringOf(at(*classification, {"compute_mix"}))
                   << std::endl;
-        const JsonValue* ratio = at(*classification, {"cpu_io_ratio"});
-        if (ratio != nullptr) {
-            std::cout << "CPU / I/O ratio      : " << std::fixed
-                      << std::setprecision(2) << doubleOf(ratio) << std::endl;
-        }
+        std::cout << "CPU / I/O ratio      : " << cpuIoRatioText(doc) << std::endl;
         std::cout << "Real-time tasks      : "
                   << (boolOf(at(*classification, {"real_time_present"}))
                           ? "PRESENT"
@@ -1062,11 +1324,7 @@ void renderClassification(const JsonValue& doc,
                   << intOf(at(doc, {"workload", "cpu_demand"})) << std::endl;
         std::cout << "I/O demand           : "
                   << intOf(at(doc, {"workload", "io_demand"})) << std::endl;
-        const JsonValue* ratio = at(doc, {"workload", "cpu_io_ratio"});
-        if (ratio != nullptr) {
-            std::cout << "CPU / I/O ratio      : " << std::fixed
-                      << std::setprecision(2) << doubleOf(ratio) << std::endl;
-        }
+        std::cout << "CPU / I/O ratio      : " << cpuIoRatioText(doc) << std::endl;
         std::cout << "Utilization (1 core) : ";
         const JsonValue* utilization = at(doc, {"workload", "utilization"});
         if (utilization != nullptr) {
@@ -1093,15 +1351,52 @@ void renderClassification(const JsonValue& doc,
               << std::endl;
 }
 
-void renderAnalysis(const JsonValue& doc) {
+// ---------------------------------------------------------------------------
+// Section 05: UTILIZATION / REAL-TIME ANALYSIS
+// ---------------------------------------------------------------------------
+void renderUtilizationAnalysis(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(5, "SCHEDULER ANALYSIS") << std::endl;
+    std::cout << ctl::term::section(5, "UTILIZATION / REAL-TIME ANALYSIS")
+              << std::endl;
+    std::cout << "Workload utilization metrics and real-time characteristics."
+              << std::endl;
+    std::cout << std::endl;
+
+    const long long cpuDemand = intOf(at(doc, {"workload", "cpu_demand"}), 0);
+    const long long ioDemand = intOf(at(doc, {"workload", "io_demand"}), 0);
+    const JsonValue* utilization = at(doc, {"workload", "utilization"});
+
+    std::cout << "CPU demand      : " << cpuDemand << std::endl;
+    std::cout << "I/O demand      : " << ioDemand << std::endl;
+    std::cout << "CPU / I/O ratio : " << cpuIoRatioText(doc) << std::endl;
+    if (utilization != nullptr) {
+        std::cout << "Utilization (1 core) : " << pct(doubleOf(utilization))
+                  << std::endl;
+    } else {
+        std::cout
+            << "Utilization (1 core) : (not computable: not every task carries "
+               "real-time attributes)"
+            << std::endl;
+    }
+    std::cout << "Task count      : "
+              << intOf(at(doc, {"workload", "task_count"}), 0) << std::endl;
+    std::cout << "Core count      : " << coreCountOf(doc) << std::endl;
+    std::cout << "Workload type   : " << workloadTypeLabel(doc, tasksOf(doc))
+              << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// Section 07: SCHEDULABILITY ANALYSIS
+// ---------------------------------------------------------------------------
+void renderSchedulabilityAnalysis(const JsonValue& doc) {
+    std::cout << std::endl;
+    std::cout << ctl::term::section(7, "SCHEDULABILITY ANALYSIS") << std::endl;
     std::cout << "Results below are produced by the engine schedulability "
                  "analysers."
               << std::endl;
 
     const JsonValue* analysis = at(doc, {"analysis"});
-    for (const char* name : {"edf", "rm"}) {
+    for (const char* name : {"edf", "rm", "gedf"}) {
         const JsonValue* candidate =
             analysis != nullptr ? at(*analysis, {name}) : nullptr;
         std::cout << std::endl;
@@ -1110,6 +1405,7 @@ void renderAnalysis(const JsonValue& doc) {
                        [](unsigned char c) {
                            return static_cast<char>(std::toupper(c));
                        });
+        if (candidate == nullptr && display == "GEDF") continue;
         if (candidate == nullptr) {
             std::cout << display << std::endl;
             printNotAvailableEngine("a " + display + " analysis row",
@@ -1118,16 +1414,17 @@ void renderAnalysis(const JsonValue& doc) {
         }
         std::cout << display << std::endl;
         std::cout << "  Result      : "
-                  << stringOf(at(*candidate, {"status"}),
-                              "NOT_RECORDED")
+                  << stringOf(at(*candidate, {"status"}), "NOT_RECORDED")
                   << std::endl;
-        std::cout << "  Utilization : "
-                  << pct(doubleOf(at(*candidate, {"utilization"})))
+        std::cout << "  Periodic U  : "
+                  << (boolOf(at(*candidate, {"valid"})) ? pct(doubleOf(at(*candidate, {"utilization"})), 3) : "unavailable")
                   << std::endl;
         const JsonValue* bound = at(*candidate, {"bound"});
-        if (bound != nullptr) {
-            std::cout << "  Bound       : "
-                      << pct(doubleOf(bound)) << std::endl;
+        if (bound != nullptr && doubleOf(bound) > 0.0) {
+            std::cout << "  Bound       : " << pct(doubleOf(bound), 3)
+                      << std::endl;
+        } else {
+            std::cout << "  Bound       : NOT AVAILABLE" << std::endl;
         }
         const std::string reason = stringOf(at(*candidate, {"reason"}));
         if (!reason.empty()) {
@@ -1135,42 +1432,11 @@ void renderAnalysis(const JsonValue& doc) {
         }
     }
 
-    std::cout << std::endl;
-    const JsonValue* gedf =
-        analysis != nullptr ? at(*analysis, {"gedf"}) : nullptr;
-    std::cout << "G-EDF (global EDF, " << coreCountOf(doc) << " core(s))"
-              << std::endl;
-    if (gedf == nullptr) {
-        printNotAvailableEngine(
-            "a G-EDF analysis",
-            "run 'ahsctl scheduler analyze' (or record with scheduler "
-            "G-EDF)");
-    } else {
-        std::cout << "  Result      : "
-                  << stringOf(at(*gedf, {"status"})) << std::endl;
-        std::cout << "  Utilization : "
-                  << pct(doubleOf(at(*gedf, {"utilization"}))) << std::endl;
-        const JsonValue* bound = at(*gedf, {"bound"});
-        if (bound != nullptr) {
-            std::cout << "  Bound       : " << pct(doubleOf(bound))
-                      << std::endl;
-        }
-        const JsonValue* maxUtil =
-            at(doc, {"analysis", "gedf_max_utilization"});
-        if (maxUtil != nullptr) {
-            std::cout << "  Max Per-CPU : "
-                      << pct(doubleOf(maxUtil)) << std::endl;
-        }
-        const std::string reason = stringOf(at(*gedf, {"reason"}));
-        if (!reason.empty()) {
-            std::cout << "  Reason      : " << reason << std::endl;
-        }
-    }
 }
 
 void renderEngineExecution(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(5, "ENGINE EXECUTION") << std::endl;
+    std::cout << ctl::term::section(9, "ENGINE EXECUTION") << std::endl;
     const JsonValue* exec = execution(doc);
     const bool skipped =
         exec == nullptr || boolOf(at(*exec, {"skipped"}));
@@ -1291,7 +1557,7 @@ void renderDecision(const JsonValue& doc) {
 void renderReadyQueue(const JsonValue& doc,
                       const std::vector<TaskInfo>& tasks) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(6, "READY QUEUE") << std::endl;
+    std::cout << ctl::term::section(10, "READY QUEUE") << std::endl;
     const JsonValue* exec = execution(doc);
     if (exec == nullptr || boolOf(at(*exec, {"skipped"}))) {
         printNotAvailableEngine("a ready-queue view", "execute a workload "
@@ -1304,11 +1570,12 @@ void renderReadyQueue(const JsonValue& doc,
     std::cout << "Mode  : "
               << (mode == "global"
                       ? "GLOBAL (one shared ready queue)"
+                      : mode == "shared" ? "SHARED (one ready set for all cores)"
                       : mode == "per_core"
                             ? "PER-CORE (each core has its own queue)"
                             : "SINGLE (single-core queue)")
               << std::endl;
-    if (queue != nullptr) {
+    if (queue != nullptr && mode == "global") {
         std::cout << "Recorded queue stats: max_ready="
                   << intOf(at(*queue, {"max_ready"}))
                   << "  successful_enqueues="
@@ -1349,7 +1616,7 @@ void renderReadyQueue(const JsonValue& doc,
 
 void renderCoreStatus(const JsonValue& doc, const DerivedExecution& derived) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(7, "CORE STATUS") << std::endl;
+    std::cout << ctl::term::section(11, "CORE STATUS") << std::endl;
     const JsonValue* exec = execution(doc);
     if (exec == nullptr || boolOf(at(*exec, {"skipped"}))) {
         printNotAvailableEngine("per-core activity", "execute a workload "
@@ -1451,7 +1718,7 @@ void renderCoreStatus(const JsonValue& doc, const DerivedExecution& derived) {
 void renderCpuIoActivity(const std::vector<TaskInfo>& tasks,
                           const DerivedExecution& derived) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(9, "CPU / I/O EXECUTION") << std::endl;
+    std::cout << ctl::term::section(13, "CPU / I/O EXECUTION") << std::endl;
     std::cout << "Primary view : authoritative execution trace reconstructed deterministically" << std::endl;
     std::cout << "CPU spans    : RECORDED ENGINE EVENTS (CPU)" << std::endl;
     std::cout << "I/O waits    : RECORDED ENGINE EVENTS (IO -> IO_COMPLETED)" << std::endl;
@@ -1496,7 +1763,7 @@ void renderCpuIoActivity(const std::vector<TaskInfo>& tasks,
 }
 void renderMigration(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(10, "MIGRATION") << std::endl;
+    std::cout << ctl::term::section(15, "MIGRATION") << std::endl;
     const JsonValue* events = recordedEvents(doc);
     if (events == nullptr) {
         printNotAvailableEngine("migration events", "execute a workload "
@@ -1530,20 +1797,13 @@ void renderMigration(const JsonValue& doc) {
             }
             std::cout << kArrowHead << " Core " << target << "   at T="
                       << intOf(at(*event, {"time"})) << std::endl;
-            std::cout << "      (cross-core reassignment - the task was "
-                         "dispatched to a"
-                      << std::endl;
-            std::cout << "       different core than the one it last ran on;"
-                         " the engine records"
-                      << std::endl;
-            std::cout << "       no textual reason per event)" << std::endl;
         }
     }
 }
 
 void renderWorkStealing(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(11, "WORK STEALING") << std::endl;
+    std::cout << ctl::term::section(16, "WORK STEALING") << std::endl;
     const JsonValue* events = recordedEvents(doc);
     if (events == nullptr) {
         printNotAvailableEngine("work-stealing events", "execute a workload "
@@ -1560,8 +1820,8 @@ void renderWorkStealing(const JsonValue& doc) {
 
     std::cout << "WORK STEALING (recorded events)" << std::endl;
     if (steals.empty()) {
-        std::cout << "  No STOLEN event was recorded by the engine in this "
-                     "execution."
+        std::cout << "  Work stealing events : 0" << std::endl;
+        std::cout << "  Status               : NOT OBSERVED IN THIS RUN"
                   << std::endl;
     } else {
         for (const JsonValue* event : steals) {
@@ -1592,7 +1852,7 @@ void renderTaskLifecycle(const JsonValue& doc,
                          const std::vector<TaskInfo>& tasks,
                          const DerivedExecution& derived) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(11, "TASK LIFECYCLE") << std::endl;
+    std::cout << ctl::term::section(14, "TASK LIFECYCLE") << std::endl;
     std::cout << "Five-state execution model (CONCEPTUAL):" << std::endl;
     std::cout << "  CREATED/NEW -> READY -> RUNNING -> BLOCKED(IO) -> READY"
               << std::endl;
@@ -1625,6 +1885,19 @@ void renderTaskLifecycle(const JsonValue& doc,
     const JsonValue* exec = execution(doc);
     const JsonValue* completions =
         exec != nullptr ? at(*exec, {"completions"}) : nullptr;
+
+    const JsonValue* latency = exec != nullptr ? at(*exec, {"latency", "tasks"}) : nullptr;
+    if (latency && latency->isArray()) {
+        std::cout << "Task | completion | turnaround | ready wait | CPU response (ticks)\n";
+        for (const auto& measurement : *latency->asArray()) {
+            const auto response = intOf(measurement.find("response"), -1);
+            std::cout << taskLabel(intOf(measurement.find("task_id")))
+                      << " | " << intOf(measurement.find("completion"))
+                      << " | " << intOf(measurement.find("turnaround"))
+                      << " | " << intOf(measurement.find("waiting"))
+                      << " | " << (response >= 0 ? std::to_string(response) : "-") << '\n';
+        }
+    }
 
     std::map<long long, long long> completionOf;
     if (completions != nullptr) {
@@ -1699,7 +1972,7 @@ void renderTaskLifecycle(const JsonValue& doc,
 
 void renderDeadlines(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(12, "DEADLINES") << std::endl;
+    std::cout << ctl::term::section(17, "DEADLINES") << std::endl;
     const JsonValue* exec = execution(doc);
     if (exec == nullptr || boolOf(at(*exec, {"skipped"}))) {
         printNotAvailableEngine("per-task deadline results",
@@ -1711,18 +1984,41 @@ void renderDeadlines(const JsonValue& doc) {
         printNotAvailableEngine("a deadline analysis", "");
         return;
     }
+
+    // Build a map of relative deadlines from the workload input
+    std::map<long long, long long> relativeDeadlines;
+    const JsonValue* workload = at(doc, {"workload", "tasks"});
+    if (workload != nullptr && workload->isArray()) {
+        for (const JsonValue& task : *workload->asArray()) {
+            const long long taskId = intOf(at(task, {"id"}), -1);
+            const long long relDeadline = intOf(at(task, {"deadline"}), 0);
+            if (taskId >= 0) {
+                relativeDeadlines[taskId] = relDeadline;
+            }
+        }
+    }
+
     const JsonValue* rows = at(*deadlines, {"tasks"});
+    if (rows && rows->isArray() && rows->size() == 0) {
+        std::cout << "No deadlines assessed." << std::endl;
+        return;
+    }
     std::cout << std::left << std::setw(8) << "Task"
-              << std::setw(12) << "Deadline"
+              << std::setw(14) << "Rel. Deadline"
+              << std::setw(14) << "Abs. Deadline"
               << std::setw(14) << "Completion"
               << "Result" << std::endl;
     if (rows != nullptr && rows->isArray()) {
         for (const JsonValue& row : *rows->asArray()) {
             const long long task = intOf(at(row, {"task_id"}), -1);
-            const long long deadline = intOf(at(row, {"deadline"}));
+            const long long absDeadline = intOf(at(row, {"deadline"}));
+            const long long relDeadline = relativeDeadlines.count(task)
+                                              ? relativeDeadlines[task]
+                                              : 0;
             const JsonValue* completion = at(row, {"completion"});
             std::cout << std::left << std::setw(8) << taskLabel(task)
-                      << std::setw(12) << deadline;
+                      << std::setw(14) << relDeadline
+                      << std::setw(14) << absDeadline;
             if (completion != nullptr) {
                 std::cout << std::setw(14) << intOf(completion);
             } else {
@@ -1751,7 +2047,7 @@ void renderDeadlines(const JsonValue& doc) {
 
 void renderPerformance(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(13, "PERFORMANCE") << std::endl;
+    std::cout << ctl::term::section(18, "PERFORMANCE") << std::endl;
     const JsonValue* exec = execution(doc);
     if (exec == nullptr || boolOf(at(*exec, {"skipped"}))) {
         printNotAvailableEngine("performance metrics", "execute a workload "
@@ -1805,7 +2101,7 @@ void renderPerformance(const JsonValue& doc) {
 
 void renderComparison(const std::vector<ComparisonRow>& rows) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(6, "SCHEDULER COMPARISON") << std::endl;
+    std::cout << ctl::term::section(19, "SCHEDULER COMPARISON") << std::endl;
     if (rows.empty()) {
         std::cout << "(no comparison was requested for this report)"
                   << std::endl;
@@ -1830,7 +2126,7 @@ void renderComparison(const std::vector<ComparisonRow>& rows) {
 
 void renderFinalVerdict(const JsonValue& doc) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(16, "FINAL VERDICT") << std::endl;
+    std::cout << ctl::term::section(21, "FINAL VERDICT") << std::endl;
     const bool skipped = executionSkipped(doc);
     const JsonValue* exec = execution(doc);
     const JsonValue* gedf = at(doc, {"analysis", "gedf"});
@@ -1851,7 +2147,7 @@ void renderFinalVerdict(const JsonValue& doc) {
         if (bound != nullptr && !skipped) {
             std::cout << ": utilization "
                       << pct(doubleOf(at(*gedf, {"utilization"})))
-                      << " <= bound " << pct(doubleOf(bound));
+                      << ", bound " << pct(doubleOf(bound), 3);
         }
         std::cout << ")";
     } else if (feasibility != nullptr) {
@@ -1896,7 +2192,7 @@ void renderFinalVerdict(const JsonValue& doc) {
 void renderRecommendation(const JsonValue& doc,
                           const std::vector<TaskInfo>& tasks) {
     std::cout << std::endl;
-    std::cout << ctl::term::section(17, "RECOMMENDATION") << std::endl;
+    std::cout << ctl::term::section(21, "RECOMMENDATION") << std::endl;
     const bool skipped = executionSkipped(doc);
     const JsonValue* exec = execution(doc);
     const JsonValue* recommendation = at(doc, {"adaptive", "recommendation"});
@@ -1963,8 +2259,7 @@ void renderRecommendation(const JsonValue& doc,
                   << std::endl;
         if (migrations > 0) {
             std::cout << "  - " << migrations
-                      << " recorded cross-core migration(s) enabled load "
-                         "balancing"
+                      << " recorded migration(s)"
                       << std::endl;
         }
         if (steals > 0) {
@@ -1977,7 +2272,7 @@ void renderRecommendation(const JsonValue& doc,
 
 void renderDataIntegrity() {
     std::cout << std::endl;
-    std::cout << ctl::term::section(18, "DATA INTEGRITY") << std::endl;
+    std::cout << ctl::term::section(20, "DATA INTEGRITY") << std::endl;
     std::cout << "RECORDED      : values/events returned by the AHS-RTOS engine"
               << std::endl;
     std::cout << "DERIVED       : deterministic queue/timeline reconstruction"
@@ -2022,27 +2317,71 @@ void renderReport(const JsonValue& doc,
 
     // The eligibility gate is evaluated by the command layer before this
     // function runs; the report body is reached only when it passed.
+
+    // 01. SYSTEM STATUS
     renderSystemStatus(doc, tasks);
+
+    // 02. TASK / WORKLOAD INPUT
     renderTaskPool(tasks);
+
+    // 03. INPUT VALIDATION
+    renderInputValidation(doc);
+
+    // 04. WORKLOAD CLASSIFICATION
     renderClassification(doc, tasks);
-    renderAnalysis(doc);
+
+    // 05. UTILIZATION / REAL-TIME ANALYSIS
+    renderUtilizationAnalysis(doc);
+
+    // 06. SCHEDULER CATALOG
+    renderSchedulerCatalog(doc);
+
+    // 07. SCHEDULABILITY ANALYSIS
+    renderSchedulabilityAnalysis(doc);
+
+    // 08. The recorded mode may delegate to another execution policy.
+    renderAdaptiveDecision(doc);
+
+    // 09. ENGINE EXECUTION
     renderEngineExecution(doc);
+
+    // 10. READY QUEUE
     renderReadyQueue(doc, tasks);
+
+    // 11. CORE STATUS
     renderCoreStatus(doc, derived);
+
+    // 12. EXECUTION TIMELINE
     std::cout << std::endl;
-    std::cout << ctl::term::section(8, "EXECUTION TIMELINE") << std::endl;
+    std::cout << ctl::term::section(12, "EXECUTION TIMELINE") << std::endl;
     printTimeline(doc, derived, tasks);
+
+    // 13. CPU / I/O EXECUTION
     renderCpuIoActivity(tasks, derived);
-    renderMigration(doc);
-    renderWorkStealing(doc);
+
+    // 14. TASK LIFECYCLE
     renderTaskLifecycle(doc, tasks, derived);
-    renderComparison(comparisonRows);
+
+    // 15. MIGRATION
+    renderMigration(doc);
+
+    // 16. WORK STEALING
+    renderWorkStealing(doc);
+
+    // 17. DEADLINES
     renderDeadlines(doc);
+
+    // 18. PERFORMANCE
     renderPerformance(doc);
-    renderFinalVerdict(doc);
-    renderRecommendation(doc, tasks);
-    renderDataIntegrity();
-    renderWhyAhsRtos();
+
+    // 19. SCHEDULER COMPARISON
+    renderComparison(comparisonRows);
+
+    // 20. REPLAY / DATA INTEGRITY
+    renderReplayDataIntegrity(doc);
+
+    // 21. FINAL VERDICT / RECOMMENDATION
+    renderFinalVerdictRecommendation(doc, tasks);
 }
 
 }  // namespace report

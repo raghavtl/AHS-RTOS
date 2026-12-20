@@ -63,6 +63,7 @@ MultiCoreScheduler::MultiCoreScheduler(
         }
         decision_ = hybrid->getDecision();
         profile_ = hybrid->getProfile();
+        if (policyMap) decision_.selectedPolicy = policyMap(0);
         selectedScheduler_ = makeHybridScheduler(decision_.selectedPolicy);
         valid_ = (selectedScheduler_ != nullptr);
 
@@ -81,7 +82,7 @@ MultiCoreScheduler::MultiCoreScheduler(
 
     // Multi-Core Mode (coreCount > 1)
     WorkloadClassifier classifier(cpuBoundRatio, ioBoundRatio);
-    const auto classification = classifier.classify(workload);
+    const auto classification = classifier.classify(workload, coreCount);
 
     if (!classification.valid) {
         decision_.selectedPolicy = HybridPolicy::NONE;
@@ -111,125 +112,35 @@ MultiCoreScheduler::MultiCoreScheduler(
 
     profile_ = buildWorkloadProfile(classification, edfAnalysis, rmAnalysis, workload, coreCount);
 
-    // Distribute tasks across cores and assign policies
-    struct TaskCharacteristics {
-        std::size_t taskIdx;
-        long long cpuExecution;
-        long long ioExecution;
-        bool hasDeadline;
-        bool hasPeriod;
-        double utilization;
-        int priority;
-    };
-
-    std::vector<TaskCharacteristics> taskChars;
-    taskChars.reserve(workload.taskCount());
-
-    for (std::size_t i = 0; i < workload.taskCount(); ++i) {
-        const auto& task = workload[i];
-        TaskCharacteristics tc;
-        tc.taskIdx = i;
-        tc.cpuExecution = cpuExecutionRequirement(task);
-        tc.ioExecution = ioExecutionRequirement(task);
-        tc.hasDeadline = task.getDeadline() > 0;
-        tc.hasPeriod = task.getPeriod() > 0;
-        if (tc.hasPeriod) {
-            tc.utilization = taskUtilization(task);
-        } else {
-            tc.utilization = 0.0;
-        }
-        tc.priority = task.getPriority();
-        taskChars.push_back(std::move(tc));
+    // Balanced execution initially owns task IDs modulo core count. Use
+    // those same task groups for policy configuration; actual dispatches
+    // and transfers are recorded independently by the engine.
+    std::vector<Workload> coreWorkloads(coreCount);
+    for (const Task& task : workload) {
+        coreWorkloads[static_cast<std::size_t>(task.getId()) % coreCount].addTask(task);
     }
-
-    // Sort tasks by characteristic group for round-robin distribution
-    std::sort(taskChars.begin(), taskChars.end(),
-        [](const TaskCharacteristics& a, const TaskCharacteristics& b) {
-            bool aHasPeriod = a.hasPeriod;
-            bool bHasPeriod = b.hasPeriod;
-            if (aHasPeriod != bHasPeriod) return aHasPeriod > bHasPeriod;
-            if (a.utilization != b.utilization) return a.utilization > b.utilization;
-            double aPressure = a.hasDeadline ? a.cpuExecution / static_cast<double>(a.hasDeadline ? abs(a.cpuExecution) + 1 : 1) : 0;
-            double bPressure = b.hasDeadline ? b.cpuExecution / static_cast<double>(b.hasDeadline ? abs(b.cpuExecution) + 1 : 1) : 0;
-            return aPressure > bPressure;
-        });
-
-    std::vector<std::vector<TaskCharacteristics>> coreTasks(coreCount);
-    for (std::size_t i = 0; i < taskChars.size(); ++i) {
-        std::size_t core = i % coreCount;
-        coreTasks[core].push_back(taskChars[i]);
-    }
-
-    // Track whether priorities are distinct across cores
-    bool hasExplicitPriorities = false;
-    bool prioritiesDistinct = false;
-
-    // Assign a policy to each core based on its task subset
     for (std::size_t core = 0; core < coreCount; ++core) {
-        HybridPolicy policy = HybridPolicy::FCFS;
-
-        if (coreTasks[core].empty()) {
-            policy = HybridPolicy::FCFS;
-        } else {
-            bool hasPeriodicRT = false;
-            bool hasRealTime = false;
-            bool hasIO = false;
-            long long totalCpu = 0;
-            long long totalIo = 0;
-            int firstPriority = 0;
-            int priorityCount = 0;
-
-            for (const auto& tc : coreTasks[core]) {
-                if (tc.hasPeriod) { hasPeriodicRT = true; }
-                if (tc.hasDeadline) { hasRealTime = true; }
-                if (tc.ioExecution > 0) { hasIO = true; }
-                totalCpu += tc.cpuExecution;
-                totalIo += tc.ioExecution;
-
-                if (tc.priority > 0) {
-                    hasExplicitPriorities = true;
-                    if (priorityCount == 0) {
-                        firstPriority = tc.priority;
-                    } else if (tc.priority != firstPriority) {
-                        prioritiesDistinct = true;
-                    }
-                    priorityCount++;
-                }
-            }
-
-            // Policy assignment logic (same as HybridSchedulerTypes)
-            bool overloaded = profile_.hasUtilization && profile_.totalUtilization > 1.0;
-
-            if (hasPeriodicRT && !overloaded) {
-                if (rmAnalysis.schedulable() && rmAnalysis.status == SchedulabilityStatus::SCHEDULABLE) {
-                    policy = HybridPolicy::RATE_MONOTONIC;
-                } else if (edfAnalysis.schedulable() && edfAnalysis.status == SchedulabilityStatus::SCHEDULABLE) {
-                    policy = HybridPolicy::EDF;
-                } else if (hasRealTime && !hasPeriodicRT) {
-                    policy = HybridPolicy::EDF;
-                } else if (hasIO) {
-                    policy = HybridPolicy::SJF;
-                } else {
-                    policy = HybridPolicy::FCFS;
-                }
-            } else if (hasRealTime && !hasPeriodicRT) {
-                if (hasIO) {
-                    policy = HybridPolicy::SJF;
-                } else {
-                    policy = HybridPolicy::EDF;
-                }
-            } else if (hasExplicitPriorities && prioritiesDistinct) {
-                policy = HybridPolicy::PRIORITY;
-            } else if (hasIO) {
-                policy = HybridPolicy::SJF;
-            } else if (totalCpu > totalIo * 2.0) {
-                policy = HybridPolicy::FCFS;
-            } else {
-                policy = HybridPolicy::ROUND_ROBIN;
-            }
+        const auto& assigned = coreWorkloads[core];
+        const auto local = classifier.classify(assigned);
+        auto policy = HybridPolicy::FCFS;
+        if (local.realTimePresent) {
+            const auto localRm = schedulability.analyze(assigned, RealtimePolicy::RATE_MONOTONIC);
+            policy = localRm.schedulable() && local.totalIoExecution == 0
+                ? HybridPolicy::RATE_MONOTONIC : HybridPolicy::EDF;
+        } else if (local.prioritiesDistinct) {
+            policy = HybridPolicy::PRIORITY;
+        } else if (local.computeMix == ComputeMix::IO_BOUND) {
+            policy = HybridPolicy::SJF;
+        } else if (local.computeMix == ComputeMix::MIXED) {
+            policy = HybridPolicy::ROUND_ROBIN;
         }
+        if (policyMap) policy = policyMap(core);
 
         corePolicyMap_[core] = policy;
+        profile_.perCoreTaskCount[core] = local.taskCount;
+        profile_.perCoreCpuExecution[core] = local.totalCpuExecution;
+        profile_.perCoreIoExecution[core] = local.totalIoExecution;
+        profile_.perCorePolicy[core] = policy;
     }
 
     // Build core load info
@@ -247,7 +158,7 @@ MultiCoreScheduler::MultiCoreScheduler(
     // Use EDF as the sentinel policy for multi-core mode (not a real enum value)
     // and encode the core count in the reason string instead
     decision_.selectedPolicy = HybridPolicy::EDF; // use EDF as multi-core marker
-    decision_.realTimeSafe = profile_.rmProven || profile_.edfProven;
+    decision_.realTimeSafe = !profile_.realTimePresent;
 
     // Build reason
     std::ostringstream reason;
@@ -281,7 +192,8 @@ MultiCoreScheduler::MultiCoreScheduler(
         perCoreSchedulers_[core] = makeHybridScheduler(policy);
     }
 
-    valid_ = (!corePolicyMap_.empty() && selectedScheduler_ != nullptr);
+    valid_ = selectedScheduler_ && std::all_of(perCoreSchedulers_.begin(), perCoreSchedulers_.end(),
+        [](const auto& scheduler) { return scheduler != nullptr; });
 }
 
 std::string MultiCoreScheduler::name() const {
@@ -334,6 +246,47 @@ const Task* MultiCoreScheduler::selectNextTaskForCore(
 
     // Fallback to the default scheduler
     return selectedScheduler_ ? selectedScheduler_->selectNextTask(eligibleTasks) : nullptr;
+}
+
+int MultiCoreScheduler::quantumForCore(std::size_t core) const {
+    if (core < perCoreSchedulers_.size() && perCoreSchedulers_[core])
+        return perCoreSchedulers_[core]->getQuantum();
+    return selectedScheduler_ ? selectedScheduler_->getQuantum() : 0;
+}
+
+int MultiCoreScheduler::getQuantum() const {
+    // A scalar quantum describes the run only when it is uniform.
+    const int quantum = quantumForCore(0);
+    for (std::size_t c = 1; c < perCoreSchedulers_.size(); ++c)
+        if (quantumForCore(c) != quantum) return 0;
+    return quantum;
+}
+
+std::string MultiCoreScheduler::policyNameForCore(std::size_t core) const {
+    if (core < perCoreSchedulers_.size() && perCoreSchedulers_[core])
+        return perCoreSchedulers_[core]->name();
+    return selectedScheduler_ ? selectedScheduler_->name() : name();
+}
+std::optional<long long> MultiCoreScheduler::preemptionRank(const Task& task, std::size_t core) const {
+    if (core < perCoreSchedulers_.size() && perCoreSchedulers_[core])
+        return perCoreSchedulers_[core]->preemptionRank(task, core);
+    return selectedScheduler_ ? selectedScheduler_->preemptionRank(task, core) : std::nullopt;
+}
+bool MultiCoreScheduler::sharedPreemptionOrder() const {
+    if (corePolicyMap_.empty()) return false;
+    const auto policy = corePolicyMap_.begin()->second;
+    return std::all_of(corePolicyMap_.begin(), corePolicyMap_.end(),
+                       [policy](const auto& entry) { return entry.second == policy; });
+}
+void MultiCoreScheduler::reset() const {
+    if (selectedScheduler_) selectedScheduler_->reset();
+    for (const auto& scheduler : perCoreSchedulers_)
+        if (scheduler) scheduler->reset();
+}
+void MultiCoreScheduler::onTaskReady(const Task* task) const {
+    if (selectedScheduler_) selectedScheduler_->onTaskReady(task);
+    for (const auto& scheduler : perCoreSchedulers_)
+        if (scheduler) scheduler->onTaskReady(task);
 }
 
 const HybridDecision& MultiCoreScheduler::getDecision() const {

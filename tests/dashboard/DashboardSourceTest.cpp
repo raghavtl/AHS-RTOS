@@ -103,7 +103,7 @@ TEST_F(DashboardSourceTest, EveryViewSectionHasAStableAnchor) {
     const char* anchors[] = {
         "view-overview", "view-tasks", "view-timeline", "view-cores",
         "view-utilization", "view-deadlines", "view-analysis",
-        "view-hybrid", "view-adaptive", "view-scheduling",
+        "view-scheduling",
         "view-migration", "view-summary",
     };
     for (const char* anchor : anchors) {
@@ -123,19 +123,19 @@ TEST_F(DashboardSourceTest, ExperimentFormControlsExist) {
 TEST_F(DashboardSourceTest, CatalogDrivesThePublicSchedulerSurface) {
     // The user-facing scheduler list must come from the engine catalog:
     // client.js fetches GET /schedulers, model.js mirrors it, main.js
-    // rebuilds the selects from it, and index.html defaults to gedf.
+    // rebuilds the selects from it, and index.html defaults to automatic selection.
     EXPECT_TRUE(contains(clientJs_, "/schedulers"))
         << "client.js must call GET /schedulers";
     EXPECT_TRUE(contains(modelJs_, "refreshSchedulers"))
         << "model.js must accept a server catalog";
-    EXPECT_TRUE(contains(modelJs_, "\"gedf\""))
-        << "model.js must know the gedf public id";
-    EXPECT_FALSE(contains(modelJs_, "\"phase17\""))
+    EXPECT_TRUE(contains(modelJs_, "\"edf\""))
+        << "model.js must know the EDF public id";
+    EXPECT_FALSE(contains(modelJs_, "{ id: \"phase17\""))
         << "phase aliases must not be part of the public catalog";
     EXPECT_TRUE(contains(mainJs_, "refreshSchedulerCatalogFromServer"))
         << "main.js must bootstrap the catalog from the server";
-    EXPECT_TRUE(contains(index_, "value=\"gedf\""))
-        << "index.html must offer gedf";
+    EXPECT_TRUE(contains(index_, "value=\"edf\""))
+        << "index.html must offer EDF";
     EXPECT_FALSE(contains(index_, "Phase 13"))
         << "index.html must not advertise legacy phase ids";
 }
@@ -149,15 +149,17 @@ TEST_F(DashboardSourceTest, ClientReferencesTheRealEndpoints) {
         "client.js must bound request time";
 }
 
-TEST_F(DashboardSourceTest, MainAutostartsTheReferenceExperiment) {
+TEST_F(DashboardSourceTest, MainEvaluatesTheExplicitWorkloadBeforeAutomaticExecution) {
     EXPECT_TRUE(contains(mainJs_, "checkHealth"));
     EXPECT_TRUE(contains(mainJs_, "runExperiment"));
-    EXPECT_TRUE(contains(mainJs_, "basic_workload.txt"))
-        << "main.js must auto-run basic_workload on load";
+    EXPECT_TRUE(contains(mainJs_, "window.__inlineWorkload.slice()"))
+        << "main.js must submit the explicit inline workload";
+    EXPECT_FALSE(contains(mainJs_, "basic_workload.txt"))
+        << "main.js must not substitute demo workload tasks";
     EXPECT_TRUE(contains(mainJs_, "getSchedulers"))
         << "main.js must fetch the scheduler catalog from the server";
-    EXPECT_TRUE(contains(mainJs_, "\"gedf\""))
-        << "the default scheduler is gedf";
+    EXPECT_TRUE(contains(index_, "value=\"auto\" selected"));
+    EXPECT_TRUE(contains(mainJs_, "evaluateSchedulers"));
     EXPECT_TRUE(contains(mainJs_, "postExperiment"))
         << "main.js must drive the experiment via the API client";
 }
@@ -229,7 +231,7 @@ TEST_F(DashboardSourceTest, TimelineReplayIsDataDriven) {
     // The live/animated replay must be an honest presentation of the
     // real result: playhead + reveal driven by engine values only.
     EXPECT_TRUE(contains(renderJs_, "timeline-playhead"));
-    EXPECT_TRUE(contains(renderJs_, "btn-replay"));
+    EXPECT_TRUE(contains(readFile(dashboardDir() + "/index.html"), "btn-replay"));
     EXPECT_TRUE(contains(renderJs_, "requestAnimationFrame"));
     EXPECT_FALSE(contains(renderJs_, "Math.random"))
         << "animation must never use randomness";

@@ -120,6 +120,18 @@
       );
     };
 
+  ApiClient.prototype.compareRun = function (payload) {
+    return this.request("POST", "/comparisons/run", payload);
+  };
+
+  ApiClient.prototype.classifyWorkload = function (payload) {
+    return this.request("POST", "/workloads/classify", payload);
+  };
+
+  ApiClient.prototype.validateStoredExperiment = function (id) {
+    return this.request("POST", "/experiments/" + encodeURIComponent(id) + "/validate", {});
+  };
+
   ApiClient.prototype.getBenchmarkProfiles =
     function () {
       return this.request(

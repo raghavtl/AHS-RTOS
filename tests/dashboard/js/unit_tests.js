@@ -579,6 +579,24 @@ test(
 );
 
 test(
+  "zero deadline and period are accepted and only positive periods contribute to C/T",
+  function () {
+    const periodic = { id: 1, arrival: 12, deadline: 4, period: 8, priority: 0,
+      phases: [{ type: "cpu", duration: 2 }, { type: "io", duration: 2 }] };
+    const aperiodic = { id: 2, arrival: 0, deadline: 0, period: 0, priority: 0,
+      phases: [{ type: "CPU", duration: 4 }] };
+    assert.strictEqual(AhsModel.validateTaskDefinition(periodic).valid, true);
+    assert.strictEqual(AhsModel.validateTaskDefinition(aperiodic).valid, true);
+    const summary = AhsModel.calculateWorkloadSummary([periodic, aperiodic], 2);
+    assert.strictEqual(summary.totalCpuDemand, 6);
+    assert.strictEqual(summary.totalIoDemand, 2);
+    assert.strictEqual(summary.cpuIoRatio, 3);
+    assert.strictEqual(summary.utilization, 0.25);
+    assert.strictEqual(AhsModel.calculateWorkloadSummary([aperiodic], 1).utilization, null);
+  }
+);
+
+test(
   "deadline normalization preserves engine verdicts",
   () => {
     const deadlines =
@@ -694,6 +712,22 @@ test(
       summary.checksPassed,
       true
     );
+  }
+);
+
+test(
+  "summary uses the executed policy and does not borrow an EDF verdict",
+  function () {
+    const result = referenceResponse();
+    result.mode = "rm";
+    result.scheduler = "rm";
+    result.core_count = 1;
+    result.analysis.edf.status = "SCHEDULABLE";
+    result.analysis.rm.status = "NOT_PROVEN";
+    assert.strictEqual(AhsModel.normalizeSummary(result).verdictLabel, "NOT PROVEN");
+    result.mode = "sjf";
+    result.scheduler = "sjf";
+    assert.strictEqual(AhsModel.normalizeSummary(result).verdictLabel, "ANALYSIS NOT AVAILABLE");
   }
 );
 
@@ -1439,21 +1473,12 @@ function createDocument(elements) {
  * ========================================================== */
 
 const VIEW_IDS = [
-  "view-overview",
-  "view-tasks",
-  "view-timeline",
-  "view-cores",
-  "view-utilization",
-  "view-deadlines",
-  "view-analysis",
-  "view-hybrid",
-  "view-adaptive",
-  "view-scheduling",
-  "view-migration",
-  "view-summary"
+  "overview-kpis", "tasks-container", "timeline-container", "cores-container",
+  "utilization-container", "deadlines-container", "analysis-container", "scheduling-container",
+  "migration-container", "summary-container"
 ];
 
-function loadMain(fetchStub) {
+function loadMain(fetchStub, initialTasks, scheduler = "edf") {
   const elements =
     new Map();
 
@@ -1517,13 +1542,20 @@ function loadMain(fetchStub) {
       "experiment-history",
       "simulator-mode",
       "simulation-clock",
+      "workflow-classification",
+      "task-pool-cards",
+      "task-pool-status",
+      "ready-queue-strip",
+      "nav-current-experiment",
       "view-timeline-holder",
       "view-cores-holder",
       "view-tasks-holder"
     ])
     .forEach(stubFor);
+  elements.get("input-scheduler").value = scheduler;
 
   global.window = global;
+  global.window.__inlineWorkload = initialTasks || [{id:1, arrival:0, priority:1, deadline:10, period:10, phases:[{type:"CPU",duration:1}]}];
 
   global.document =
     createDocument(elements);
@@ -1810,6 +1842,32 @@ test(
 );
 
 test(
+  "main submits an empty inline workload without demo tasks",
+  async () => {
+    let experimentRequest = null;
+    const fetchStub = (url, options) => {
+      if (url === "/health") {
+        return okEnvelope({ status: "ok" })();
+      }
+      if (url === "/experiments") {
+        experimentRequest = JSON.parse(options.body);
+        return okEnvelope(emptyResponse())();
+      }
+      return okEnvelope({ schedulers: [] })();
+    };
+
+    const page = loadMain(fetchStub, []);
+    await tick(100);
+
+    assert.strictEqual(experimentRequest, null, "opening the dashboard must not store an empty experiment");
+    page.submit();
+    await tick(100);
+    assert.ok(experimentRequest);
+    assert.deepStrictEqual(experimentRequest.workload, { tasks: [] });
+  }
+);
+
+test(
   "main clears stale dashboard data after API rejection",
   async () => {
     let requestCount = 0;
@@ -1866,7 +1924,7 @@ test(
     );
 
     page.setScheduler(
-      "gedf"
+      "edf"
     );
 
     page.setWorkload(
@@ -2152,7 +2210,7 @@ test(
       };
 
     const page =
-      loadMain(fetchStub);
+      loadMain(fetchStub, []);
 
     await tick(100);
 
@@ -2255,12 +2313,12 @@ test(
 
         if (
           requested.scheduler ===
-          "gedf"
+          "edf"
         ) {
           body.scheduler =
-            "gedf";
+            "edf";
           body.mode =
-            "gedf";
+            "edf";
         } else {
           body.scheduler =
             "edf";
@@ -2274,6 +2332,11 @@ test(
             preemptions: 1
           };
         }
+
+        body.execution.deadlines.assessed_count = 3;
+        body.execution.tie_break_priority = 0;
+        body.execution.comparison_key = requested.scheduler === "edf"
+          ? [0, 22, 2, 3, 22, 7] : [0, 25, 2, 3, 25, 9];
 
         return okEnvelope(body)();
       };
@@ -2297,7 +2360,7 @@ test(
 
     selector.options = [
       {
-        value: "gedf",
+        value: "rm",
         selected: true
       },
       {
@@ -2334,7 +2397,7 @@ test(
 
     assert.strictEqual(
       comparison.winner,
-      "gedf"
+      "edf"
     );
 
     assert.ok(
@@ -2532,8 +2595,8 @@ test(
 
     assert.strictEqual(
       classification.type,
-      "MIXED CPU/I/O",
-      "10 CPU vs 20 I/O demand must classify as mixed"
+      "I/O-HEAVY",
+      "A CPU/I/O ratio of 0.5 meets the engine's inclusive I/O-bound threshold"
     );
 
     assert.ok(
@@ -2588,11 +2651,15 @@ test(
               task_count: 3
             },
             execution: {
+              all_completed: true,
+              tie_break_priority: 0,
+              comparison_key: [0, 22, 2, 3, 22, 7],
               total_time: 22,
               capacity_utilization: 0.636,
               deadlines: {
                 met_count: 3,
                 missed: 0,
+                assessed_count: 3,
                 all_met: true
               },
               totals: {
@@ -2613,11 +2680,15 @@ test(
               task_count: 3
             },
             execution: {
+              all_completed: true,
+              tie_break_priority: 0,
+              comparison_key: [1, 10, 1, 3, 25, 9],
               total_time: 25,
               capacity_utilization: 0.7,
               deadlines: {
                 met_count: 2,
                 missed: 1,
+                assessed_count: 3,
                 all_met: false
               },
               totals: {
@@ -2651,15 +2722,14 @@ test(
     );
 
     assert.ok(
-      aggregate.weights &&
-      aggregate.weights.deadlineMisses === 40,
-      "the weight table must be exposed"
+      aggregate.reasons.join(" ").includes("deadline misses"),
+      "deadline misses rank before turnaround"
     );
   }
 );
 
 test(
-  "model advertises the public scheduler catalog with gedf",
+  "model advertises the public scheduler catalog with EDF",
   () => {
     const model = loadModel();
 
@@ -2667,8 +2737,8 @@ test(
       model.supportedSchedulers();
 
     assert.ok(
-      ids.indexOf("gedf") !== -1,
-      "the public catalog must include gedf"
+      ids.indexOf("edf") !== -1,
+      "the public catalog must include EDF"
     );
 
     assert.ok(
@@ -2680,16 +2750,19 @@ test(
       ids.indexOf("phase13") === -1,
       "phase aliases must not be advertised"
     );
+    ["lowestid", "adaptive", "hybrid", "gedf"].forEach((id) => {
+      assert.ok(
+        ids.indexOf(id) === -1,
+        id + " must not be advertised as a public scheduler"
+      );
+    });
 
-    assert.strictEqual(
-      model.schedulerLabel("gedf"),
-      "G-EDF"
-    );
+    assert.strictEqual(model.schedulerLabel("edf"), "EDF");
 
     assert.strictEqual(
       model.SCHEDULER_IDS.length,
-      11,
-      "the catalog must contain exactly the public scheduler set"
+      7,
+      "the catalog must contain exactly the supported public scheduler set"
     );
   }
 );
@@ -2700,7 +2773,6 @@ test(
     const model = loadModel();
 
     [
-      "gedf",
       "g-edf",
       "global-edf",
       "phase13",
@@ -2754,7 +2826,7 @@ test(
 
     const refreshed =
       model.refreshSchedulers([
-        { id: "gedf", name: "G-EDF" },
+        { id: "edf", name: "EDF" },
         { id: "fcfs", name: "FCFS" }
       ]);
 
@@ -2765,7 +2837,7 @@ test(
 
     assert.deepStrictEqual(
       model.supportedSchedulers(),
-      ["gedf", "fcfs"]
+      ["edf", "fcfs"]
     );
 
     assert.strictEqual(
@@ -2804,8 +2876,8 @@ test(
           catalogCalls++;
           return okEnvelope({
             schedulers: [
-              { id: "gedf", name: "G-EDF" },
-              { id: "edf", name: "EDF" }
+              { id: "edf", name: "EDF" },
+              { id: "fcfs", name: "FCFS" }
             ]
           })();
         }
@@ -2815,8 +2887,7 @@ test(
         )();
       };
 
-    const page =
-      loadMain(fetchStub);
+    const page = loadMain(fetchStub, [], "auto");
 
     await tick(100);
 
@@ -2838,15 +2909,45 @@ test(
 
     assert.deepStrictEqual(
       options,
-      ["gedf", "edf"],
+      ["auto", "edf", "fcfs"],
       "the scheduler select must be rebuilt from the server catalog"
     );
 
     assert.strictEqual(
       scheduler.children[0].selected,
       true,
-      "gedf must remain the default selection"
+      "automatic selection must remain the default"
     );
+  }
+);
+
+test(
+  "comparison is populated with every public implemented scheduler",
+  async () => {
+    const publicCatalog = [
+      { id: "fcfs", name: "FCFS" },
+      { id: "sjf", name: "SJF" },
+      { id: "priority", name: "Priority" },
+      { id: "rr", name: "Round Robin" },
+      { id: "rr4", name: "Round Robin (Q=4)" },
+      { id: "edf", name: "EDF" },
+      { id: "rm", name: "Rate Monotonic" }
+    ];
+    const fetchStub = (url) =>
+      url === "/health"
+        ? okEnvelope({ status: "ok" })()
+        : url === "/schedulers"
+          ? okEnvelope({ schedulers: publicCatalog })()
+          : okEnvelope(referenceResponse())();
+
+    const page = loadMain(fetchStub);
+    await tick(100);
+
+    const compare = page.elements.get("input-schedulers-compare");
+    assert.strictEqual(compare.children.length, 7);
+    compare.children.forEach((option) => {
+      assert.strictEqual(option.selected, true);
+    });
   }
 );
 

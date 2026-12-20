@@ -21,6 +21,8 @@ public:
 
     int getId() const;
     int getArrivalTime() const;
+    int getReadyTime() const { return readyTime_; }
+    void setReadyTime(int time) { readyTime_ = time; }
     int getPriority() const;
     int getDeadline() const;
     int getPeriod() const;
@@ -44,6 +46,7 @@ public:
 private:
     int id_;
     int arrival_;
+    int readyTime_;
     int priority_;
     int deadline_;
     int period_;

@@ -4,6 +4,7 @@
 #include "../realtime/DeadlineAnalyzer.h"
 #include "../realtime/UtilizationAnalyzer.h"
 #include "../application/SchedulerNames.h"
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <map>
@@ -99,28 +100,31 @@ ValidationReport ExperimentValidator::validate(const ahs::app::ExperimentRequest
     // Deadline cross-check via independent analyzer (recompute deadlines)
     if (result.analyses.deadlines.has_value() && result.engineResult.has_value()) {
         // Independent deadline check: for each task, met if completion <= deadline
-        for (auto& dr : result.analyses.deadlines->taskResults) {
-            auto it = result.completions.find(dr.taskId);
-            bool hasComp = it != result.completions.end();
-            bool expectedMet = false;
-            if (hasComp) {
-                // Find task deadline
-                const Task* t = nullptr;
-                for (auto& wt : workload.tasks()) if (wt.getId() == dr.taskId) { t = &wt; break; }
-                if (t) {
-                    long long absDeadline = static_cast<long long>(t->getArrivalTime()) + static_cast<long long>(t->getDeadline());
-                    // Actually task.getDeadline is relative; completion is absolute time
-                    // The analyzer uses arrival+deadline as absolute
-                    expectedMet = static_cast<long long>(it->second) <= absDeadline;
-                    if (expectedMet != dr.metDeadline) {
-                        report.addError("deadline status mismatch for task " + std::to_string(dr.taskId));
-                    }
-                }
-            } else {
-                if (dr.metDeadline) report.addError("deadline met but no completion for task " + std::to_string(dr.taskId));
+        std::set<int> deadlineIds;
+        for (const auto& assessment : result.analyses.deadlines->taskResults) {
+            const auto task = std::find_if(workload.begin(), workload.end(), [&](const Task& t) {
+                return t.getId() == assessment.taskId && t.getDeadline() > 0;
+            });
+            if (task == workload.end() || !deadlineIds.insert(assessment.taskId).second) {
+                report.addError("unexpected or duplicate assessed deadline task ID");
+                continue;
+            }
+            const auto deadline = absoluteDeadline(*task);
+            const auto completion = result.completions.find(assessment.taskId);
+            const bool completed = completion != result.completions.end();
+            const bool met = completed && completion->second <= deadline;
+            if (assessment.deadline != deadline || assessment.metDeadline != met ||
+                assessment.completed != completed ||
+                (completed && assessment.completionTime != completion->second)) {
+                report.addError("deadline assessment mismatch for task " +
+                                std::to_string(assessment.taskId));
             }
         }
-        // Aggregate missed count
+        const auto expectedDeadlines = std::count_if(workload.begin(), workload.end(),
+            [](const Task& task) { return task.getDeadline() > 0; });
+        if (deadlineIds.size() != static_cast<std::size_t>(expectedDeadlines)) {
+            report.addError("missing assessed deadline task");
+        }
         int actualMissed = 0;
         for (auto& dr : result.analyses.deadlines->taskResults) if (!dr.metDeadline) actualMissed++;
         if (actualMissed != (int)result.analyses.deadlines->missedCount) {
@@ -195,9 +199,8 @@ ValidationReport ExperimentValidator::validate(const ahs::app::ExperimentResult&
         }
         // Deadline consistency
         if (result.analyses.deadlines.has_value()) {
-            if ((int)result.analyses.deadlines->taskResults.size() != (int)result.taskCount) {
-                // Might be okay if taskCount 0
-                if (result.taskCount != 0) report.addError("deadline taskResults size mismatch");
+            if (result.analyses.deadlines->taskResults.size() > result.taskCount) {
+                report.addError("deadline taskResults exceeds task count");
             }
         }
     } else {

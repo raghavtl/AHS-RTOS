@@ -27,12 +27,14 @@ public:
                std::string& error) const;
 
     // Stores a pre-built manifest (used for sequential vs deterministic id handling)
-    bool storeManifest(const ExperimentManifest& manifest,
-                       const std::string& requestJson,
-                       const std::string& resultJson,
-                       std::string& error) const;
+    enum class SaveStatus { Saved, IdInUse, Failed };
+    SaveStatus storeManifest(const ExperimentManifest& manifest,
+                             const std::string& requestJson,
+                             const std::string& resultJson,
+                             std::string& error) const;
 
     std::vector<std::string> listIds() const;
+    bool recordPathExists(const std::string& experimentId) const;
     bool exists(const std::string& experimentId) const;
     std::optional<ExperimentManifest> loadManifest(const std::string& experimentId) const;
     std::optional<ahs::app::ExperimentRequest> loadRequest(const std::string& experimentId) const;

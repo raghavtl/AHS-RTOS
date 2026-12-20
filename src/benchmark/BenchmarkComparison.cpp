@@ -51,16 +51,17 @@ static bool isEligibleForBest(const std::vector<const ahs::benchmark::BenchmarkR
         // Workload Utilization present indicates real-time
         bool isRealTime = r->metrics.workloadUtilization.has_value();
         if (!isRealTime) continue;
-        std::string status;
-        if (r->spec.scheduler=="edf" || r->spec.scheduler=="g-edf" || r->spec.scheduler=="gedf") status = r->metrics.edfStatus;
-        else if (r->spec.scheduler=="rm") status = r->metrics.rmStatus;
-        else if (r->spec.schedulerDisplay=="G-EDF") status = r->metrics.gedfStatus;
-        else status = r->metrics.edfStatus; // fallback
-        if (status == "NOT_SCHEDULABLE" || status == "INVALID_INPUT") {
-            // For real-time workloads, a scheduler that is proven not schedulable must not win
-            // However INVALID_INPUT means workload not valid for analysis -> not gate
-            if (status == "NOT_SCHEDULABLE") return false;
+        const auto& scheduler = r->spec.scheduler;
+        const std::string* status = nullptr;
+        if (scheduler == "gedf" || scheduler == "g-edf" || scheduler == "global-edf" ||
+            scheduler == "phase16" || scheduler == "phase17") {
+            status = &r->metrics.gedfStatus;
+        } else if (scheduler == "edf" && r->spec.cores == 1) {
+            status = &r->metrics.edfStatus;
+        } else if (scheduler == "rm" && r->spec.cores == 1) {
+            status = &r->metrics.rmStatus;
         }
+        if (status && *status == "NOT_SCHEDULABLE") return false;
         // Also check feasibility verdict where available (G-EDF)
         if (r->metrics.feasibility == "DISCREPANCY") return false;
     }

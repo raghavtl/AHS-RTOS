@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <limits>
@@ -26,6 +27,7 @@ const char* reasonPhrase(int status) {
         case 400: return "Bad Request";
         case 404: return "Not Found";
         case 405: return "Method Not Allowed";
+        case 409: return "Conflict";
         case 408: return "Request Timeout";
         case 411: return "Length Required";
         case 413: return "Payload Too Large";
@@ -323,10 +325,11 @@ struct HttpServer::Impl {
     std::uint16_t boundPortValue = 0;
     std::atomic<bool> running{false};
     std::mutex clientMutex;
-    SOCKET currentClient = INVALID_SOCKET;
-    std::thread acceptThread;
+    static constexpr std::size_t kWorkerCount = 4;
+    std::array<SOCKET, kWorkerCount> clients{};
+    std::array<std::thread, kWorkerCount> workers;
 
-    void acceptLoop() {
+    void acceptLoop(std::size_t worker) {
         while (running) {
             sockaddr_in clientAddress{};
             int addressLength = sizeof(clientAddress);
@@ -340,13 +343,21 @@ struct HttpServer::Impl {
             }
             {
                 std::lock_guard<std::mutex> lock(clientMutex);
-                currentClient = client;
+                if (!running) {
+                    closesocket(client);
+                    return;
+                }
+                clients[worker] = client;
             }
-            handleConnection(client);
-            closesocket(client);
+            try {
+                handleConnection(client);
+            } catch (...) {
+                // Release the connection even if transport processing fails.
+            }
             {
                 std::lock_guard<std::mutex> lock(clientMutex);
-                currentClient = INVALID_SOCKET;
+                closesocket(client);
+                clients[worker] = INVALID_SOCKET;
             }
         }
     }
@@ -354,6 +365,9 @@ struct HttpServer::Impl {
     void handleConnection(SOCKET client) const {
         const int timeoutMs = settings.receiveTimeoutSeconds * 1000;
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO,
+                   reinterpret_cast<const char*>(&timeoutMs),
+                   sizeof(timeoutMs));
+        setsockopt(client, SOL_SOCKET, SO_SNDTIMEO,
                    reinterpret_cast<const char*>(&timeoutMs),
                    sizeof(timeoutMs));
 
@@ -385,6 +399,11 @@ struct HttpServer::Impl {
                 return;
             }
             buffer.append(chunk, static_cast<std::size_t>(rc));
+        }
+
+        if (headerEnd > settings.maxHeaderBytes) {
+            sendTransportError(client, {431, "header_too_large", "Request header block is too large."});
+            return;
         }
 
         HttpRequest request;
@@ -478,9 +497,17 @@ bool HttpServer::start(const Handler& handler, std::string& error) {
 
     impl_->listenSocket = listenSocket;
     impl_->handler = handler;
+    impl_->clients.fill(INVALID_SOCKET);
     impl_->running = true;
-    impl_->acceptThread =
-        std::thread([this]() { impl_->acceptLoop(); });
+    try {
+        for (std::size_t i = 0; i < impl_->workers.size(); ++i) {
+            impl_->workers[i] = std::thread([this, i]() { impl_->acceptLoop(i); });
+        }
+    } catch (...) {
+        stop();
+        error = "Could not start the HTTP workers.";
+        return false;
+    }
     return true;
 }
 
@@ -499,13 +526,16 @@ void HttpServer::stop() {
     closesocket(impl_->listenSocket);
     {
         std::lock_guard<std::mutex> lock(impl_->clientMutex);
-        if (impl_->currentClient != INVALID_SOCKET) {
-            closesocket(impl_->currentClient);
-            impl_->currentClient = INVALID_SOCKET;
+        for (const SOCKET client : impl_->clients) {
+            if (client != INVALID_SOCKET) {
+                shutdown(client, SD_BOTH);
+            }
         }
     }
-    if (impl_->acceptThread.joinable()) {
-        impl_->acceptThread.join();
+    for (auto& worker : impl_->workers) {
+        if (worker.joinable()) {
+            worker.join();
+        }
     }
     impl_->listenSocket = INVALID_SOCKET;
     impl_->boundPortValue = 0;

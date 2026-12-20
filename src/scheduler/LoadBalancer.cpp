@@ -142,7 +142,7 @@ BalancingAction LoadBalancer::planBalancing(
     // the move is blocked only when 2L exceeds the difference (which would
     // reverse the imbalance and cause ping-pong oscillation). A move with
     // 2L == diff yields perfectly balanced cores and is allowed.
-    if (2 * candidateLoad > diff) {
+    if (2LL * candidateLoad > diff) {
         action.reason =
             "no beneficial migration (candidate would overshoot the balance)";
         return action;

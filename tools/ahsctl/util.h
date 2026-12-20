@@ -104,9 +104,9 @@ inline std::string taskLabel(long long id) {
     return "T" + std::to_string(id);
 }
 
-inline std::string pct(double value) {
+inline std::string pct(double value, int decimals = 0) {
     std::ostringstream out;
-    out << std::fixed << std::setprecision(0) << (value * 100.0) << "%";
+    out << std::fixed << std::setprecision(decimals) << (value * 100.0) << "%";
     return out.str();
 }
 

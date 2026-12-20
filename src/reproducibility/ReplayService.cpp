@@ -1,6 +1,8 @@
 #include "ReplayService.h"
 #include "SoftwareIdentity.h"
 #include "ExperimentIdentity.h"
+#include "../api/ApiJson.h"
+#include "../application/adapters/ResultAdapter.h"
 #include <sstream>
 
 namespace ahs {
@@ -62,13 +64,32 @@ ReplayResult ReplayService::replay(const ExperimentManifest& manifest, const Exp
     bool hashMatch = (origHash == newHash);
     bool completionsMatch = (manifest.completions == replayed.completions);
     bool timeMatch = (manifest.totalTime == replayed.totalTime && manifest.busyTime == replayed.busyTime);
-    result.identical = hashMatch && completionsMatch && timeMatch && result.validation.valid;
+    // Summary hashes alone cannot distinguish two timelines with identical
+    // completion and core totals. Compare recorded events in engine order.
+    bool traceMatch = false;
+    const auto stored = store.loadResultJson(manifest.identity.experimentId);
+    std::ostringstream replayJson;
+    ahs::api::JsonValue originalDoc, replayDoc;
+    ahs::api::JsonParseError parseError;
+    if (stored && ahs::app::ResultAdapter{}.writePhase18Json(replayed, replayJson) &&
+        ahs::api::parseJson(*stored, originalDoc, parseError) &&
+        ahs::api::parseJson(replayJson.str(), replayDoc, parseError)) {
+        const auto* originalExec = originalDoc.find("execution");
+        const auto* replayExec = replayDoc.find("execution");
+        const auto* originalEvents = originalExec ? originalExec->find("events") : nullptr;
+        const auto* replayEvents = replayExec ? replayExec->find("events") : nullptr;
+        traceMatch = (!originalEvents && !replayEvents && !manifest.executed) ||
+            (originalEvents && replayEvents && originalEvents->serialize() == replayEvents->serialize());
+    }
+    result.identical = result.success && hashMatch && completionsMatch && timeMatch &&
+        traceMatch && result.validation.valid;
 
     if (!result.identical) {
         std::ostringstream diff;
         if (!hashMatch) diff << "resultHash mismatch: " << origHash << " vs " << newHash << "; ";
         if (!completionsMatch) diff << "completions differ; ";
         if (!timeMatch) diff << "totalTime/busy differ: " << manifest.totalTime << "/" << manifest.busyTime << " vs " << replayed.totalTime << "/" << replayed.busyTime << "; ";
+        if (!traceMatch) diff << "recorded execution trace differs or is unavailable; ";
         if (!result.validation.valid) {
             diff << "validation errors: ";
             for (auto& e : result.validation.errors) diff << e << "; ";

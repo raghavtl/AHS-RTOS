@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 #include "../core/Task.h"
@@ -70,12 +71,21 @@ public:
      */
     [[nodiscard]] virtual int getQuantum() const { return 0; }
 
+    virtual int quantumForCore(std::size_t) const { return getQuantum(); }
+    virtual std::string policyNameForCore(std::size_t) const { return name(); }
+
+    // Smaller rank wins. Equal ranks never displace a running task.
+    virtual std::optional<long long> preemptionRank(const Task&, std::size_t) const { return std::nullopt; }
+    virtual bool sharedPreemptionOrder() const { return true; }
+    virtual void reset() const {}
+
     /*
      * Notification: a task was preempted by the engine after its quantum
      * expired.  The default implementation does nothing.  Schedulers that
      * maintain internal ordering (e.g. Round Robin) should override this
      * to update their state.
      */
+    virtual void onTaskReady([[maybe_unused]] const Task* task) const {}
     virtual void onTaskPreempted([[maybe_unused]] const Task* task) const {}
 };
 

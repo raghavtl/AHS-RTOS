@@ -26,7 +26,9 @@ public:
     [[nodiscard]] int getQuantum() const override;
     [[nodiscard]] const Task* selectNextTask(
         const std::vector<const Task*>& eligibleTasks) const override;
+    void onTaskReady(const Task* task) const override;
     void onTaskPreempted(const Task* task) const override;
+    void reset() const override { queue_.clear(); }
 
 private:
     int quantum_;

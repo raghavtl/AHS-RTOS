@@ -17,7 +17,7 @@ async function fromLiveApi() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      scheduler: "gedf",
+      scheduler: "edf",
       cores: 2,
       workload: { file: "examples/workloads/basic_workload.txt" }
     })
@@ -47,7 +47,7 @@ console.log("cores:", M.normalizeCores(raw).map(c =>
 const deadlines = M.normalizeDeadlines(raw);
 console.log("deadlines: met=" + deadlines.metCount + " missed=" + deadlines.missed);
 const analysis = M.normalizeAnalysis(raw);
-console.log("gedf:", analysis.gedf.status, "edf:", analysis.edf.status);
+console.log("edf:", analysis.edf.status);
 const summary = M.normalizeSummary(raw);
 console.log("summary verdict:", summary.verdictLabel, "(" + summary.statusName + ")");
 summary.checks.forEach(c => console.log("  [" + (c.valid ? "PASS" : "WARN") + "] " + c.label));

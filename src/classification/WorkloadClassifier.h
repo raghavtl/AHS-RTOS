@@ -26,7 +26,8 @@ public:
     WorkloadClassifier(double cpuBoundRatio = kCpuBoundRatio,
                        double ioBoundRatio = kIoBoundRatio);
 
-    [[nodiscard]] WorkloadClassification classify(const Workload& workload) const;
+    [[nodiscard]] WorkloadClassification classify(const Workload& workload,
+                                                  std::size_t cores = 1) const;
 
 private:
     double cpuBoundRatio_;

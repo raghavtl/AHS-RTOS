@@ -219,25 +219,23 @@ TEST(Phase11RMSchedulerTest, LargeTaskSet) {
 }
 
 TEST(Phase11RMSchedulerTest, ZeroPeriodDefensive) {
-    // A direct-constructed task with period 0 ranks above any positive
-    // period; selection must remain deterministic.
+    // Zero marks an aperiodic task, which follows tasks with a positive period.
     auto t1 = makeTask(1, 0, 0);
     auto t2 = makeTask(2, 0, 5);
     RMScheduler s;
     const Task* r = s.selectNextTask({&t1, &t2});
     ASSERT_NE(r, nullptr);
-    EXPECT_EQ(r->getId(), 1);
+    EXPECT_EQ(r->getId(), 2);
 }
 
 TEST(Phase11RMSchedulerTest, NegativePeriodDefensive) {
-    // Defensive ordering for a direct-constructed task with a negative
-    // period: smaller period still ranks higher, deterministically.
+    // Directly constructed invalid periods must never outrank periodic tasks.
     auto t1 = makeTask(1, 0, -5);
     auto t2 = makeTask(2, 0, 10);
     RMScheduler s;
     const Task* r = s.selectNextTask({&t1, &t2});
     ASSERT_NE(r, nullptr);
-    EXPECT_EQ(r->getId(), 1);
+    EXPECT_EQ(r->getId(), 2);
 }
 
 TEST(Phase11RMSchedulerTest, ExtremePeriodsNoOverflow) {

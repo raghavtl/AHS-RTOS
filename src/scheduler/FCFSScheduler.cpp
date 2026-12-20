@@ -22,10 +22,10 @@ const Task* FCFSScheduler::selectNextTask(
             selected = task;
             continue;
         }
-        // Earliest arrival first; lowest ID as tie-breaker.
-        if (task->getArrivalTime() < selected->getArrivalTime()) {
+        // Earliest entry into the current CPU-ready queue.
+        if (task->getReadyTime() < selected->getReadyTime()) {
             selected = task;
-        } else if (task->getArrivalTime() == selected->getArrivalTime() &&
+        } else if (task->getReadyTime() == selected->getReadyTime() &&
                    task->getId() < selected->getId()) {
             selected = task;
         }

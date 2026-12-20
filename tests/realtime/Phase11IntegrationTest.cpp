@@ -121,8 +121,7 @@ TEST(Phase11IntegrationTest, EdFAndRmProduceDistinctDeterministicOrders) {
 
 TEST(Phase11IntegrationTest, EdFStaggeredArrivalsUseAbsoluteDeadlines) {
     // Absolute deadlines: t1 = 0+30 = 30, t2 = 5+10 = 15, t3 = 2+20 = 22.
-    // t1 is the only task ready at t=0 and runs first; once released,
-    // t2 (deadline 15) strictly precedes t3 (deadline 22).
+    // Slices: T1 [0,2), T3 [2,5), T2 [5,9), T3 [9,11), T1 [11,15).
     auto workload = makeWorkload({
         makeTask(1, 0, 30, 30, {{PhaseType::CPU, 6}}),
         makeTask(2, 5, 10, 10, {{PhaseType::CPU, 4}}),
@@ -130,7 +129,10 @@ TEST(Phase11IntegrationTest, EdFStaggeredArrivalsUseAbsoluteDeadlines) {
     });
 
     const auto result = runWith(workload, std::make_unique<EDFScheduler>());
-    EXPECT_EQ(cpuStartOrder(result), (std::vector<int>{1, 2, 3}));
+    EXPECT_EQ(cpuStartOrder(result), (std::vector<int>{1, 3, 2, 3, 1}));
+    EXPECT_EQ(result.completionTime(1), 15);
+    EXPECT_EQ(result.completionTime(2), 9);
+    EXPECT_EQ(result.completionTime(3), 11);
     EXPECT_TRUE(result.allCompleted());
     EXPECT_EQ(result.totalTime(), 15);
     EXPECT_EQ(result.cpuBusyTime(), 15);

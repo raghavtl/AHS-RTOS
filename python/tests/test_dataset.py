@@ -46,6 +46,20 @@ class DatasetTest(unittest.TestCase):
                               exit_code=0, issues=["core_count mismatch"])
         self.assertEqual(row["valid"], "False")
 
+    def test_document_skipped_execution_is_preserved(self):
+        document = sample_document()
+        document["execution"] = {
+            "skipped": True,
+            "reason": "no work was required",
+        }
+        row = dataset.row_for(document, RunConfig(mode="adaptive"), 42, "h",
+                              {"task_count": 0, "total_cpu": 0,
+                               "total_io": 0, "utilization": 0.0},
+                              exit_code=0, issues=[])
+        self.assertEqual(row["skipped"], "True")
+        self.assertEqual(row["skip_reason"], "no work was required")
+        self.assertEqual(row["total_time"], "")
+
     def test_write_and_read_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "dataset.csv")

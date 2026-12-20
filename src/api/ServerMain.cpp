@@ -31,7 +31,7 @@
  */
 namespace {
 
-std::atomic<ahs::api::HttpServer*> gServer{nullptr};
+std::atomic<bool> stopRequested{false};
 
 #ifdef _WIN32
 BOOL WINAPI consoleHandler(DWORD event) {
@@ -39,9 +39,7 @@ BOOL WINAPI consoleHandler(DWORD event) {
         case CTRL_C_EVENT:
         case CTRL_BREAK_EVENT:
         case CTRL_CLOSE_EVENT:
-            if (ahs::api::HttpServer* server = gServer.load()) {
-                server->stop();
-            }
+            stopRequested = true;
             return TRUE;
         default:
             return FALSE;
@@ -49,9 +47,7 @@ BOOL WINAPI consoleHandler(DWORD event) {
 }
 #else
 void signalHandler(int) {
-    if (ahs::api::HttpServer* server = gServer.load()) {
-        server->stop();
-    }
+    stopRequested = true;
 }
 #endif
 
@@ -118,7 +114,6 @@ int main(int argc, char** argv) {
                 static_cast<unsigned>(server.boundPort()));
     std::fflush(stdout);
 
-    gServer.store(&server);
 #ifdef _WIN32
     SetConsoleCtrlHandler(consoleHandler, TRUE);
 #else
@@ -126,13 +121,14 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, signalHandler);
 #endif
 
-    while (server.running()) {
+    while (!stopRequested) {
 #ifdef _WIN32
         Sleep(100);
 #else
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 #endif
     }
+    server.stop();
     std::printf("AHS-RTOS-API stopped.\n");
     return 0;
 }

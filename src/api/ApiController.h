@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <string>
 
 #include "../application/ExperimentService.h"
@@ -101,7 +102,7 @@ private:
     BenchmarkResponseMapper benchmarkResponder_;
     ahs::benchmark::BenchmarkStore benchmarkStore_;
     ahs::reproducibility::ExperimentStore experimentStore_;
-    mutable std::size_t experimentCounter_;
+    mutable std::atomic<std::size_t> experimentCounter_;
 };
 
 } // namespace api

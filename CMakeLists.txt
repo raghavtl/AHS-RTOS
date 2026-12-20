@@ -66,6 +66,13 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tests/golden")
+configure_file(
+    "${CMAKE_SOURCE_DIR}/tests/golden/golden_workload.txt"
+    "${CMAKE_BINARY_DIR}/tests/golden/golden_workload.txt"
+    COPYONLY
+)
+
 add_executable(SystemTest tests/core/SystemTest.cpp src/core/System.cpp)
 target_include_directories(SystemTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(SystemTest PRIVATE gtest_main)
@@ -159,6 +166,31 @@ add_executable(RMSchedulerTest
 )
 target_include_directories(RMSchedulerTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(RMSchedulerTest PRIVATE gtest_main)
+
+add_executable(GoldenWorkloadTest
+    tests/golden/GoldenWorkloadTest.cpp
+    src/core/Task.cpp
+    src/workload/Workload.cpp
+    src/workload/WorkloadParser.cpp
+    src/execution/SimulationClock.cpp
+    src/execution/ExecutionResult.cpp
+    src/execution/ExecutionEngine.cpp
+    src/scheduler/LoadBalancer.cpp
+    src/execution/Core.cpp
+    src/scheduler/Scheduler.cpp
+    src/scheduler/FCFSScheduler.cpp
+    src/scheduler/SJFScheduler.cpp
+    src/scheduler/PriorityScheduler.cpp
+    src/scheduler/RoundRobinScheduler.cpp
+    src/scheduler/EDFScheduler.cpp
+    src/scheduler/RMScheduler.cpp
+)
+target_include_directories(GoldenWorkloadTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(GoldenWorkloadTest PRIVATE
+    AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    AHS_RTOS_BINARY_DIR="${CMAKE_BINARY_DIR}"
+)
+target_link_libraries(GoldenWorkloadTest PRIVATE gtest_main)
 
 add_executable(RealtimeTest
     tests/realtime/RealtimeTypesTest.cpp
@@ -259,6 +291,7 @@ gtest_discover_tests(PrioritySchedulerTest PROPERTIES TIMEOUT 60)
 gtest_discover_tests(RoundRobinSchedulerTest PROPERTIES TIMEOUT 60)
 gtest_discover_tests(EDFSchedulerTest PROPERTIES TIMEOUT 60)
 gtest_discover_tests(RMSchedulerTest PROPERTIES TIMEOUT 60)
+gtest_discover_tests(GoldenWorkloadTest PROPERTIES TIMEOUT 60)
 gtest_discover_tests(RealtimeTest PROPERTIES TIMEOUT 120)
 gtest_discover_tests(RealtimeIntegrationTest PROPERTIES TIMEOUT 120)
 gtest_discover_tests(ResponseTimeAnalyzerTest PROPERTIES TIMEOUT 120)
@@ -836,6 +869,9 @@ target_compile_definitions(AHS-RTOS-API PRIVATE
     AHS_RTOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(AHS-RTOS-API PRIVATE ws2_32)
 
+install(TARGETS AHS-RTOS-API RUNTIME DESTINATION .)
+install(DIRECTORY dashboard DESTINATION .)
+
 # ----------------------------------------------------------------------------
 # Phase 22: terminal control (ahsctl) + its integration tests
 # ----------------------------------------------------------------------------
@@ -845,6 +881,7 @@ add_executable(AHS-CTL
     tools/ahsctl/report.cpp
     tools/ahsctl/benchmark.cpp
     src/api/ApiJson.cpp
+    src/api/RequestMapper.cpp
     ${AHS_BENCHMARK_SOURCES}
     ${AHS_REPRO_SOURCES}
     ${AHS_VALIDATION_SOURCES}

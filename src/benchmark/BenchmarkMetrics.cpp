@@ -103,7 +103,7 @@ BenchmarkMetrics extractMetrics(const ahs::app::ExperimentResult& result) {
     return m;
 }
 
-void computeDerived(BenchmarkMetrics& m, int taskCount) {
+void computeDerived(BenchmarkMetrics& m, int) {
     // DERIVED metrics only from authoritative values, clearly marked
     if (m.executionSkipped) return;
     if (m.totalTime > 0) {
@@ -111,8 +111,9 @@ void computeDerived(BenchmarkMetrics& m, int taskCount) {
     } else {
         m.derivedThroughput = std::nullopt;
     }
-    if (taskCount > 0) {
-        m.derivedSuccessRate = static_cast<double>(m.metCount) / static_cast<double>(taskCount);
+    const int assessed = m.metCount + m.missedDeadlines;
+    if (assessed > 0) {
+        m.derivedSuccessRate = static_cast<double>(m.metCount) / assessed;
     } else {
         m.derivedSuccessRate = std::nullopt;
     }

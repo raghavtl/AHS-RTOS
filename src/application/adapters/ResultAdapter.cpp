@@ -1,7 +1,5 @@
 #include "ResultAdapter.h"
 
-#include <ostream>
-
 namespace ahs {
 namespace app {
 
@@ -32,22 +30,25 @@ ResultAdapter::toJsonExperimentData(const ExperimentResult& result) const {
     data.executionSkipped = result.jsonExecutionSkipped;
     data.executionSkipReason = result.jsonExecutionSkipReason;
     data.feasibilityResult = result.jsonFeasibility;
+
     return data;
 }
 
 bool ResultAdapter::writePhase18Json(const ExperimentResult& result,
                                      std::ostream& out,
                                      const std::string& experimentId) const {
-    if (!result.jsonSerializable()) {
+    if (!result.jsonSerializable() ||
+        (!result.jsonExecutionSkipped && !result.engineResult.has_value())) {
         return false;
     }
     ahs::experiment::JsonExperimentData data = toJsonExperimentData(result);
     data.experimentId = experimentId;
-    const ahs::ExecutionResult execution =
-        result.engineResult.value_or(ahs::ExecutionResult{});
+    const ahs::ExecutionResult emptyExecution;
+    const ahs::ExecutionResult& execution =
+        result.engineResult.has_value() ? *result.engineResult : emptyExecution;
     ahs::experiment::writeExperimentJson(out, *result.workloadSnapshot,
                                          execution, data);
-    return true;
+    return static_cast<bool>(out);
 }
 
 } // namespace app

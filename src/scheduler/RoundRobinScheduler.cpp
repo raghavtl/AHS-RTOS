@@ -1,10 +1,13 @@
 #include "RoundRobinScheduler.h"
 #include <set>
+#include <stdexcept>
 
 namespace ahs {
 
 RoundRobinScheduler::RoundRobinScheduler(int quantum)
-    : quantum_(quantum) {}
+    : quantum_(quantum) {
+    if (quantum <= 0) throw std::invalid_argument("Round Robin quantum must be positive");
+}
 
 std::string RoundRobinScheduler::name() const {
     return "RoundRobin";
@@ -20,15 +23,9 @@ const Task* RoundRobinScheduler::selectNextTask(
     // Build a fast lookup set for the current eligible tasks.
     std::set<const Task*> eligibleSet;
     for (const Task* t : eligibleTasks) {
-        if (t != nullptr) {
+        if (t != nullptr && t->getState() == TaskState::READY) {
             eligibleSet.insert(t);
         }
-    }
-
-    // Remove from queue any task no longer eligible.
-    while (!queue_.empty() &&
-           eligibleSet.find(queue_.front()) == eligibleSet.end()) {
-        queue_.pop_front();
     }
 
     // Add new eligible tasks not already in the queue (sorted by
@@ -51,13 +48,23 @@ const Task* RoundRobinScheduler::selectNextTask(
         queue_.push_back(task);
     }
 
-    if (queue_.empty()) {
-        return nullptr;
-    }
-
-    const Task* selected = queue_.front();
-    queue_.pop_front();
+    // Eligibility can be a per-core subset. Keep the positions of tasks
+    // owned by other cores so a later transfer doesn't lose their order.
+    const auto next = std::find_if(queue_.begin(), queue_.end(), [&](const Task* task) {
+        return eligibleSet.contains(task);
+    });
+    if (next == queue_.end()) return nullptr;
+    const Task* selected = *next;
+    queue_.erase(next);
     return selected;
+}
+
+void RoundRobinScheduler::onTaskReady(const Task* task) const {
+    if (!task) return;
+    // A task may have been dispatched by another core since it last joined
+    // this queue. Its current READY transition determines its new position.
+    std::erase(queue_, task);
+    queue_.push_back(task);
 }
 
 void RoundRobinScheduler::onTaskPreempted(const Task* task) const {

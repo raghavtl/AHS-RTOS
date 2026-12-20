@@ -91,6 +91,14 @@ public:
         const std::vector<const Task*>& eligibleTasks,
         std::size_t coreId) const override;
 
+    int getQuantum() const override;
+    int quantumForCore(std::size_t core) const override;
+    std::string policyNameForCore(std::size_t core) const override;
+    std::optional<long long> preemptionRank(const Task& task, std::size_t core) const override;
+    bool sharedPreemptionOrder() const override;
+    void reset() const override;
+    void onTaskReady(const Task* task) const override;
+
     // Multi-core-specific query methods
     [[nodiscard]] const HybridDecision& getDecision() const;
     [[nodiscard]] const WorkloadProfile& getProfile() const;

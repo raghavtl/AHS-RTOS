@@ -1,0 +1,55 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Configure AHS-RTOS",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "-S",
+        "${workspaceFolder}",
+        "-B",
+        "${workspaceFolder}\\build-workspace"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Build AHS-RTOS API",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "${workspaceFolder}\\build-workspace",
+        "--target",
+        "AHS-RTOS-API"
+      ],
+      "dependsOn": "Configure AHS-RTOS",
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "Run AHS-RTOS Web App",
+      "type": "shell",
+      "command": "${workspaceFolder}\\build-workspace\\AHS-RTOS-API.exe",
+      "args": [
+        "8080"
+      ],
+      "dependsOn": "Build AHS-RTOS API",
+      "dependsOrder": "sequence",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "ahs-api",
+        "pattern": [
+          {
+            "regexp": "^(.*)$"
+          }
+        ],
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "AHS-RTOS-API listening on 127\\.0\\.0\\.1:8080",
+          "endsPattern": "AHS-RTOS-API stopped\\."
+        }
+      }
+    }
+  ]
+}

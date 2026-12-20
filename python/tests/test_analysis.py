@@ -54,6 +54,24 @@ class AnalysisTest(unittest.TestCase):
         self.assertEqual(entry["valid_runs"], 1)
         self.assertEqual(entry["failures"], 1)
 
+    def test_skipped_runs_do_not_become_zero_metric_samples(self):
+        executed = make_row("adaptive", 1, 10, 0, 0)
+        skipped = make_row("adaptive", 1, 0, 0, 0, skipped="True")
+        skipped.update({
+            "total_time": "",
+            "missed_deadlines": "",
+            "total_migrations": "",
+            "total_steals": "",
+            "context_switches": "",
+            "all_completed": "",
+        })
+        summary = analysis.aggregate([executed, skipped], ("scheduler",))
+        entry = summary[0]
+        self.assertEqual(entry["runs"], 2)
+        self.assertEqual(entry["valid_runs"], 2)
+        self.assertEqual(entry["total_time"], "10.000000")
+        self.assertEqual(entry["all_met_ratio"], "1.0000")
+
     def test_compare_ranks_by_metric(self):
         rows = [make_row("edf", 1, 30, 0, 0), make_row("rm", 1, 10, 0, 0),
                 make_row("sjf", 1, 20, 0, 0)]

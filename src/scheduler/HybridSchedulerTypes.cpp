@@ -77,8 +77,10 @@ WorkloadProfile buildWorkloadProfile(
         long long absDl = absoluteDeadline(task);
         long long arr = task.getArrivalTime();
 
-        minAbsDl = std::min(minAbsDl, absDl);
-        maxAbsDl = std::max(maxAbsDl, absDl);
+        if (task.getDeadline() > 0) {
+            minAbsDl = std::min(minAbsDl, absDl);
+            maxAbsDl = std::max(maxAbsDl, absDl);
+        }
         earliestArr = std::min(earliestArr, arr);
         latestArr = std::max(latestArr, arr);
 
@@ -113,7 +115,7 @@ WorkloadProfile buildWorkloadProfile(
             std::size_t taskIdx;        // index in the workload
             long long cpuExecution;
             long long ioExecution;
-            bool hasDeadline;
+            int deadline;
             bool hasPeriod;
             double utilization; // if periodic
             int priority;
@@ -129,7 +131,7 @@ WorkloadProfile buildWorkloadProfile(
             tc.taskIdx = i;
             tc.cpuExecution = cpuExecutionRequirement(task);
             tc.ioExecution = ioExecutionRequirement(task);
-            tc.hasDeadline = task.getDeadline() > 0;
+            tc.deadline = task.getDeadline();
             tc.hasPeriod = task.getPeriod() > 0;
             if (tc.hasPeriod) {
                 tc.utilization = taskUtilization(task);
@@ -151,8 +153,8 @@ WorkloadProfile buildWorkloadProfile(
                 if (aHasPeriod != bHasPeriod) return aHasPeriod > bHasPeriod;
                 if (a.utilization != b.utilization) return a.utilization > b.utilization;
                 // tertiary: higher deadline pressure (execution / deadline)
-                double aPressure = a.hasDeadline ? a.cpuExecution / static_cast<double>(a.hasDeadline ? abs(a.cpuExecution) + 1 : 1) : 0;
-                double bPressure = b.hasDeadline ? b.cpuExecution / static_cast<double>(b.hasDeadline ? abs(b.cpuExecution) + 1 : 1) : 0;
+                double aPressure = a.deadline > 0 ? a.cpuExecution / static_cast<double>(a.deadline) : 0;
+                double bPressure = b.deadline > 0 ? b.cpuExecution / static_cast<double>(b.deadline) : 0;
                 return aPressure > bPressure;
             });
 
@@ -167,7 +169,7 @@ WorkloadProfile buildWorkloadProfile(
             // Assign per-core policy based on the dominant characteristic
             // of this core's task subset
             bool hasPeriodicRT = taskChars[i].hasPeriod;
-            bool hasRealTime = taskChars[i].hasDeadline;
+            bool hasRealTime = taskChars[i].deadline > 0;
             bool hasIO = taskChars[i].ioExecution > 0;
             double util = taskChars[i].utilization;
             int pri = taskChars[i].priority;

@@ -71,7 +71,7 @@ struct BenchmarkMetrics {
     std::string skipReason;
     // Derived metrics (marked DERIVED) - computed from RECORDED
     std::optional<double> derivedThroughput; // DERIVED: completed/totalTime
-    std::optional<double> derivedSuccessRate; // DERIVED: met/taskCount
+    std::optional<double> derivedSuccessRate; // DERIVED: met/assessed deadlines
     std::optional<double> derivedAvgUtil; // DERIVED: busy/(total*cores)
     std::optional<double> derivedAvgCompletion; // DERIVED: avg completion time
     // Missing handling: values above default to NOT_AVAILABLE where applicable

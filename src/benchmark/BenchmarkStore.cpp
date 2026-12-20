@@ -39,12 +39,13 @@ std::string BenchmarkStore::pathFor(const std::string& benchmarkId) const {
 }
 
 bool BenchmarkStore::store(const BenchmarkDataset& dataset, std::string& error) const {
-    std::string outDir = pathFor(dataset.benchmarkId);
-    if (!ensureDir(outDir)) { error = "cannot create benchmark dir " + outDir; return false; }
-    // Use exporter atomically (write to temp then rename would be ideal; exporter already overwrites atomically per file)
-    if (!BenchmarkExporter::exportAll(dataset, outDir, error)) return false;
-    // Also ensure baseDir listing is discoverable: no extra index needed, listIds scans filesystem.
-    return true;
+    const std::string outDir = pathFor(dataset.benchmarkId);
+    std::error_code ec;
+    if (!ensureDir(baseDir_) || !std::filesystem::create_directory(outDir, ec)) {
+        error = ec ? ec.message() : "benchmark record path already exists or is unavailable";
+        return false;
+    }
+    return BenchmarkExporter::exportAll(dataset, outDir, error);
 }
 
 std::vector<std::string> BenchmarkStore::listIds() const {
@@ -121,6 +122,16 @@ bool BenchmarkStore::isStale(const std::string& benchmarkId, std::string& detail
     ahs::api::JsonValue doc;
     ahs::api::JsonParseError err;
     if (!ahs::api::parseJson(*manifest, doc, err)) { details = "manifest corrupted"; return true; }
+    double utilizationTarget = -1.0;
+    const auto* config = doc.find("config");
+    if (const auto* target = config ? config->find("utilizationTarget") : nullptr) {
+        const auto value = target->asNumber();
+        if (!value || !(*value > 0.0 && *value <= 100.0)) {
+            details = "manifest contains an invalid utilization target";
+            return true;
+        }
+        utilizationTarget = *value;
+    }
     // Check runs array: each workloadHash must match regenerated hash for determinism
     const ahs::api::JsonValue* runs = doc.find("runs");
     if (runs && runs->isArray()) {
@@ -156,7 +167,7 @@ bool BenchmarkStore::isStale(const std::string& benchmarkId, std::string& detail
                 details = "run contains an unknown workload profile";
                 return true;
             }
-            auto tasks = WorkloadGenerator::generateForProfile(*profile, taskCount, (int)*seedOpt);
+            auto tasks = WorkloadGenerator::generateForProfile(*profile, taskCount, (int)*seedOpt, utilizationTarget);
             std::string text = WorkloadGenerator::toFileText(tasks);
             std::string regenHash = WorkloadGenerator::fileHash(text);
             if (regenHash != *storedHash) {

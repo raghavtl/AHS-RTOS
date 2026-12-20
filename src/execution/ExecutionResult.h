@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 #include "../core/Task.h"
 
@@ -47,9 +48,19 @@ struct CoreExecutionMetrics {
     double utilization = 0.0;
 };
 
+struct TaskLatency {
+    int completion;
+    int turnaround;
+    int readyWaiting;
+    std::optional<int> firstCpuStart;
+    std::optional<int> response;
+};
+
 class ExecutionResult {
 public:
     ExecutionResult() = default;
+    [[nodiscard]] int coreQuantum(std::size_t core) const { return perCoreQuantum_.at(core); }
+    [[nodiscard]] const std::string& corePolicy(std::size_t core) const { return perCorePolicy_.at(core); }
 
     [[nodiscard]] const std::vector<TraceEvent>& trace() const noexcept;
     [[nodiscard]] std::size_t taskCount() const noexcept;
@@ -65,6 +76,7 @@ public:
     // is 0. cpuBusyTime() / cpuIdleTime() are the sums over all cores.
     [[nodiscard]] double overallCapacityUtilization() const noexcept;
     [[nodiscard]] std::optional<int> completionTime(int taskId) const noexcept;
+    [[nodiscard]] std::optional<TaskLatency> taskLatency(const Task& task) const;
     [[nodiscard]] bool allCompleted() const noexcept;
 
     // Phase 15: real migration/stealing accounting. Every counter is
@@ -93,6 +105,8 @@ public:
 
 private:
     friend class ExecutionEngine;
+    void setCoreQuantum(std::size_t core, int ticks) { perCoreQuantum_.at(core) = ticks; }
+    void setCorePolicy(std::size_t core, std::string policy) { perCorePolicy_.at(core) = std::move(policy); }
 
     void setTaskCount(std::size_t count);
     void setCoreCount(std::size_t count);
@@ -103,6 +117,7 @@ private:
     void addCoreBusyTime(int coreId, int time);
     void addCoreIdleTime(int coreId, int time);
     void setCompletionTime(int taskId, int time);
+    void recordFirstCpuStart(int taskId, int time) { firstCpuStarts_.try_emplace(taskId, time); }
     void addCoreMigration(std::size_t coreId);
     void addCoreSteal(std::size_t coreId);
     void addBalancingDecision(std::string decision);
@@ -115,9 +130,12 @@ private:
     int cpuBusyTime_ = 0;
     int cpuIdleTime_ = 0;
     std::size_t coreCount_ = 0;
+    std::vector<int> perCoreQuantum_;
+    std::vector<std::string> perCorePolicy_;
     std::vector<int> perCoreBusy_;
     std::vector<int> perCoreIdle_;
     std::map<int, int> completionTimes_;
+    std::map<int, int> firstCpuStarts_;
     std::vector<int> perCoreMigrations_;
     std::vector<int> perCoreSteals_;
     int totalMigrations_ = 0;

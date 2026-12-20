@@ -22,6 +22,9 @@ constexpr long long kMaxBusyWindowJobs = 10'000LL;
 } // namespace
 
 double RMAnalyzer::utilizationBound(std::size_t taskCount) {
+    if (taskCount == 0) {
+        return 0.0;
+    }
     const double n = static_cast<double>(taskCount);
     return n * (std::pow(2.0, 1.0 / n) - 1.0);
 }

@@ -4,6 +4,7 @@
 #include "../execution/ExecutionEngine.h"
 #include <algorithm>
 #include <sstream>
+#include <limits>
 #include <set>
 
 namespace ahs {
@@ -52,11 +53,19 @@ std::vector<int> BenchmarkConfig::effectiveSeeds() const {
 }
 
 int BenchmarkConfig::totalRuns() const {
-    int p = (int)effectiveProfiles().size();
-    int s = (int)effectiveSchedulers().size();
-    int c = (int)effectiveCores().size();
-    int se = (int)effectiveSeeds().size();
-    return p * s * c * se * repetitions;
+    if (repetitions <= 0) {
+        return 0;
+    }
+    constexpr auto maxCount = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    std::size_t count = static_cast<std::size_t>(repetitions);
+    for (const auto factor : {effectiveProfiles().size(), effectiveSchedulers().size(),
+                             effectiveCores().size(), effectiveSeeds().size()}) {
+        if (factor != 0 && count > maxCount / factor) {
+            return std::numeric_limits<int>::max();
+        }
+        count *= factor;
+    }
+    return static_cast<int>(count);
 }
 
 bool BenchmarkConfig::validate(std::string& error) const {
@@ -75,7 +84,7 @@ bool BenchmarkConfig::validate(std::string& error) const {
         // Check via parseSchedulerId logic: we replicate allowed ids
         bool ok=false;
         // use known list from SchedulerNames public + aliases
-        std::vector<std::string> allowed = {"lowestid","fcfs","sjf","priority","rr","rr4","edf","rm","adaptive","hybrid","gedf","g-edf","global-edf","phase13","phase14","phase15","phase16","phase17"};
+        std::vector<std::string> allowed = {"lowestid","fcfs","sjf","priority","rr","rr4","edf","rm","adaptive","hybrid","balanced-hybrid","gedf","g-edf","global-edf","phase13","phase14","phase15","phase16","phase17"};
         for (auto& a: allowed) if (a==s || a==id) { ok=true; break; }
         // also check if schedulerDisplayName would be known?
         if (!ok) { error="unknown scheduler: "+s; return false; }

@@ -5,7 +5,12 @@
 
 #include <cmath>
 #include <cstdint>
+#include <chrono>
+#include <filesystem>
+#include <future>
 #include <map>
+#include <future>
+#include <set>
 #include <string>
 
 #include "src/api/ApiController.h"
@@ -319,7 +324,7 @@ TEST_F(ApiHttpTest, SchedulersEndpointServesThePublicCatalog) {
     ASSERT_TRUE(schedulers->isArray());
     // The catalog is the operator-facing set - never phaseNN aliases.
     std::vector<std::string> ids;
-    EXPECT_EQ(11, schedulers->size());
+    EXPECT_EQ(7, schedulers->size());
     for (const JsonValue& entry : *schedulers->asArray()) {
         const std::string* id = entry.find("id")->asString();
         ASSERT_NE(nullptr, id);
@@ -328,19 +333,8 @@ TEST_F(ApiHttpTest, SchedulersEndpointServesThePublicCatalog) {
             << "the public catalog must not expose phaseNN ids: " << *id;
         ids.push_back(*id);
     }
-    EXPECT_EQ("lowestid", ids[0]);
-    EXPECT_EQ("gedf", ids.back());
-    // POSTing the public G-EDF id must resolve to the engine's global EDF.
-    const std::string body =
-        "{\"scheduler\":\"gedf\",\"cores\":1,\"workload\":{\"tasks\":["
-        "{\"id\":1,\"arrival\":0,\"priority\":1,\"deadline\":10,"
-        "\"period\":10,\"wcet\":3,"
-        "\"phases\":[{\"type\":\"CPU\",\"duration\":3}]}]}}";
-    const HttpRawResponse runResponse = post(port_, body);
-    ASSERT_EQ(200, runResponse.status) << runResponse.body;
-    const JsonValue runDocument = parseBody(runResponse.body);
-    EXPECT_EQ("gedf", stringAt(runDocument, {"scheduler"}));
-    EXPECT_EQ("phase17", stringAt(runDocument, {"mode"}));
+    EXPECT_EQ("fcfs", ids[0]);
+    EXPECT_EQ("rm", ids.back());
 }
 
 TEST_F(ApiHttpTest, UnknownPathsAreNotFound) {
@@ -364,7 +358,7 @@ TEST_F(ApiHttpTest, ReferenceExperimentMatchesSpec) {
     EXPECT_EQ(1, intAt(document, {"schema"}));
     EXPECT_EQ("AHS-RTOS", stringAt(document, {"program"}));
     EXPECT_EQ("phase17", stringAt(document, {"mode"}));
-    EXPECT_EQ("gedf", stringAt(document, {"scheduler"}));
+    EXPECT_EQ("G-EDF", stringAt(document, {"scheduler"}));
     EXPECT_EQ(2, intAt(document, {"core_count"}));
     EXPECT_EQ("inline", stringAt(document, {"workload_source"}));
 
@@ -411,14 +405,14 @@ TEST_F(ApiHttpTest, ReferenceExperimentMatchesSpec) {
     EXPECT_EQ("NOT_SCHEDULABLE",
               stringAt(document, {"analysis", "rm", "status"}));
 
-    // Execution: completions 15 / 11 / 22, fully loaded cores 14 / 14.
+    // T2 preempts T3 at tick 5. T3 resumes on core 0 at tick 8.
     const JsonValue* skipped = at(document, {"execution", "skipped"});
     ASSERT_NE(nullptr, skipped);
     EXPECT_FALSE(skipped->asBoolean().value_or(true));
     EXPECT_EQ(28, intAt(document, {"execution", "cpu_busy_time"}));
     EXPECT_EQ(15, intAt(document, {"execution", "completions", "1"}));
-    EXPECT_EQ(11, intAt(document, {"execution", "completions", "2"}));
-    EXPECT_EQ(22, intAt(document, {"execution", "completions", "3"}));
+    EXPECT_EQ(10, intAt(document, {"execution", "completions", "2"}));
+    EXPECT_EQ(25, intAt(document, {"execution", "completions", "3"}));
     const JsonValue* allMet =
         at(document, {"execution", "deadlines", "all_met"});
     ASSERT_NE(nullptr, allMet);
@@ -428,8 +422,8 @@ TEST_F(ApiHttpTest, ReferenceExperimentMatchesSpec) {
     const JsonValue* perCore = at(document, {"execution", "per_core"});
     ASSERT_NE(nullptr, perCore);
     ASSERT_EQ(2, perCore->size());
-    EXPECT_EQ(14, (*perCore->asArray())[0].find("busy")->asInteger());
-    EXPECT_EQ(14, (*perCore->asArray())[1].find("busy")->asInteger());
+    EXPECT_EQ(20, (*perCore->asArray())[0].find("busy")->asInteger());
+    EXPECT_EQ(8, (*perCore->asArray())[1].find("busy")->asInteger());
     EXPECT_EQ("global",
               stringAt(document, {"execution", "queue", "mode"}));
     EXPECT_EQ(1, intAt(document, {"execution", "totals", "migrations"}));
@@ -519,8 +513,8 @@ TEST_F(ApiHttpTest, FileWorkloadMatchesInline) {
     EXPECT_EQ(28, intAt(fileDocument, {"workload", "cpu_demand"}));
     EXPECT_EQ(12, intAt(fileDocument, {"workload", "io_demand"}));
     EXPECT_EQ(15, intAt(fileDocument, {"execution", "completions", "1"}));
-    EXPECT_EQ(11, intAt(fileDocument, {"execution", "completions", "2"}));
-    EXPECT_EQ(22, intAt(fileDocument, {"execution", "completions", "3"}));
+    EXPECT_EQ(10, intAt(fileDocument, {"execution", "completions", "2"}));
+    EXPECT_EQ(25, intAt(fileDocument, {"execution", "completions", "3"}));
     EXPECT_EQ("VERIFIED", stringAt(fileDocument, {"feasibility", "verdict"}));
     EXPECT_EQ("examples/workloads/basic_workload.txt",
               stringAt(fileDocument, {"workload_source"}));
@@ -538,9 +532,9 @@ TEST_F(ApiHttpTest, FileWorkloadMatchesInline) {
 
 TEST_F(ApiHttpTest, EverySupportedSchedulerServes) {
     const char* schedulers[] = {
-        "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf",
-        "rm", "adaptive", "hybrid", "gedf", "phase13", "phase14",
-        "phase15", "phase16", "phase17",
+        "fcfs", "sjf", "priority", "rr", "rr4", "edf",
+        "rm", "gedf", "phase13", "phase14",
+        "phase15", "phase16", "phase17", "g-edf", "global-edf",
     };
     for (const char* scheduler : schedulers) {
         const std::string body =
@@ -565,11 +559,12 @@ TEST_F(ApiHttpTest, EverySupportedSchedulerServes) {
         EXPECT_EQ(200, response.status)
             << "scheduler " << scheduler << ": " << response.body;
         const JsonValue document = parseBody(response.body);
-        // mode is the engine identifier; every global-EDF spelling (gedf,
-        // the historic phase16 id, and the phase17 engine id) resolves to
-        // the engine's single canonical global-EDF id (phase17).
+        // Every public or compatibility spelling of global EDF resolves to
+        // the engine's canonical phase17 identifier.
         const bool globalEdf =
             std::string(scheduler) == "gedf" ||
+            std::string(scheduler) == "g-edf" ||
+            std::string(scheduler) == "global-edf" ||
             std::string(scheduler) == "phase16" ||
             std::string(scheduler) == "phase17";
         const std::string expectedMode =
@@ -577,6 +572,72 @@ TEST_F(ApiHttpTest, EverySupportedSchedulerServes) {
         EXPECT_EQ(expectedMode, stringAt(document, {"mode"}));
         EXPECT_EQ(3, intAt(document, {"workload", "task_count"}));
     }
+}
+
+TEST_F(ApiHttpTest, AperiodicTasksDoNotBecomeFalseDeadlineMisses) {
+    const auto response = post(port_,
+        R"({"scheduler":"edf","workload":{"tasks":[)"
+        R"({"id":1,"arrival":0,"priority":0,"deadline":0,"period":0,"phases":[{"type":"cpu","duration":2}]},)"
+        R"({"id":2,"arrival":0,"priority":0,"deadline":1,"period":0,"phases":[{"type":"cpu","duration":1}]})"
+        R"(]}})");
+    ASSERT_EQ(response.status, 200) << response.body;
+    const auto document = parseBody(response.body);
+    EXPECT_EQ(intAt(document, {"execution", "completions", "2"}), 1);
+    EXPECT_EQ(intAt(document, {"execution", "completions", "1"}), 3);
+    EXPECT_EQ(intAt(document, {"execution", "deadlines", "assessed_count"}), 1);
+    EXPECT_EQ(intAt(document, {"execution", "deadlines", "missed"}), 0);
+}
+
+TEST_F(ApiHttpTest, OverflowReturnsStructuredWorkloadError) {
+    const auto response = post(port_,
+        R"({"scheduler":"fcfs","workload":{"tasks":[)"
+        R"({"id":1,"arrival":2147483647,"priority":0,"deadline":0,"period":0,"phases":[{"type":"cpu","duration":1}]})"
+        R"(]}})");
+    ASSERT_EQ(response.status, 400) << response.body;
+    EXPECT_EQ(stringAt(parseBody(response.body), {"error", "code"}), "simulation_range_exceeded");
+}
+
+TEST(ApiPersistenceTest, RecreatedControllerKeepsPreviousExperiment) {
+    const auto root = std::filesystem::temp_directory_path() /
+        ("ahs-api-restart-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup{root};
+    ahs::app::ExperimentService service;
+    RequestMapper mapper;
+    HttpRequest request;
+    request.method = HttpMethod::POST;
+    request.target = "/experiments";
+    request.headers["content-type"] = "application/json";
+    request.body = referenceRequest();
+
+    ApiController first(service, mapper, 1, (root / "benchmarks").string(), (root / "experiments").string());
+    const auto original = first.handle(request);
+    ASSERT_EQ(original.status, 200) << original.body;
+    ASSERT_EQ(original.headers.at("X-Experiment-Id"), "EXP-001");
+
+    ApiController restarted(service, mapper, 1, (root / "benchmarks").string(), (root / "experiments").string());
+    const auto next = restarted.handle(request);
+    ASSERT_EQ(next.status, 200) << next.body;
+    EXPECT_EQ(next.headers.at("X-Experiment-Id"), "EXP-002");
+    std::vector<std::future<HttpResponse>> pending;
+    for (int i = 0; i < 8; ++i) {
+        auto* controller = i % 2 ? &first : &restarted;
+        pending.push_back(std::async(std::launch::async, [controller, request] {
+            return controller->handle(request);
+        }));
+    }
+    std::set<std::string> ids{"EXP-001", "EXP-002"};
+    for (auto& future : pending) {
+        auto saved = future.get();
+        ASSERT_EQ(saved.status, 200) << saved.body;
+        EXPECT_TRUE(ids.insert(saved.headers.at("X-Experiment-Id")).second);
+    }
+    EXPECT_EQ(ids.size(), 10u);
+    request.method = HttpMethod::GET;
+    request.target = "/experiments/EXP-001/result";
+    EXPECT_EQ(restarted.handle(request).body, original.body);
 }
 
 TEST_F(ApiHttpTest, EmptyWorkloadIsExplicit) {
@@ -921,6 +982,35 @@ TEST_F(ApiHttpTest, ServerStaysHealthyAfterErrors) {
     const HttpRawResponse health = get(port_, "/health");
     EXPECT_EQ(200, health.status);
     EXPECT_EQ("{\"status\":\"ok\"}\n", health.body);
+}
+
+TEST(HttpServerConcurrencyTest, ServesHealthWhileAnotherHandlerIsBusy) {
+    HttpServer::Settings settings;
+    settings.port = 0;
+    HttpServer server(settings);
+    std::promise<void> entered;
+    std::promise<void> release;
+    const auto released = release.get_future();
+    std::string error;
+    ASSERT_TRUE(server.start([&](const HttpRequest& request) {
+        if (request.target == "/slow") {
+            entered.set_value();
+            released.wait();
+        }
+        return HttpResponse{};
+    }, error)) << error;
+
+    const auto port = server.boundPort();
+    auto slow = std::async(std::launch::async, [=] { return get(port, "/slow"); });
+    const auto handlerStarted = entered.get_future().wait_for(std::chrono::seconds(3));
+    auto health = std::async(std::launch::async, [=] { return get(port, "/health"); });
+    const auto healthReady = health.wait_for(std::chrono::seconds(3));
+    release.set_value();
+    EXPECT_EQ(handlerStarted, std::future_status::ready);
+    EXPECT_EQ(healthReady, std::future_status::ready);
+    EXPECT_EQ(health.get().status, 200);
+    EXPECT_EQ(slow.get().status, 200);
+    server.stop();
 }
 
 TEST_F(ApiHttpTest, ServerStopsAndRestarts) {

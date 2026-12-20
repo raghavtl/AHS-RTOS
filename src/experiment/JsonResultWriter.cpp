@@ -1,9 +1,11 @@
 #include "JsonResultWriter.h"
 
+#include "../classification/WorkloadClassifier.h"
 #include "../core/Task.h"
 #include "../realtime/DeadlineAnalyzer.h"
 #include "../realtime/UtilizationAnalyzer.h"
 
+#include <algorithm>
 #include <map>
 #include <ostream>
 #include <set>
@@ -193,6 +195,36 @@ void writeExperimentJson(std::ostream& out,
         out << "null";
     }
     out << ",";
+    {
+        const auto c = data.classification && data.classification->coreCount == coreCount
+            ? *data.classification : WorkloadClassifier{}.classify(workload, coreCount);
+        out << "\"classification\":{";
+        out << "\"valid\":" << (c.valid ? "true" : "false");
+        out << ",\"type\":";
+        jsonString(out, workloadTypeName(c.type));
+        out << ",\"compute_mix\":";
+        jsonString(out, computeMixName(c.computeMix));
+        out << ",\"cores\":" << c.coreCount
+            << ",\"task_count\":" << c.taskCount
+            << ",\"cpu_ticks\":" << c.totalCpuExecution
+            << ",\"io_ticks\":" << c.totalIoExecution
+            << ",\"cpu_bursts\":" << c.totalCpuPhaseCount
+            << ",\"io_bursts\":" << c.totalIoPhaseCount
+            << ",\"release_times\":" << c.releaseTimes
+            << ",\"first_arrival\":" << c.firstArrival
+            << ",\"last_arrival\":" << c.lastArrival
+            << ",\"deadlines\":" << c.deadlineCount
+            << ",\"periodic\":" << c.periodicCount
+            << ",\"periodic_deadlines\":" << c.periodicDeadlineCount
+            << ",\"varied_priorities\":" << (c.prioritiesDistinct ? "true" : "false")
+            << ",\"cpu_io_ratio\":";
+        if (c.cpuIoRatio) jsonNumber(out, *c.cpuIoRatio);
+        else out << "null";
+        out << ",\"periodic_cpu_demand\":";
+        if (c.hasUtilization) jsonNumber(out, c.totalUtilization);
+        else out << "null";
+        out << "},";
+    }
     out << "\"tasks\":[";
     for (std::size_t i = 0; i < workload.taskCount(); ++i) {
         const Task& task = workload[i];
@@ -239,9 +271,9 @@ void writeExperimentJson(std::ostream& out,
         if (data.hybridValid && data.decision.has_value()) {
             const HybridDecision& decision = *data.decision;
             out << ",\"selected_policy\":";
-            jsonString(out, hybridPolicyName(decision.selectedPolicy));
+            jsonString(out, coreCount > 1 ? "Per-core policies" : hybridPolicyName(decision.selectedPolicy));
             out << ",\"real_time_safe\":"
-                << (decision.realTimeSafe ? "true" : "false");
+                << (decision.realTimeSafe && coreCount == 1 ? "true" : "false");
             out << ",\"decision_reason\":";
             jsonString(out, decision.reason);
             out << ",\"factors\":[";
@@ -266,7 +298,7 @@ void writeExperimentJson(std::ostream& out,
     // ------------------------------------------------------------------
     // Adaptive decision (adaptive mode)
     // ------------------------------------------------------------------
-    if (data.classification.has_value() || data.recommendation.has_value()) {
+    if (data.recommendation.has_value()) {
         out << "\"adaptive\":{";
         if (data.classification.has_value()) {
             const WorkloadClassification& classification =
@@ -393,7 +425,8 @@ void writeExperimentJson(std::ostream& out,
         const bool global =
             (data.run.mode == "phase16" || data.run.mode == "phase17");
         const std::string queueMode =
-            global ? "global" : (coreCount == 1 ? "single" : "per_core");
+            global ? "global" : coreCount == 1 ? "single" :
+                (data.run.mode == "phase15" || data.run.mode == "balanced-hybrid") ? "per_core" : "shared";
 
         out << "\"execution\":{";
         out << "\"skipped\":false,";
@@ -421,6 +454,66 @@ void writeExperimentJson(std::ostream& out,
             firstCompletion = false;
         }
         out << "},";
+        long long turnaroundSum = 0, waitingSum = 0, responseSum = 0;
+        int maxResponse = 0;
+        std::size_t latencyCount = 0, responseCount = 0;
+        out << "\"latency\":{\"tasks\":[";
+        for (const Task& task : workload) {
+            const auto latency = result.taskLatency(task);
+            if (!latency) continue;
+            if (latencyCount++) out << ",";
+            turnaroundSum += latency->turnaround;
+            waitingSum += latency->readyWaiting;
+            out << "{\"task_id\":" << task.getId()
+                << ",\"completion\":" << latency->completion
+                << ",\"turnaround\":" << latency->turnaround
+                << ",\"waiting\":" << latency->readyWaiting
+                << ",\"first_cpu_start\":";
+            if (latency->firstCpuStart) out << *latency->firstCpuStart;
+            else out << "null";
+            out << ",\"response\":";
+            if (latency->response) {
+                out << *latency->response;
+                responseSum += *latency->response;
+                maxResponse = std::max(maxResponse, *latency->response);
+                ++responseCount;
+            } else {
+                out << "null";
+            }
+            out << "}";
+        }
+        out << "],\"task_count\":" << latencyCount
+            << ",\"response_count\":" << responseCount
+            << ",\"turnaround_sum\":" << turnaroundSum
+            << ",\"waiting_sum\":" << waitingSum
+            << ",\"response_sum\":" << responseSum
+            << ",\"max_response\":";
+        if (responseCount) out << maxResponse;
+        else out << "null";
+        out << "},";
+        if (result.allCompleted()) {
+            // Lexicographic cost. All trials have the same task/response
+            // denominators and CPU demand, so integer sums compare exactly.
+            out << "\"comparison_key\":[" << deadlines.missedCount << ","
+                << turnaroundSum << "," << maxResponse << "," << responseSum << ","
+                << result.totalTime() << "," << eventCounts["CPU"] << "],";
+            const auto& policy = data.run.mode;
+            const bool hasPeriods = std::any_of(workload.begin(), workload.end(),
+                [](const Task& task) { return task.getPeriod() > 0; });
+            const bool variedPriorities = workload.taskCount() > 0 &&
+                std::any_of(workload.begin(), workload.end(), [&](const Task& task) {
+                    return task.getPriority() != workload[0].getPriority();
+                });
+            const bool fallback = ((policy == "edf" || policy == "phase16" || policy == "phase17") &&
+                                   deadlines.taskResults.empty()) ||
+                                  (policy == "rm" && !hasPeriods) ||
+                                  (policy == "priority" && !variedPriorities);
+            const bool wrapperOrBaseline = policy == "adaptive" || policy == "hybrid" ||
+                policy == "phase13" || policy == "phase14" || policy == "phase15" ||
+                policy == "balanced-hybrid" || policy == "lowestid";
+            out << "\"tie_break_priority\":" << (fallback ? 2 : wrapperOrBaseline ? 1 : 0) << ",";
+        }
+
         out << "\"deadlines\":{";
         out << "\"tasks\":[";
         for (std::size_t d = 0; d < deadlines.taskResults.size(); ++d) {
@@ -446,6 +539,7 @@ void writeExperimentJson(std::ostream& out,
         out << ",\"met_count\":"
             << (deadlines.taskResults.size() - deadlines.missedCount);
         out << ",\"missed\":" << deadlines.missedCount;
+        out << ",\"assessed_count\":" << deadlines.taskResults.size();
         out << "},";
         out << "\"per_core\":[";
         for (std::size_t c = 0; c < perCore.size(); ++c) {
@@ -455,6 +549,13 @@ void writeExperimentJson(std::ostream& out,
             const PerCoreJson& pc = perCore[c];
             out << "{";
             out << "\"core\":" << pc.coreId << ",";
+            if (c < coreMetrics.size() && !result.corePolicy(c).empty()) {
+                out << "\"policy\":";
+                jsonString(out, result.corePolicy(c));
+                out << ",";
+            }
+            if (c < coreMetrics.size() && result.coreQuantum(c) > 0)
+                out << "\"quantum\":" << result.coreQuantum(c) << ",";
             out << "\"busy\":" << pc.busyTime << ",";
             out << "\"idle\":" << pc.idleTime << ",";
             out << "\"utilization\":";
@@ -511,6 +612,10 @@ void writeExperimentJson(std::ostream& out,
             }
             if (event.coreId.has_value()) {
                 out << ",\"core\":" << *event.coreId;
+            }
+            if (event.type == EventType::PREEMPTED && event.coreId) {
+                out << ",\"reason\":";
+                jsonString(out, result.coreQuantum(*event.coreId) > 0 ? "quantum" : "priority");
             }
             if (event.targetCoreId.has_value()) {
                 out << ",\"target_core\":" << *event.targetCoreId;

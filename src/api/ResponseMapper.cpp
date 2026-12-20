@@ -3,32 +3,31 @@
 #include <sstream>
 #include <string>
 
-#include "../application/adapters/ResultAdapter.h"
 #include "../application/ExperimentErrors.h"
+#include "../application/adapters/ResultAdapter.h"
 
 namespace ahs {
 namespace api {
 
 namespace {
 
-const char* kJsonContentType = "application/json; charset=utf-8";
+constexpr const char* kJsonContentType = "application/json; charset=utf-8";
 
-HttpResponse errorFromResult(const ahs::app::ExperimentResult& result,
-                             int status, const std::string& fallbackCode,
-                             const std::string& fallbackCategory,
-                             const std::string& fallbackMessage) {
-    ApiError error;
-    error.httpStatus = status;
-    error.code = fallbackCode;
-    error.category = fallbackCategory;
-    error.message = fallbackMessage;
+HttpResponse mapFailure(const ahs::app::ExperimentResult& result,
+                        int status, const std::string& code,
+                        const std::string& category,
+                        const std::string& message) {
+    ApiError error =
+        makeApiError(status, code, category, message, "");
     if (!result.errors.empty()) {
         const ahs::app::ExperimentError& first = result.errors.front();
-        error.code = first.code.empty() ? fallbackCode : first.code;
-        error.category =
-            ahs::app::errorCategoryName(first.category);
-        error.message = first.message.empty() ? fallbackMessage
-                                              : first.message;
+        if (!first.code.empty()) {
+            error.code = first.code;
+        }
+        error.category = ahs::app::errorCategoryName(first.category);
+        if (!first.message.empty()) {
+            error.message = first.message;
+        }
         error.field = first.field;
     }
     return errorResponse(error);
@@ -41,17 +40,13 @@ HttpResponse ResponseMapper::map(
     const std::string& experimentId) const {
     switch (result.status) {
         case ahs::app::ExperimentResult::Status::SUCCESS: {
-            if (!result.jsonSerializable()) {
-                return errorResponse(makeApiError(
-                    500, "internal_error", "internal",
-                    "The experiment result could not be serialized.", ""));
-            }
             std::ostringstream body;
             const ahs::app::ResultAdapter adapter;
             if (!adapter.writePhase18Json(result, body, experimentId)) {
                 return errorResponse(makeApiError(
-                    500, "internal_error", "internal",
-                    "The experiment result could not be serialized.", ""));
+                    500, "serialization_failed", "internal",
+                    "The experiment result could not be serialized.",
+                    "result"));
             }
             HttpResponse response;
             response.status = 200;
@@ -60,21 +55,18 @@ HttpResponse ResponseMapper::map(
             return response;
         }
         case ahs::app::ExperimentResult::Status::VALIDATION_FAILED:
-            return errorFromResult(
-                result, 400, "validation_failed", "validation",
-                "The request was rejected.");
+            return mapFailure(result, 400, "validation_failed", "validation",
+                              "The experiment request was rejected.");
         case ahs::app::ExperimentResult::Status::WORKLOAD_FAILED:
-            return errorFromResult(
-                result, 400, "workload_failed", "workload",
-                "The workload could not be prepared.");
+            return mapFailure(result, 400, "workload_failed", "workload",
+                              "The workload could not be prepared.");
         case ahs::app::ExperimentResult::Status::FAILED:
-            return errorFromResult(
-                result, 500, "experiment_failed", "internal",
-                "The experiment failed.");
+            return mapFailure(result, 500, "experiment_failed", "internal",
+                              "The experiment failed.");
     }
     return errorResponse(makeApiError(
         500, "internal_error", "internal",
-        "The experiment result could not be mapped.", ""));
+        "The experiment result has an unknown status.", "result"));
 }
 
 } // namespace api

@@ -19,11 +19,9 @@ namespace app {
 /*
  * Phase 19 scheduler selection boundary.
  *
- * Maps the external scheduler identifier onto the existing Phase 1-18
- * scheduler implementations plus the engine configuration that drives
- * them (per-core scheduling, Phase 15 adaptive balancing, Phase 16 global
- * scheduling). No scheduler algorithm lives in this layer; every returned
- * scheduler is an existing engine implementation.
+ * Maps external scheduler identifiers onto existing engine implementations
+ * and configuration options (per-core scheduling, Phase 15 adaptive balancing,
+ * Phase 16/17 global scheduling). No scheduler algorithm lives in this layer.
  */
 enum class SchedulerId {
     LOWEST_ID,
@@ -43,42 +41,36 @@ enum class SchedulerId {
     PHASE17,
 };
 
-// Parses a scheduler identifier; nullopt for anything unsupported. The
-// supported names are exactly the existing engine/CLI scheduler set.
+// Parses a scheduler identifier; nullopt for unsupported names.
 [[nodiscard]] std::optional<SchedulerId> parseSchedulerId(
     const std::string& name);
 
-// Canonical name of a scheduler id (the request string that parsed to it).
+// Canonical name of a scheduler id.
 [[nodiscard]] std::string schedulerIdName(SchedulerId id);
 
-// True for the hybrid-decision-based modes (hybrid, phase13..phase15).
+// True for hybrid-decision-based modes (hybrid, phase13..phase15).
 [[nodiscard]] bool isHybridBased(SchedulerId id);
 
 /*
  * Fully resolved execution plan for one experiment.
- *
- * `scheduler` is the engine scheduler to hand to the ExecutionEngine.
- * When it is null the engine must not run; the reason is in `skipReason`
- * (adaptive/hybrid decision NONE, invalid decision, nothing to schedule).
  */
 struct SchedulerPlan {
     SchedulerId id = SchedulerId::LOWEST_ID;
     std::string requestedName;
     std::size_t coreCount = 1;
-    int quantum = 0;              // engine quantum of the resolved scheduler
+    int quantum = 0;
     bool adaptiveBalancing = false;
     bool globalScheduling = false;
     bool hybridBased = false;
 
     std::unique_ptr<Scheduler> scheduler;
 
-    // Resolved decision information for the experiment result.
     std::optional<WorkloadClassification> classification;
     std::optional<SchedulingRecommendation> recommendation;
     std::optional<HybridDecision> hybridDecision;
     std::optional<WorkloadProfile> hybridProfile;
-    std::string hybridError;      // invalid hybrid decision reason
-    std::string skipReason;       // when scheduler is null
+    std::string hybridError;
+    std::string skipReason;
 };
 
 class SchedulerAdapter {
@@ -86,11 +78,7 @@ public:
     // Ordered list of every supported scheduler identifier.
     [[nodiscard]] static std::vector<std::string> supportedSchedulers();
 
-    /*
-     * Build the engine-ready plan for a validated request. The workload is
-     * only inspected (never modified). Deterministic: the same workload and
-     * request always produce the same plan.
-     */
+    // Builds the engine-ready plan for a validated request.
     [[nodiscard]] SchedulerPlan build(const Workload& workload,
                                       const ExperimentRequest& request) const;
 };

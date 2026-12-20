@@ -8,6 +8,9 @@ OverallDeadlineResult DeadlineAnalyzer::analyze(
     OverallDeadlineResult overall;
 
     for (const auto& task : workload) {
+        if (task.getDeadline() == 0) {
+            continue;
+        }
         const int id = task.getId();
         const auto completion = result.completionTime(id);
 

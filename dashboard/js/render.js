@@ -496,6 +496,8 @@
       animationFrame: null
     };
 
+    replayPause();
+    replayRegistry.length = 0;
     replayRegistry.push(entry);
 
     activeTimelines.length = 0;
@@ -561,8 +563,7 @@
           el(
             "div",
             "timeline-label",
-            "Core " +
-              value(core.core)
+            "Core " + value(core.core) + (core.policy ? " · " + core.policy : "")
           )
         );
 
@@ -572,133 +573,15 @@
             "timeline-canvas"
           );
 
-        /*
-         * Busy span.
-         *
-         * This is a real aggregate from the engine.
-         */
-        if (
-          core.busy !== null &&
-          core.busy > 0
-        ) {
-          var busy =
-            el(
-              "div",
-              "timeline-seg busy"
-            );
-
-          busy.style.left = "0%";
-
-          busy.style.width =
-            M.formatNumber(
-              (
-                core.busy /
-                total
-              ) * 100,
-              3
-            ) + "%";
-
+        (timeline.intervals || []).filter(function (seg) {
+          return seg.core === core.core;
+        }).forEach(function (seg) {
+          var busy = el("div", "timeline-seg busy", "T" + seg.task);
+          busy.style.left = (100 * seg.start / total) + "%";
+          busy.style.width = (100 * (seg.end - seg.start) / total) + "%";
+          busy.title = "T" + seg.task + " on core " + core.core + ", ticks " + seg.start + " to " + seg.end;
           canvas.appendChild(busy);
-        }
-
-        /*
-         * Idle span.
-         *
-         * It follows the aggregate busy duration.
-         * No claim is made that a particular task ran there.
-         */
-        if (
-          core.idle !== null &&
-          core.idle > 0
-        ) {
-          var idle =
-            el(
-              "div",
-              "timeline-seg idle"
-            );
-
-          idle.style.left =
-            M.formatNumber(
-              (
-                (
-                  total -
-                  core.idle
-                ) /
-                total
-              ) * 100,
-              3
-            ) + "%";
-
-          idle.style.width =
-            M.formatNumber(
-              (
-                core.idle /
-                total
-              ) * 100,
-              3
-            ) + "%";
-
-          canvas.appendChild(idle);
-        }
-
-        /*
-         * Completion markers.
-         */
-        timeline.completions
-          .forEach(
-            function (completion) {
-              if (
-                completion.time ===
-                  null ||
-                completion.time < 0 ||
-                completion.time >
-                  total
-              ) {
-                return;
-              }
-
-              var marker =
-                el(
-                  "div",
-                  "timeline-marker"
-                );
-
-              marker.style.left =
-                M.formatNumber(
-                  (
-                    completion.time /
-                    total
-                  ) * 100,
-                  3
-                ) + "%";
-
-              marker.setAttribute(
-                "data-task",
-                String(
-                  completion.taskId
-                )
-              );
-
-              marker.setAttribute(
-                "data-time",
-                String(
-                  completion.time
-                )
-              );
-
-              var c = completion;
-
-              marker.appendChild(
-                el(
-                  "span",
-                  "marker-flag",
-                  "T" + c.taskId
-                )
-              );
-
-              canvas.appendChild(marker);
-            }
-          );
+        });
 
         /*
          * Engine-recorded migration / steal / preemption events
@@ -843,58 +726,77 @@
       }
     );
 
-    var controls =
-      el(
-        "div",
-        "timeline-controls"
-      );
+    var completionRow = el("div", "timeline-row");
+    completionRow.appendChild(el("div", "timeline-label", "Completions"));
+    var canvas = el("div", "timeline-canvas");
+        /*
+         * Completion markers.
+         */
+        timeline.completions
+          .forEach(
+            function (completion) {
+              if (
+                completion.time ===
+                  null ||
+                completion.time < 0 ||
+                completion.time >
+                  total
+              ) {
+                return;
+              }
 
-    var replayButton =
-      el(
-        "button",
-        "btn-replay",
-        "Replay"
-      );
+              var marker =
+                el(
+                  "div",
+                  "timeline-marker"
+                );
 
-    replayButton.type =
-      "button";
+              marker.style.left =
+                M.formatNumber(
+                  (
+                    completion.time /
+                    total
+                  ) * 100,
+                  3
+                ) + "%";
 
-    controls.appendChild(
-      replayButton
-    );
+              marker.setAttribute(
+                "data-task",
+                String(
+                  completion.taskId
+                )
+              );
 
-    controls.appendChild(
-      el(
-        "span",
-        "panel-hint",
-        "Replay moves the viewer playhead across the authoritative execution result. It does not modify the recorded data."
-      )
-    );
+              marker.setAttribute(
+                "data-time",
+                String(
+                  completion.time
+                )
+              );
 
-    wrap.appendChild(
-      controls
-    );
+              var c = completion;
 
-    wrap.appendChild(
-      el(
-        "div",
-        "panel-hint",
-        "Busy/idle spans come from execution.per_core. Completion markers come from execution.completions. No task execution interval is fabricated."
-      )
-    );
+              marker.appendChild(
+                el(
+                  "span",
+                  "marker-flag",
+                  "T" + c.taskId
+                )
+              );
 
+              canvas.appendChild(marker);
+            }
+          );
+
+    completionRow.appendChild(canvas);
+    wrap.appendChild(completionRow);
+    wrap.appendChild(el("p", "panel-hint",
+      "Gantt bars span recorded CPU starts to completions or preemptions. The final lane marks task completion ticks."));
     var entry =
       registerTimeline(
         wrap,
         timeline
       );
-
-    replayButton.addEventListener(
-      "click",
-      function () {
-        replayPlay();
-      }
-    );
 
     /*
      * Populate event list from already-normalized timeline data.
@@ -1284,7 +1186,7 @@
         ) + "%";
 
       playheads[i].style.opacity =
-        entry.playing
+        (entry.playing || entry.currentTime > 0)
           ? "1"
           : "0";
     }
@@ -1323,6 +1225,11 @@
         "simulation-clock"
       );
 
+    var progress = percent;
+    var label = document.getElementById("replay-progress-label");
+    var bar = document.getElementById("replay-progress-bar");
+    if (label) label.textContent = Math.round(progress) + "%";
+    if (bar) bar.style.width = progress + "%";
     if (clock) {
       clock.textContent =
         "T=" +
@@ -1394,32 +1301,11 @@
               )
             );
 
-          var progress =
-            Math.min(
-              1,
-              elapsed /
-                duration
-            );
 
-          entry.currentTime =
-            startTime +
-            (
-              entry.timeline.totalTime -
-              startTime
-            ) *
-            progress *
-            (
-              entry.speed ||
-              1
-            );
-
-          if (
-            entry.currentTime >
-            entry.timeline.totalTime
-          ) {
-            entry.currentTime =
-              entry.timeline.totalTime;
-          }
+          entry.currentTime = Math.min(entry.timeline.totalTime,
+            startTime + elapsed * entry.timeline.totalTime / duration * entry.speed);
+          while (entry.eventCursor < entry.events.length && entry.events[entry.eventCursor].time <= entry.currentTime)
+            entry.eventCursor++;
 
           renderPlayhead(
             entry
@@ -1430,7 +1316,6 @@
           );
 
           if (
-            progress < 1 &&
             entry.currentTime <
               entry.timeline.totalTime
           ) {
@@ -2244,7 +2129,7 @@
         0
     ) {
       return emptyNote(
-        "No deadline information is available for this experiment.",
+        "This run has no assessed deadlines. A relative deadline of 0 leaves the task unconstrained.",
         "NO DEADLINES"
       );
     }
@@ -2369,29 +2254,22 @@
 
     if (
       analysis &&
-      analysis.utilization !==
+      analysis.valid && analysis.utilization !==
         null
     ) {
       details.push(
-        "utilization " +
-          M.formatNumber(
-            analysis.utilization,
-            4
-          )
+        "Periodic CPU demand " +
+          (100 * analysis.utilization).toFixed(3) + "%"
       );
     }
 
     if (
       analysis &&
-      analysis.bound !==
-        null
+      analysis.valid && analysis.bound > 0
     ) {
       details.push(
         "bound " +
-          M.formatNumber(
-            analysis.bound,
-            4
-          )
+          (100 * analysis.bound).toFixed(3) + "%"
       );
     }
 
@@ -2440,7 +2318,7 @@
       )
     );
 
-    wrap.appendChild(
+    if (analysis.gedf.valid !== null) wrap.appendChild(
       analysisCard(
         "Global EDF",
         analysis.gedf
@@ -2451,7 +2329,7 @@
       el(
         "div",
         "panel-hint",
-        "Analyzer results are displayed exactly as reported by the authoritative engine."
+        "Periodic model: U = sum(C/T), using the supplied CPU burst sum C and period T. A declared WCET above C requires a separate worst-case analysis. For independent preemptible CPU jobs with D = T, EDF tests U <= 1 on one core, RM uses n(2^(1/n) - 1), and G-EDF uses m - (m - 1) max(C/T) on m cores. Simulation measures one release per task and includes actual I/O waits."
       )
     );
 
@@ -2689,8 +2567,8 @@
       ],
       [
         "Quantum",
-        scheduling.quantum,
-        "time slice"
+        scheduling.quantum || scheduling.coreQuanta,
+        "ticks"
       ],
       [
         "Queue",
@@ -2727,7 +2605,8 @@
         scheduling.successfulEnqueues,
         "successful"
       ]
-    ].forEach(
+    ].filter(function (item) { if (item[0] === "Max Ready" || item[0] === "Enqueues") return scheduling.queueStatsRecorded;
+      return item[0] !== "Quantum" || scheduling.quantum > 0 || scheduling.coreQuanta; }).forEach(
       function (item) {
         grid.appendChild(
           kpi(
@@ -2776,7 +2655,7 @@
       kpi(
         "Migrations",
         migration.totals.migrations,
-        "total migrated tasks",
+        "recorded movements",
         migration.totals.migrations
           ? "info"
           : ""
@@ -2787,92 +2666,34 @@
       kpi(
         "Work Steals",
         migration.totals.steals,
-        "total stolen tasks",
+        "recorded queue pulls",
         migration.totals.steals
           ? "info"
           : ""
       )
     );
 
-    grid.appendChild(
-      kpi(
-        "MIGRATED Events",
-        migration.migratedEvents,
-        "event trace"
-      )
-    );
-
-    grid.appendChild(
-      kpi(
-        "STOLEN Events",
-        migration.stolenEvents,
-        "event trace"
-      )
-    );
-
-    wrap.appendChild(
-      grid
-    );
-
-    var total =
-      (
-        migration.totals.migrations ||
-        0
-      ) +
-      (
-        migration.totals.steals ||
-        0
-      );
-
-    if (
-      total === 0
-    ) {
-      wrap.appendChild(
-        emptyNote(
-          "No migrations or work stealing were recorded.",
-          "ZERO"
-        )
-      );
-
-      return wrap;
+    wrap.appendChild(grid);
+    if (migration.totals.migrations === 0 && migration.totals.steals === 0) {
+      wrap.appendChild(emptyNote("The recorded run contains zero transfers. Differences in core busy time measure utilization.", "ZERO"));
     }
-
-    var rows =
-      migration.perCore.map(
-        function (core) {
-          return [
-            "Core " +
-              value(core.core),
-            value(
-              core.migrations
-            ),
-            value(
-              core.steals
-            ),
-            (
-              core.migrations ||
-              0
-            ) +
-              (
-                core.steals ||
-                0
-              )
-          ];
-        }
-      );
-
-    wrap.appendChild(
-      table(
-        [
-          "Core",
-          "Migrations",
-          "Steals",
-          "Total"
-        ],
-        rows
-      )
-    );
-
+    var queueDescriptions = {
+      per_core: "Per-core ready queues. The balancer can transfer queued tasks, and idle cores can steal queued work.",
+      global: "Global ready queue. Free cores draw directly from the queue. A migration means a task resumed on a different core.",
+      shared: "Shared ready set. Free cores dispatch from the same ready set. A migration means a task resumed on a different core.",
+      single: "Single-core dispatch."
+    };
+    if (migration.queueMode && queueDescriptions[migration.queueMode]) {
+      wrap.appendChild(el("p", "panel-hint", queueDescriptions[migration.queueMode]));
+    }
+    if (migration.movements.length) {
+      wrap.appendChild(table(["Tick", "Event", "Task", "From core", "To core"],
+        migration.movements.map(function (e) { return [e.time, e.type, e.taskId, e.core, e.targetCore]; })));
+    }
+    wrap.appendChild(table(["Core", "Busy ticks", "Idle ticks", "Busy / elapsed", "Inbound migrations", "Inbound steals"],
+      migration.perCore.map(function (c) {
+        return [c.core, c.busy, c.idle, percent(c.utilization), c.migrations, c.steals];
+      })));
     return wrap;
   }
 
@@ -2885,14 +2706,14 @@
   function renderSummary(
     summary
   ) {
-    var tone =
-      summary.statusName ===
-      "good"
-        ? "overall-good"
-        : summary.statusName ===
-          "bad"
-          ? "overall-bad"
-          : "";
+    var observed = summary.allCompleted !== null && summary.statusName !== "skipped" &&
+      summary.statusName !== "failed";
+    var tone = observed && (!summary.allCompleted || summary.deadlineMissed > 0) ? "overall-bad" :
+      observed ? "overall-good" : "";
+    var status = observed ? tone === "overall-bad" ? "bad" : "good" : summary.statusName;
+    var statusLabel = observed
+      ? (summary.allCompleted ? (summary.deadlineMissed > 0 ? "DEADLINE MISSES" : "COMPLETE") : "INCOMPLETE")
+      : String(summary.statusName || "UNKNOWN").toUpperCase();
 
     var banner =
       el(
@@ -2911,18 +2732,13 @@
       el(
         "div",
         "summary-verdict",
-        summary.verdictLabel
+        observed ? (summary.allCompleted ? "All tasks completed" : "Execution incomplete") :
+          summary.verdictLabel
       )
     );
 
     head.appendChild(
-      badge(
-        String(
-          summary.statusName ||
-          "UNKNOWN"
-        ).toUpperCase(),
-        summary.statusName
-      )
+      badge(statusLabel, status)
     );
 
     if (
@@ -2943,7 +2759,8 @@
       el(
         "div",
         "an-reason",
-        "Analytical verdict and actual execution deadline results are kept separate."
+        summary.verdict === M.NA ? "Observed execution results for the supplied task releases" :
+          "Periodic CPU model verdict · " + summary.verdictLabel
       )
     );
 
@@ -3061,6 +2878,15 @@
     banner.appendChild(
       grid
     );
+    [
+      ["Work Steals", value(summary.steals)],
+      ["Capacity utilization (busy / core-ticks)", percent(summary.capacityUtilization)]
+    ].forEach(function (metric) {
+      grid.appendChild(el("div", "summary-item", [
+        el("div", "si-label", metric[0]),
+        el("div", "si-value", metric[1])
+      ]));
+    });
 
     var checksBox =
       el(
@@ -4518,673 +4344,61 @@
    * ---------------------------------------------------------------
    */
 
-  function barChart(
-    title,
-    rows,
-    format
-  ) {
-    var wrap =
-      el(
-        "div",
-        "chart"
-      );
-
-    wrap.appendChild(
-      el(
-        "div",
-        "chart-title",
-        title
-      )
-    );
-
-    var max =
-      0;
-
-    rows.forEach(function (row) {
-      var numeric =
-        row.value * 1;
-
-      if (
-        typeof numeric ===
-          "number" &&
-        isFinite(numeric) &&
-        numeric > max
-      ) {
-        max = numeric;
-      }
-    });
-
-    if (max <= 0) {
-      max = 1;
-    }
-
-    rows.forEach(function (row) {
-      var line =
-        el(
-          "div",
-          "chart-row"
-        );
-
-      line.appendChild(
-        el(
-          "span",
-          "chart-label",
-          row.label
-        )
-      );
-
-      var track =
-        el(
-          "div",
-          "chart-track"
-        );
-
-      var fill =
-        el(
-          "div",
-          "chart-fill"
-        );
-
-      var numeric =
-        row.value * 1;
-
-      fill.style.width =
-        M.formatNumber(
-          Math.max(
-            0,
-            Math.min(
-              100,
-              (
-                numeric /
-                max
-              ) * 100
-            )
-          ),
-          3
-        ) + "%";
-
-      track.appendChild(
-        fill
-      );
-
-      line.appendChild(
-        track
-      );
-
-      line.appendChild(
-        el(
-          "span",
-          "chart-value",
-          typeof format ===
-            "function"
-            ? format(
-                row.value
-              )
-            : value(row.value)
-        )
-      );
-
-      wrap.appendChild(
-        line
-      );
-    });
-
-    return wrap;
+  function percent(fraction) {
+    return typeof fraction === "number" ? (100 * fraction).toFixed(2) + "%" : M.NA;
   }
-
-  /*
-   * ---------------------------------------------------------------
-   * COMPARISON RESULT
-   * ---------------------------------------------------------------
-   */
 
   function renderComparison(model) {
-    var wrap =
-      el(
-        "div",
-        "comparison-results"
-      );
-
-    if (!model) {
-      wrap.appendChild(
-        emptyNote(
-          "No comparison has been executed.",
-          "NO COMPARISON RESULTS"
-        )
-      );
-
-      return wrap;
-    }
-
-    var rows =
-      model.rows || [];
-
-    var header =
-      el(
-        "div",
-        "comparison-meta"
-      );
-
-    header.appendChild(
-      el(
-        "span",
-        null,
-        "Every scheduler ran the SAME workload and SAME core configuration through the AHS-RTOS engine (independent API requests)."
-      )
-    );
-
-    header.appendChild(
-      el(
-        "span",
-        null,
-        "All values are measured results returned by the engine."
-      )
-    );
-
-    wrap.appendChild(
-      header
-    );
-
-    var evaluated =
-      rows.filter(function (row) {
-        return row.evaluable;
-      });
-
-    if (evaluated.length >= 1) {
-      var cards =
-        el(
-          "div",
-          "comparison-cards"
-        );
-
-      rows.forEach(
-        function (row) {
-          var card =
-            el(
-              "div",
-              "comparison-card" +
-                (
-                  row.error
-                    ? " error"
-                    : row.skipped
-                      ? " skipped"
-                      : model.winner ===
-                          row.scheduler &&
-                        !model.tie
-                        ? " winner"
-                        : ""
-                )
-            );
-
-          card.appendChild(
-            el(
-              "div",
-              "comparison-card-name",
-              (
-                row.mode ||
-                row.scheduler ||
-                M.NA
-              ) +
-                (
-                  row.schedulerResolved &&
-                  row.schedulerResolved !==
-                    row.mode
-                    ? " → " +
-                      row.schedulerResolved
-                    : ""
-                )
-            )
-          );
-
-          if (
-            row.error
-          ) {
-            card.appendChild(
-              el(
-                "div",
-                "comparison-card-note",
-                "Run failed: " +
-                  (
-                    row.message ||
-                    "API error."
-                  )
-              )
-            );
-          } else if (
-            row.skipped
-          ) {
-            card.appendChild(
-              el(
-                "div",
-                "comparison-card-note",
-                "Skipped: " +
-                  (
-                    row.reason ||
-                    "engine did not execute."
-                  )
-              )
-            );
-          } else {
-            card.appendChild(
-              kpi(
-                "Total Time",
-                value(
-                  row.totalTime
-                ),
-                "execution span",
-                model.winner ===
-                    row.scheduler &&
-                  !model.tie
-                  ? "good"
-                  : ""
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Capacity",
-                M.formatRatio(
-                  row.capacityUtilization,
-                  3
-                ),
-                "busy / capacity"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Completed",
-                value(row.completed) +
-                  " / " +
-                  value(
-                    row.taskCount
-                  ),
-                row.allCompleted ===
-                    true
-                  ? "all tasks"
-                  : "not all tasks",
-                row.allCompleted ===
-                    true
-                  ? "good"
-                  : "bad"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Deadline Misses",
-                value(
-                  row.deadlineMisses
-                ),
-                "of " +
-                  value(
-                    row.taskCount
-                  ) +
-                  " tasks",
-                (
-                  row.deadlineMisses ||
-                  0
-                ) > 0
-                  ? "bad"
-                  : "good"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Migrations",
-                value(
-                  row.migrations
-                ),
-                "overhead"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Steals",
-                value(row.steals),
-                "overhead"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Context Switches",
-                value(
-                  row.contextSwitches
-                ),
-                "overhead"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Preemptions",
-                value(
-                  row.preemptions
-                ),
-                "overhead"
-              )
-            );
-
-            card.appendChild(
-              kpi(
-                "Weighted Score",
-                M.formatNumber(
-                  row.score === null
-                    ? null
-                    : row.score,
-                  3
-                ),
-                "lower is better"
-              )
-            );
-          }
-
-          cards.appendChild(
-            card
-          );
-        }
-      );
-
-      wrap.appendChild(
-        cards
-      );
-
-      var charts =
-        el(
-          "div",
-          "comparison-charts"
-        );
-
-      charts.appendChild(
-        barChart(
-          "Total Execution Time",
-          evaluated.map(
-            function (row) {
-              return {
-                label:
-                  row.mode ||
-                  row.scheduler,
-                value: row.totalTime
-              };
-            }
-          ),
-          function (v) {
-            return M.formatNumber(
-              v,
-              3
-            );
-          }
-        )
-      );
-
-      charts.appendChild(
-        barChart(
-          "Capacity Utilization",
-          evaluated.map(
-            function (row) {
-              return {
-                label:
-                  row.mode ||
-                  row.scheduler,
-                value:
-                  row.capacityUtilization
-              };
-            }
-          ),
-          function (v) {
-            return M.formatRatio(
-              v,
-              3
-            );
-          }
-        )
-      );
-
-      charts.appendChild(
-        barChart(
-          "Deadline Misses",
-          evaluated.map(
-            function (row) {
-              return {
-                label:
-                  row.mode ||
-                  row.scheduler,
-                value:
-                  row.deadlineMisses
-              };
-            }
-          ),
-          function (v) {
-            return M.formatNumber(
-              v,
-              0
-            );
-          }
-        )
-      );
-
-      charts.appendChild(
-        barChart(
-          "Migrations",
-          evaluated.map(
-            function (row) {
-              return {
-                label:
-                  row.mode ||
-                  row.scheduler,
-                value:
-                  row.migrations
-              };
-            }
-          ),
-          function (v) {
-            return M.formatNumber(
-              v,
-              0
-            );
-          }
-        )
-      );
-
-      charts.appendChild(
-        barChart(
-          "Work Stealing",
-          evaluated.map(
-            function (row) {
-              return {
-                label:
-                  row.mode ||
-                  row.scheduler,
-                value:
-                  row.steals
-              };
-            }
-          ),
-          function (v) {
-            return M.formatNumber(
-              v,
-              0
-            );
-          }
-        )
-      );
-
-      charts.appendChild(
-        barChart(
-          "Completed Tasks",
-          evaluated.map(
-            function (row) {
-              return {
-                label:
-                  row.mode ||
-                  row.scheduler,
-                value:
-                  row.completed
-              };
-            }
-          ),
-          function (v) {
-            return M.formatNumber(
-              v,
-              0
-            );
-          }
-        )
-      );
-
-      wrap.appendChild(
-        charts
-      );
-    }
-
-    var banner =
-      el(
-        "div",
-        "recommendation" +
-          (
-            model.tie
-              ? " tie"
-              : model.winner
-                ? " resolved"
-                : ""
-          )
-      );
-
-    banner.appendChild(
-      el(
-        "span",
-        "recommendation-label",
-        model.tie
-          ? "RECOMMENDATION"
-          : model.winner
-            ? "BEST SCHEDULER"
-            : "RECOMMENDATION"
-      )
-    );
-
-    banner.appendChild(
-      el(
-        "strong",
-        "recommendation-value",
-        model.tie
-          ? "NO CLEAR WINNER"
-          : model.winner
-            ? M.schedulerLabel(
-                model.winner
-              )
-            : "NOT ENOUGH DATA"
-      )
-    );
-
-    var reasonBox =
-      el(
-        "ul",
-        "recommendation-reasons"
-      );
-
-    if (
-      model.reasons &&
-      model.reasons.length > 0
-    ) {
-      model.reasons.forEach(
-        function (reason) {
-          reasonBox.appendChild(
-            el(
-              "li",
-              null,
-              reason
-            )
-          );
-        }
-      );
-    } else {
-      reasonBox.appendChild(
-        el(
-          "li",
-          null,
-          model.tie
-            ? "Weights and the 2% tolerance did not separate the schedulers; a preference would be fabricated, so none is claimed."
-            : model.winner
-              ? "The winner is claimed only where engine-measured values support it."
-              : "At least two successful runs are required before a recommendation is produced."
-        )
-      );
-    }
-
-    banner.appendChild(
-      reasonBox
-    );
-
-    var weightsBox =
-      el(
-        "div",
-        "weights-box"
-      );
-
-    weightsBox.appendChild(
-      el(
-        "div",
-        "weights-title",
-        "EXPLICIT RANKING WEIGHTS"
-      )
-    );
-
-    var weightList =
-      el(
-        "ul",
-        "weights-list"
-      );
-
-    Object.keys(
-      model.weights || {}
-    ).forEach(
-      function (key) {
-        weightList.appendChild(
-          el(
-            "li",
-            null,
-            key +
-              ": " +
-              model.weights[key] +
-              " — " +
-              (
-                model.weightDescriptions &&
-                model.weightDescriptions[
-                  key
-                ]
-                  ? model.weightDescriptions[
-                      key
-                    ]
-                  : ""
-              )
-          )
-        );
+    var wrap = el("div", "comparison-results");
+    if (!model) return emptyNote("Awaiting engine runs.", "NO COMPARISON RESULTS");
+    wrap.appendChild(el("p", "panel-hint", model.source || "Same workload and core count for each policy."));
+    var rows = model.rows.map(function (r) {
+      var chosen = r.scheduler === model.selected;
+      var selection = el("span", chosen ? "policy-selected" : "policy-other", chosen ? "Selected" : "Alternative");
+      var name = M.schedulerLabel(r.scheduler);
+      if (r.evaluable && r.schedulerResolved &&
+          M.schedulerLabel(r.schedulerResolved).toLowerCase() !== name.toLowerCase()) {
+        name += " → " + M.schedulerLabel(r.schedulerResolved);
       }
-    );
-
-    weightsBox.appendChild(
-      weightList
-    );
-
-    banner.appendChild(
-      weightsBox
-    );
-
-    wrap.appendChild(
-      banner
-    );
-
+      if (r.quantum > 0 || r.coreQuanta) name += " (quantum " + (r.quantum || r.coreQuanta) + " ticks)";
+      if (!r.evaluable) return [name, selection, r.message || r.reason || "Unavailable"]
+        .concat(Array(13).fill(M.NA));
+      var theory = r.theory;
+      var test = theory ? theory.status + (theory.valid && theory.bound > 0
+        ? " (U " + percent(theory.utilization) + ", bound " + percent(theory.bound) + ")" : "") : "Simulation only";
+      return [name, selection, test, r.metCount + "/" + r.assessedDeadlines +
+        (r.assessedDeadlines ? " (" + percent(r.metCount / r.assessedDeadlines) + ")" : " (no deadlines)"),
+        r.totalTime, percent(r.capacityUtilization), r.completed + "/" + r.taskCount,
+        M.formatNumber(r.latency.turnaround, 2), M.formatNumber(r.latency.waiting, 2),
+        M.formatNumber(r.latency.response, 2), value(r.latency.maxResponse),
+        r.migrations, r.steals, r.contextSwitches, r.preemptions, r.key.join(", ")];
+    });
+    wrap.appendChild(table(["Policy", "Selection", "Periodic CPU model", "Deadlines met/assessed", "Elapsed ticks",
+      "CPU busy/capacity", "Completed", "Mean turnaround", "Mean ready wait", "Mean CPU response",
+      "Worst CPU response", "Migrations", "Steals", "CPU starts", "Preemptions", "Ranking key"], rows));
+    wrap.appendChild(el("strong", null, model.incomplete ? "Evaluation incomplete" :
+      model.automatic ? "Selected " + M.schedulerLabel(model.selected) :
+      model.tie ? "Measured tie" : model.winner ? "Highest ranked " + M.schedulerLabel(model.winner) :
+      "Insufficient results to rank"));
+    wrap.appendChild(el("p", null, model.reasons.join(" ")));
+    wrap.appendChild(el("p", "panel-hint", "Deadline success is met deadlines ÷ assessed deadlines. CPU utilization is busy core-ticks ÷ (cores × elapsed ticks). Periodic CPU demand is Σ(CPU phase ticks ÷ period) in units of one core. The bound is the analyzer’s limit in the same units."));
+    wrap.appendChild(el("p", "panel-hint", "Compare the ranking key from left to right, lower first: deadline misses, total turnaround, worst CPU response, total CPU response, elapsed ticks, CPU starts. With fixed CPU demand and core count, shorter elapsed time also means higher utilization when there is CPU work. Equal keys favor direct policies with applicable inputs, then adaptive, hybrid and baseline policies, then policies missing their ordering inputs. Policy IDs resolve remaining ties."));
+    wrap.appendChild(el("p", "panel-hint", "Turnaround = completion − arrival. Ready wait = turnaround − CPU ticks − I/O ticks. CPU response = first CPU start − arrival. Means divide by measured tasks. CPU response excludes tasks with no CPU phase."));
     return wrap;
   }
 
-  /*
-   * ---------------------------------------------------------------
-   * HISTORY
-   * ---------------------------------------------------------------
-   */
+  function renderLatency(latency) {
+    if (!latency.tasks.length) return emptyNote("The result has no per-task latency measurements.");
+    var wrap = el("div");
+    wrap.appendChild(table(["Task", "Completion", "Turnaround", "Ready wait", "First CPU", "CPU response"],
+      latency.tasks.map(function (tick) {
+        return [tick.task_id, tick.completion, tick.turnaround, tick.waiting,
+          value(tick.first_cpu_start), value(tick.response)];
+      })));
+    wrap.appendChild(el("p", "panel-hint",
+      "Values are in ticks. Ready wait excludes CPU service and I/O delay. CPU response includes any leading I/O."));
+    return wrap;
+  }
 
   function renderHistory(entries) {
     var wrap =
@@ -5315,6 +4529,135 @@
 
   /*
    * ---------------------------------------------------------------
+   * WORKLOAD TABLE
+   * ---------------------------------------------------------------
+   *
+   * Renders the inline workload task table with delete actions.
+   * Displays visual chips for CPU/I/O phases with colors.
+   */
+
+  function renderWorkloadTable(tasks, onDelete) {
+    var wrap =
+      el("div");
+
+    if (
+      !tasks ||
+      tasks.length === 0
+    ) {
+      wrap.appendChild(
+        emptyNote(
+          "No tasks defined. Use the form above to create your first task.",
+          "EMPTY WORKLOAD"
+        )
+      );
+
+      return wrap;
+    }
+
+    var rows =
+      tasks.map(
+        function (task, index) {
+          var phaseCell =
+            el(
+              "div",
+              "phase-chips"
+            );
+
+          (task.phases || [])
+            .forEach(
+              function (phase) {
+                var chip =
+                  el(
+                    "span",
+                    "phase-chip " +
+                      (
+                        phase.type === "CPU"
+                          ? "cpu"
+                          : phase.type === "IO"
+                            ? "io"
+                            : ""
+                      ),
+                    phase.type +
+                      ":" +
+                      value(
+                        phase.duration
+                      )
+                  );
+
+                phaseCell.appendChild(
+                  chip
+                );
+              }
+            );
+
+          var deleteBtn =
+            el(
+              "button",
+              "btn-danger btn-small",
+              "DELETE"
+            );
+
+          deleteBtn.type =
+            "button";
+
+          deleteBtn.setAttribute(
+            "data-index",
+            String(index)
+          );
+
+          if (
+            typeof onDelete ===
+            "function"
+          ) {
+            deleteBtn.addEventListener(
+              "click",
+              function () {
+                onDelete(index);
+              }
+            );
+          }
+
+          return [
+            "T" + value(task.id),
+            value(task.arrival),
+            value(task.deadline),
+            value(task.period),
+            value(task.priority),
+            phaseCell,
+            deleteBtn
+          ];
+        }
+      );
+
+    var tbl =
+      table(
+        [
+          "ID",
+          "Arrival",
+          "Deadline",
+          "Period",
+          "Priority",
+          "Phases",
+          ""
+        ],
+        rows
+      );
+
+    wrap.appendChild(tbl);
+
+    wrap.appendChild(
+      el(
+        "div",
+        "panel-hint",
+        "Each row represents a task definition. Phase chips show execution segments: CPU (blue) and I/O (purple)."
+      )
+    );
+
+    return wrap;
+  }
+
+  /*
+   * ---------------------------------------------------------------
    * PUBLIC API
    * ---------------------------------------------------------------
    */
@@ -5326,6 +4669,9 @@
 
     renderTasks:
       renderTasks,
+
+    renderWorkloadTable:
+      renderWorkloadTable,
 
     renderTimeline:
       renderTimeline,
@@ -5404,6 +4750,8 @@
 
     renderComparison:
       renderComparison,
+    renderLatency:
+      renderLatency,
 
     renderHistory:
       renderHistory,

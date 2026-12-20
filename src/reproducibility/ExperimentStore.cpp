@@ -1,7 +1,9 @@
+#include "../api/RequestMapper.h"
 #include "ExperimentStore.h"
 #include "ExperimentCanonical.h"
 #include "SoftwareIdentity.h"
 #include "../application/adapters/ResultAdapter.h"
+#include "../application/adapters/WorkloadAdapter.h"
 #include "../api/ApiJson.h"
 #include "../core/Task.h"
 #include "../workload/Workload.h"
@@ -147,19 +149,27 @@ bool ExperimentStore::store(const ahs::app::ExperimentRequest& request,
     return store(request, result, id, sw, error);
 }
 
-bool ExperimentStore::storeManifest(const ExperimentManifest& manifest,
+ExperimentStore::SaveStatus ExperimentStore::storeManifest(const ExperimentManifest& manifest,
                                     const std::string& requestJson,
                                     const std::string& resultJson,
                                     std::string& error) const {
-    std::string dir = pathFor(manifest.identity.experimentId);
-    if (!ensureDir(dir)) { error = "cannot create dir " + dir; return false; }
-    std::string manifestJson = manifest.toJson();
-    if (!writeFileAtomic(dir + "/manifest.json", manifestJson + "\n", error)) return false;
-    if (!writeFileAtomic(dir + "/request.json", requestJson + "\n", error)) return false;
-    if (!writeFileAtomic(dir + "/canonical.json", manifest.canonicalRequest + "\n", error)) return false;
-    if (!writeFileAtomic(dir + "/result.json", resultJson, error)) return false;
-    if (!writeFileAtomic(dir + "/software.json", manifest.software.canonicalString() + "\n", error)) return false;
-    return true;
+    const std::string dir = pathFor(manifest.identity.experimentId);
+    std::error_code ec;
+    if (!ensureDir(baseDir_)) {
+        error = "experiment storage directory is unavailable";
+        return SaveStatus::Failed;
+    }
+    if (!std::filesystem::create_directory(dir, ec)) {
+        if (!ec || ec == std::errc::file_exists) return SaveStatus::IdInUse;
+        error = ec.message();
+        return SaveStatus::Failed;
+    }
+    return writeFileAtomic(dir + "/request.json", requestJson + "\n", error) &&
+           writeFileAtomic(dir + "/canonical.json", manifest.canonicalRequest + "\n", error) &&
+           writeFileAtomic(dir + "/result.json", resultJson, error) &&
+           writeFileAtomic(dir + "/software.json", manifest.software.canonicalString() + "\n", error) &&
+           writeFileAtomic(dir + "/manifest.json", manifest.toJson() + "\n", error)
+        ? SaveStatus::Saved : SaveStatus::Failed;
 }
 
 std::vector<std::string> ExperimentStore::listIds() const {
@@ -174,6 +184,9 @@ std::vector<std::string> ExperimentStore::listIds() const {
         }
     } catch (...) {}
     return ids;
+}
+bool ExperimentStore::recordPathExists(const std::string& experimentId) const {
+    return std::filesystem::exists(std::filesystem::symlink_status(pathFor(experimentId)));
 }
 bool ExperimentStore::exists(const std::string& experimentId) const {
     return std::filesystem::exists(pathFor(experimentId) + "/manifest.json");
@@ -194,6 +207,10 @@ std::optional<ahs::app::ExperimentRequest> ExperimentStore::loadRequest(const st
     ahs::api::JsonParseError pe;
     if (!ahs::api::parseJson(*txt, root, pe)) return std::nullopt;
     if (!root.isObject()) return std::nullopt;
+    if (root.find("workload")) {
+        ahs::api::ApiError error;
+        return ahs::api::RequestMapper{}.map(root, error);
+    }
     ahs::app::ExperimentRequest req;
     if (auto* v = root.find("scheduler")) if (v->asString()) req.scheduler = *v->asString();
     if (auto* v = root.find("coreCount")) {
@@ -204,36 +221,6 @@ std::optional<ahs::app::ExperimentRequest> ExperimentStore::loadRequest(const st
     if (auto* v = root.find("quantum")) if (v->asInteger().has_value()) req.roundRobinQuantum = (int)*v->asInteger();
     if (auto* v = root.find("experimentName")) if (v->asString()) req.experimentName = *v->asString();
     if (auto* v = root.find("description")) if (v->asString()) req.description = *v->asString();
-    // Support both API format {"workload":{"file":..,"tasks":[...]}} and legacy {"workloadFile":..,"tasks":[..]}
-    if (auto* wl = root.find("workload")) if (wl->isObject()) {
-        if (auto* fv = wl->find("file")) if (fv->asString()) req.workload.file = *fv->asString();
-        if (auto* arr = wl->find("tasks")) if (arr->isArray()) {
-            for (auto& tj : *arr->asArray()) {
-            if (!tj.isObject()) continue;
-            ahs::app::TaskSpec ts;
-            if (auto* iv = tj.find("id")) if (iv->asInteger().has_value()) ts.id = (int)*iv->asInteger();
-            if (auto* iv = tj.find("arrival")) if (iv->asInteger().has_value()) ts.arrival = (int)*iv->asInteger();
-            if (auto* iv = tj.find("priority")) if (iv->asInteger().has_value()) ts.priority = (int)*iv->asInteger();
-            if (auto* iv = tj.find("deadline")) if (iv->asInteger().has_value()) ts.deadline = (int)*iv->asInteger();
-            if (auto* iv = tj.find("period")) if (iv->asInteger().has_value()) ts.period = (int)*iv->asInteger();
-            if (auto* iv = tj.find("wcet")) if (iv->asInteger().has_value()) ts.wcet = (int)*iv->asInteger();
-            if (auto* pa = tj.find("phases")) if (pa->isArray()) {
-                for (auto& pj : *pa->asArray()) {
-                    if (!pj.isObject()) continue;
-                    ahs::app::PhaseSpec ps;
-                    if (auto* tv = pj.find("type")) if (tv->asString()) {
-                        std::string t = *tv->asString();
-                        std::transform(t.begin(), t.end(), t.begin(), ::tolower);
-                        ps.type = (t=="cpu" ? PhaseType::CPU : PhaseType::IO);
-                    }
-                    if (auto* dv = pj.find("duration")) if (dv->asInteger().has_value()) ps.duration = (int)*dv->asInteger();
-                    ts.phases.push_back(ps);
-                }
-            }
-            req.workload.tasks.push_back(ts);
-            }
-        }
-    }
     // Fallback: legacy flat {"workloadFile":..,"tasks":[..]}
     if (req.workload.tasks.empty()) {
         if (auto* v = root.find("workloadFile")) if (v->asString()) req.workload.file = *v->asString();
@@ -334,21 +321,17 @@ bool ExperimentStore::isStale(const std::string& experimentId, std::string& deta
     auto& manifest = *manifestOpt;
     auto reqOpt = loadRequest(experimentId);
     if (!reqOpt.has_value()) { details = "request not found"; return true; }
-    // Reconstruct Workload from request to compute workloadHash exactly as identity did
-    Workload wl;
-    for (auto& ts : reqOpt->workload.tasks) {
-        Task task(ts.id, ts.arrival, ts.priority, ts.deadline, ts.period, ts.wcet);
-        for (auto& ph : ts.phases) {
-            task.addPhase(ph.type, ph.duration);
-        }
-        wl.addTask(task);
-    }
-    // Include file-based workload if present (hash of file path content would be needed, but we treat as not stale)
     std::string recomputed;
-    if (!wl.tasks().empty()) {
-        recomputed = ExperimentCanonical::hash(ExperimentCanonical::canonicalize(wl));
-    } else {
-        recomputed = ExperimentCanonical::workloadHash(*reqOpt);
+    try {
+        const auto loaded = ahs::app::WorkloadAdapter{}.resolve(reqOpt->workload);
+        if (loaded.failed) {
+            details = loaded.error.message;
+            return true;
+        }
+        recomputed = ExperimentCanonical::workloadHash(loaded.workload);
+    } catch (const std::exception& error) {
+        details = error.what();
+        return true;
     }
     if (recomputed != manifest.workloadHash) {
         details = "workload hash mismatch: stored " + manifest.workloadHash + " vs recomputed " + recomputed;

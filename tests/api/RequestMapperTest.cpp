@@ -111,9 +111,9 @@ TEST_F(RequestMapperTest, MapsFullReferenceRequest) {
 
 TEST_F(RequestMapperTest, AcceptsEverySupportedScheduler) {
     const char* schedulers[] = {
-        "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf",
-        "rm", "adaptive", "hybrid", "phase13", "phase14", "phase15",
-        "phase16", "phase17",
+        "fcfs", "sjf", "priority", "rr", "rr4", "edf",
+        "rm", "phase13", "phase14", "phase15",
+        "phase16", "phase17", "g-edf", "global-edf",
     };
     for (const char* scheduler : schedulers) {
         const std::string document =
@@ -306,6 +306,8 @@ TEST_F(RequestMapperTest, QuantumValidation) {
     mapError("{\"scheduler\":\"rr\",\"workload\":{},\"quantum\":1.5}",
              "invalid_quantum", "quantum");
     mapError("{\"scheduler\":\"phase17\",\"workload\":{},\"quantum\":5}",
+             "quantum_requires_round_robin", "quantum");
+    mapError("{\"scheduler\":\"rr4\",\"workload\":{},\"quantum\":5}",
              "quantum_requires_round_robin", "quantum");
 }
 

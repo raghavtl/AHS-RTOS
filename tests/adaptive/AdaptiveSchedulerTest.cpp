@@ -34,9 +34,10 @@ Workload makeWorkload(std::initializer_list<Task> tasks) {
 
 // Runs the full Phase-8 chain for a workload: classify, analyze (EDF + RM),
 // then recommend. All components are the real production implementations.
-SchedulingRecommendation recommendFor(const Workload& workload) {
+SchedulingRecommendation recommendFor(const Workload& workload,
+                                      std::size_t cores = 1) {
     WorkloadClassifier classifier;
-    const auto classification = classifier.classify(workload);
+    const auto classification = classifier.classify(workload, cores);
 
     SchedulabilityAnalyzer schedulability;
     const auto edf =
@@ -138,6 +139,18 @@ TEST(AdaptiveSchedulerTest, RealTimeEdfAppropriateRecommendEdf) {
 
     EXPECT_EQ(recommendation.scheduler, RecommendedScheduler::EDF);
     EXPECT_TRUE(recommendation.realTimeSafe);
+}
+
+TEST(AdaptiveSchedulerTest, SingleCoreBoundDoesNotGuaranteeMulticoreRun) {
+    auto workload = makeWorkload({
+        makeTask(1, 0, 10, 10, 0, {{PhaseType::CPU, 1}}),
+        makeTask(2, 0, 20, 20, 0, {{PhaseType::CPU, 1}}),
+    });
+    const auto recommendation = recommendFor(workload, 2);
+
+    EXPECT_EQ(recommendation.scheduler, RecommendedScheduler::RATE_MONOTONIC);
+    EXPECT_FALSE(recommendation.realTimeSafe);
+    EXPECT_NE(recommendation.reason.find("applies to one core"), std::string::npos);
 }
 
 TEST(AdaptiveSchedulerTest, RealTimeUnschedulableReported) {

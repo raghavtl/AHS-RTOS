@@ -36,16 +36,32 @@ def _grouped_means(rows: Sequence[Dict[str, str]],
                    x_key: str,
                    series_key: str,
                    metric: str) -> Dict[str, Dict[str, float]]:
-    """Map series -> {x value -> mean of metric} over valid rows."""
+    """Map series -> {x value -> mean of measured execution metrics}."""
+    eligible_rows = [
+        row for row in rows
+        if row.get("valid") == "True"
+        and row.get("skipped") != "True"
+        and row.get(x_key) not in ("", None)
+        and row.get(series_key) not in ("", None)
+    ]
     grouped = analysis.group_rows(
-        [row for row in rows if row.get("valid") == "True"],
-        (series_key, x_key))
+        eligible_rows, (series_key, x_key))
     result: Dict[str, Dict[str, float]] = {}
     for (series, x_value), group in grouped.items():
-        values = [dataset.numeric(row, metric) for row in group]
-        result.setdefault(series, {})[x_value] = \
-            sum(values) / float(len(values))
+        values = [
+            value for row in group
+            for value in [dataset.numeric_or_none(row, metric)]
+            if value is not None
+        ]
+        if values:
+            result.setdefault(series, {})[x_value] = \
+                sum(values) / float(len(values))
     return result
+
+
+def _x_sort_key(value: str):
+    numeric = dataset.numeric_or_none({"value": value}, "value")
+    return (0, numeric) if numeric is not None else (1, value)
 
 
 def _x_values(series: Dict[str, Dict[str, float]]) -> List[str]:
@@ -54,7 +70,7 @@ def _x_values(series: Dict[str, Dict[str, float]]) -> List[str]:
         for value in points:
             if value not in values:
                 values.append(value)
-    return sorted(values)
+    return sorted(values, key=_x_sort_key)
 
 
 def _export_data(path: str,
@@ -77,19 +93,32 @@ def _export_data(path: str,
 def _line_plot(rows: Sequence[Dict[str, str]], x_key: str,
                metric: str, series_key: str, title: str, x_label: str,
                y_label: str, outdir: str, name: str) -> str:
-    plt = _pyplot()
     series = _grouped_means(rows, x_key, series_key, metric)
     _export_data(os.path.join(outdir, name + ".csv"), series, x_label,
                  y_label)
+    if not series:
+        raise ValueError("no valid executed data for %s" % metric)
+
+    plt = _pyplot()
     figure, axis = plt.subplots(figsize=(8, 5))
+    x_values = _x_values(series)
+    numeric_x = all(
+        dataset.numeric_or_none({"value": value}, "value") is not None
+        for value in x_values
+    )
     for series_name, points in sorted(series.items()):
-        xs = [x for x in _x_values(series) if x in points]
+        xs = [x for x in x_values if x in points]
         ys = [points[x] for x in xs]
-        axis.plot(xs, ys, marker="o", label=series_name)
+        x_coordinates = [float(x) for x in xs] if numeric_x else xs
+        axis.plot(x_coordinates, ys, marker="o", label=series_name)
+    if numeric_x:
+        axis.set_xticks([float(value) for value in x_values])
+        axis.set_xticklabels(x_values)
     axis.set_title(title)
     axis.set_xlabel(x_label)
     axis.set_ylabel(y_label)
     axis.grid(True, linestyle=":")
+    axis.set_ylim(bottom=0)
     if series:
         axis.legend()
     path = os.path.join(outdir, name + ".png")
@@ -140,8 +169,13 @@ def utilization_sweep(rows: Sequence[Dict[str, str]], outdir: str) -> str:
 
 def missed_deadlines_bar(rows: Sequence[Dict[str, str]], outdir: str) -> str:
     """Mean missed deadlines per scheduler (aggregated bar chart)."""
+    aggregates = [
+        entry for entry in analysis.aggregate(rows, ("scheduler",))
+        if entry["missed_deadlines"] != ""
+    ]
+    if not aggregates:
+        raise ValueError("no valid executed data for missed deadlines")
     plt = _pyplot()
-    aggregates = analysis.aggregate(rows, ("scheduler",))
     _export_data(os.path.join(outdir, "missed_deadlines.csv"),
                  {entry["scheduler"]: {"all": float(entry["missed_deadlines"])}
                   for entry in aggregates}, "scheduler", "mean missed")
@@ -153,6 +187,7 @@ def missed_deadlines_bar(rows: Sequence[Dict[str, str]], outdir: str) -> str:
     axis.set_xlabel("Scheduler")
     axis.set_ylabel("Mean missed deadlines")
     axis.grid(True, axis="y", linestyle=":")
+    axis.set_ylim(bottom=0)
     path = os.path.join(outdir, "missed_deadlines_bar.png")
     figure.tight_layout()
     figure.savefig(path)
@@ -163,8 +198,14 @@ def missed_deadlines_bar(rows: Sequence[Dict[str, str]], outdir: str) -> str:
 def migrations_steals_bar(rows: Sequence[Dict[str, str]],
                           outdir: str) -> str:
     """Mean migrations and steals per scheduler/mode (grouped bars)."""
+    aggregates = [
+        entry for entry in analysis.aggregate(rows, ("scheduler",))
+        if entry["total_migrations"] != ""
+        and entry["total_steals"] != ""
+    ]
+    if not aggregates:
+        raise ValueError("no valid executed data for migration telemetry")
     plt = _pyplot()
-    aggregates = analysis.aggregate(rows, ("scheduler",))
     _export_data(os.path.join(outdir, "migrations_steals.csv"),
                  {entry["scheduler"]: {"migrations":
                                        float(entry["total_migrations"]),
@@ -186,6 +227,7 @@ def migrations_steals_bar(rows: Sequence[Dict[str, str]],
     axis.set_ylabel("Mean count")
     axis.legend()
     axis.grid(True, axis="y", linestyle=":")
+    axis.set_ylim(bottom=0)
     path = os.path.join(outdir, "migrations_steals_bar.png")
     figure.tight_layout()
     figure.savefig(path)
@@ -199,7 +241,12 @@ def workload_class_comparison(rows: Sequence[Dict[str, str]],
     plt = _pyplot()
     if not any("workload_class" in row for row in rows):
         raise ValueError("rows have no workload_class column")
-    aggregates = analysis.aggregate(rows, ("workload_class",))
+    aggregates = [
+        entry for entry in analysis.aggregate(rows, ("workload_class",))
+        if entry["missed_deadlines"] != ""
+    ]
+    if not aggregates:
+        raise ValueError("no valid executed data for workload classes")
     figure, axis = plt.subplots(figsize=(8, 5))
     labels = [entry["workload_class"] for entry in aggregates]
     values = [float(entry["missed_deadlines"]) for entry in aggregates]
@@ -207,6 +254,7 @@ def workload_class_comparison(rows: Sequence[Dict[str, str]],
     axis.set_title("Mean missed deadlines by workload class")
     axis.set_xlabel("Workload class")
     axis.set_ylabel("Mean missed deadlines")
+    axis.set_ylim(bottom=0)
     path = os.path.join(outdir, "workload_class_comparison.png")
     figure.tight_layout()
     figure.savefig(path)

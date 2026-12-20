@@ -66,7 +66,7 @@ public:
 
     /*
      * Binds the configured address, starts listening, and launches the
-     * accept loop on an internal thread. Returns false (with `error`)
+     * internal HTTP worker pool. Returns false (with `error`)
      * when the socket cannot be created or bound; the server is then not
      * running and may be retried.
      */
@@ -79,9 +79,8 @@ public:
 
     /*
      * Stops the server: unblocks the accept loop and any in-flight
-     * receive, joins the accept thread, and closes the listening socket.
-     * Idempotent; safe to call from any thread other than the accept
-     * loop thread itself.
+     * receive, joins the workers, and closes the listening socket.
+     * Call from the owning thread, outside the request handler.
      */
     void stop();
 

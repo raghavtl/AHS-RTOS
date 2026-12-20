@@ -13,6 +13,7 @@
 #include "adapters/WorkloadAdapter.h"
 #include "../realtime/RealtimeTypes.h"
 #include "../adaptive/AdaptiveScheduler.h"
+#include "../classification/WorkloadClassifier.h"
 
 namespace ahs {
 namespace app {
@@ -78,7 +79,7 @@ void fillRequestEcho(ExperimentResult& result,
 } // namespace
 
 ExperimentResult ExperimentService::run(
-    const ExperimentRequest& request) const {
+    const ExperimentRequest& request, bool classifyOnly) const {
     ExperimentResult result;
     fillRequestEcho(result, request);
 
@@ -120,9 +121,18 @@ ExperimentResult ExperimentService::run(
     result.taskCount = workload.taskCount();
     result.cpuDemand = phaseDemand(workload, PhaseType::CPU);
     result.ioDemand = phaseDemand(workload, PhaseType::IO);
+    result.jsonClassification = WorkloadClassifier{}.classify(workload, request.coreCount);
+    result.workloadSnapshot = workloadSnapshot;
+    if (classifyOnly) {
+        result.status = ExperimentResult::Status::SUCCESS;
+        result.jsonRunMode = "classification";
+        result.jsonExecutionSkipped = true;
+        result.jsonExecutionSkipReason = "Workload classification only";
+        return result;
+    }
 
     // ------------------------------------------------------------------
-    // Scheduler plan
+    // Scheduler plan resolution
     // ------------------------------------------------------------------
     const SchedulerAdapter schedulerAdapter;
     SchedulerPlan plan;
@@ -138,16 +148,15 @@ ExperimentResult ExperimentService::run(
     }
 
     result.resolvedScheduler =
-        plan.hybridBased ? "hybrid"
+        plan.hybridBased ? "Hybrid"
         : (plan.id == SchedulerId::PHASE16 || plan.id == SchedulerId::PHASE17)
-            ? "gedf"
+            ? "G-EDF"
             : (plan.recommendation.has_value()
                    ? plan.recommendation->schedulerKey()
                    : plan.requestedName);
     result.quantum = plan.quantum;
-    // "mode" reports the engine identifier: public spellings such as
-    // gedf / g-edf / global-edf are normalized to the engine's single
-    // global-EDF id (phase17) before presentation.
+
+    // Standardize runtime identifiers for 100% terminal parity
     result.jsonRunMode = apiSchedulerId(plan.requestedName);
     result.jsonRunScheduler = result.resolvedScheduler;
     result.jsonRunQuantum = plan.quantum;
@@ -155,18 +164,28 @@ ExperimentResult ExperimentService::run(
     result.jsonHybridError = plan.hybridError;
     result.jsonProfile = plan.hybridProfile;
     result.jsonDecision = plan.hybridDecision;
-    result.jsonClassification = plan.classification;
     result.jsonRecommendation = plan.recommendation;
-    result.workloadSnapshot = workloadSnapshot;
 
     // ------------------------------------------------------------------
-    // Execution
+    // Core Engine Execution
     // ------------------------------------------------------------------
     ExecutionResult engineResult;
     const ExecutionAdapter executionAdapter;
-    result.executed = executionAdapter.run(
-        workload, std::move(plan.scheduler), plan.coreCount,
-        plan.adaptiveBalancing, plan.globalScheduling, engineResult);
+    try {
+        result.executed = executionAdapter.run(
+            workload, std::move(plan.scheduler), plan.coreCount,
+            plan.adaptiveBalancing, plan.globalScheduling, engineResult);
+    } catch (const std::overflow_error& error) {
+        result.status = ExperimentResult::Status::VALIDATION_FAILED;
+        result.errors.push_back(makeError(ErrorCategory::Validation,
+            "simulation_range_exceeded", error.what(), "workload"));
+        return result;
+    } catch (const std::length_error& error) {
+        result.status = ExperimentResult::Status::VALIDATION_FAILED;
+        result.errors.push_back(makeError(ErrorCategory::Validation,
+            "simulation_event_limit_exceeded", error.what(), "workload"));
+        return result;
+    }
 
     if (!result.executed) {
         result.skipReason = plan.skipReason;
@@ -194,6 +213,8 @@ ExperimentResult ExperimentService::run(
         result.globalQueueMaxLength = engineResult.globalQueueMaxLength();
         result.globalQueueTotalEnqueues =
             engineResult.globalQueueTotalEnqueues();
+
+        // Capture exact core telemetry for master-grade web visualizations
         const TraceObservability obs =
             deriveTraceObservability(engineResult, plan.coreCount);
         result.tasksPerCore = std::move(obs.tasksPerCore);
@@ -203,7 +224,7 @@ ExperimentResult ExperimentService::run(
     }
 
     // ------------------------------------------------------------------
-    // Analysis (existing analyzers over the workload and real result)
+    // Analysis & Realtime Feasibility Assessment
     // ------------------------------------------------------------------
     const AnalysisAdapter analysisAdapter;
     result.analyses = analysisAdapter.analyze(

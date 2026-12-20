@@ -1,0 +1,108 @@
+{
+  "taskColumns": ["id", "arrival", "relativeDeadline", "period", "priority", "phases"],
+  "sliceColumns": ["core", "task", "start", "end"],
+  "scenarios": [
+    {
+      "name": "Urgent alarm interrupts background work", "winner": "edf", "cores": 1, "quantum": 2,
+      "tasks": [[1,0,20,4,0,"CPU:6"],[2,1,1,20,5,"CPU:1"]],
+      "slices": [[0,1,0,1],[0,2,1,2],[0,1,2,7]], "completions": {"1":7,"2":2}
+    },
+    {
+      "name": "Sampling period outranks an already infeasible deadline", "winner": "rm", "cores": 1, "quantum": 2,
+      "tasks": [[1,0,2,20,0,"CPU:5"],[2,1,3,3,0,"CPU:1"]],
+      "slices": [[0,1,0,1],[0,2,1,2],[0,1,2,6]], "completions": {"1":6,"2":2}
+    },
+    {
+      "name": "Short telemetry burst runs before bulk processing", "winner": "sjf", "cores": 1, "quantum": 3,
+      "tasks": [[1,0,0,0,0,"CPU:5"],[2,0,0,0,0,"CPU:1"]],
+      "slices": [[0,2,0,1],[0,1,1,6]], "completions": {"1":6,"2":1}
+    },
+    {
+      "name": "Interactive request during background CPU work", "winner": "rr", "cores": 1, "quantum": 2,
+      "tasks": [[1,0,0,0,0,"CPU:8"],[2,1,0,0,0,"CPU:1"]],
+      "slices": [[0,1,0,2],[0,2,2,3],[0,1,3,5],[0,1,5,7],[0,1,7,9]], "completions": {"1":9,"2":3}
+    },
+    {
+      "name": "Short I/O kickoff overlaps a mixed telemetry workload", "winner": "sjf", "cores": 1, "quantum": 2,
+      "tasks": [[1,0,0,0,5,"CPU:6"],[2,0,0,0,1,"CPU:1,IO:6,CPU:1"],[3,0,0,0,1,"CPU:4"]],
+      "slices": [[0,2,0,1],[0,3,1,5],[0,1,5,11],[0,2,11,12]], "completions": {"1":11,"2":12,"3":5}
+    },
+    {
+      "name": "Four-tick slice reaches the same response with fewer CPU starts", "winner": "rr4", "cores": 1, "quantum": 2,
+      "tasks": [[1,0,0,0,0,"CPU:8"],[2,3,0,0,0,"CPU:1"]],
+      "slices": [[0,1,0,4],[0,2,4,5],[0,1,5,9]], "completions": {"1":9,"2":5}
+    },
+    {
+      "name": "Equivalent CPU-only schedules invoke the tie rule", "winner": "fcfs", "cores": 1, "quantum": 3, "tie": true,
+      "tasks": [[1,0,0,0,0,"CPU:1"],[2,0,0,0,0,"CPU:3"]],
+      "slices": [[0,1,0,1],[0,2,1,4]], "completions": {"1":1,"2":4}
+    },
+    {
+      "name": "Urgent job displaces the lowest-ranked job on two cores", "winner": "edf", "cores": 2, "quantum": 2,
+      "tasks": [[1,0,12,12,0,"CPU:8"],[2,0,20,20,0,"CPU:8"],[3,1,2,2,0,"CPU:1"]],
+      "slices": [[1,2,0,1],[1,3,1,2],[0,1,0,8],[1,2,2,9]], "completions": {"1":8,"2":9,"3":2}
+    },
+    {
+      "name": "Balanced Hybrid steals queued work from a busy owner", "policy": "balanced-hybrid", "cores": 2,
+      "tasks": [[1,0,0,0,0,"CPU:4"],[3,1,0,0,0,"CPU:8"]],
+      "slices": [[1,1,0,4],[0,3,1,9]], "completions": {"1":4,"3":9},
+      "movements": [["STOLEN",1,3,1,0]]
+    },
+    {
+      "name": "Balanced Hybrid redistributes an overloaded ready queue", "policy": "balanced-hybrid", "cores": 4,
+      "tasks": [[4,0,60,60,1,"CPU:10"],[8,0,60,60,1,"CPU:10"],[12,0,60,60,1,"CPU:10"]],
+      "slices": [[0,12,0,10],[1,4,0,10],[2,8,0,10]], "completions": {"4":10,"8":10,"12":10},
+      "movements": [["MIGRATED",0,4,0,1],["MIGRATED",0,8,0,2]]
+    },
+    {
+      "name": "Overlapping leading, trailing and I/O-only phases", "policy": "fcfs", "cores": 2,
+      "tasks": [[1,3,9,0,1,"IO:2,CPU:3,IO:2"],[2,5,0,0,2,"IO:4"]],
+      "slices": [[0,1,5,8]], "completions": {"1":10,"2":9}
+    },
+    {
+      "name": "Supplied EDF workload", "adaptive": "edf", "winner": "sjf", "cores": 2, "quantum": 2,
+      "cpuModel": {"mix":"CPU_BOUND","utilization":0.9377777778,"rm":"NOT_PROVEN","edf":"SCHEDULABLE"},
+      "tasks": [[1,0,20,20,1,"CPU:4,IO:2,CPU:2"],[2,0,18,18,2,"CPU:3,IO:1,CPU:2"],[3,1,25,25,3,"CPU:2,IO:2,CPU:2"],[4,2,30,30,4,"CPU:5,IO:1,CPU:1"]],
+      "slices": [[0,2,0,3],[1,1,0,4],[0,3,3,5],[1,2,4,6],[0,4,5,10],[1,1,6,8],[1,3,8,10],[0,4,11,12]],
+      "completions": {"1":8,"2":6,"3":10,"4":12}
+    },
+    {
+      "name": "Supplied RM workload", "adaptive": "rm", "winner": "priority", "cores": 2, "quantum": 2, "tie": true,
+      "cpuModel": {"mix":"CPU_BOUND","utilization":0.6133333333,"rm":"SCHEDULABLE","edf":"SCHEDULABLE"},
+      "tasks": [[1,0,10,10,1,"CPU:2,IO:1,CPU:1"],[2,0,15,15,2,"CPU:1,IO:1,CPU:1"],[3,0,20,20,3,"CPU:1,IO:1,CPU:1"],[4,0,25,25,4,"CPU:1,IO:1,CPU:1"]],
+      "slices": [[0,4,0,1],[1,3,0,1],[0,2,1,2],[1,1,1,3],[0,4,2,3],[0,3,3,4],[1,2,3,4],[0,1,4,5]],
+      "completions": {"1":5,"2":4,"3":4,"4":3}
+    },
+    {
+      "name": "Supplied FCFS workload", "adaptive": "fcfs", "winner": "fcfs", "cores": 2, "quantum": 2, "tie": true,
+      "tasks": [[1,0,0,0,1,"CPU:8"],[2,1,0,0,1,"CPU:6"],[3,2,0,0,1,"CPU:5"],[4,3,0,0,1,"CPU:4"]],
+      "slices": [[0,1,0,8],[1,2,1,7],[1,3,7,12],[0,4,8,12]],
+      "completions": {"1":8,"2":7,"3":12,"4":12}
+    },
+    {
+      "name": "Supplied SJF workload", "adaptive": "sjf", "winner": "fcfs", "cores": 2, "quantum": 2, "tie": true,
+      "tasks": [[1,0,0,0,1,"CPU:1,IO:6"],[2,1,0,0,1,"CPU:2,IO:7"],[3,2,0,0,1,"CPU:1,IO:8"],[4,3,0,0,1,"CPU:2,IO:7"]],
+      "slices": [[0,1,0,1],[0,2,1,3],[1,3,2,3],[0,4,3,5]],
+      "completions": {"1":7,"2":10,"3":11,"4":12}
+    },
+    {
+      "name": "Supplied Priority workload", "adaptive": "priority", "winner": "fcfs", "cores": 2, "quantum": 2, "tie": true,
+      "tasks": [[1,0,0,0,10,"CPU:3,IO:2"],[2,0,0,0,20,"CPU:3,IO:2"],[3,1,0,0,30,"CPU:2,IO:2"],[4,1,0,0,40,"CPU:2,IO:2"]],
+      "slices": [[0,1,0,3],[1,2,0,3],[0,3,3,5],[1,4,3,5]],
+      "completions": {"1":5,"2":5,"3":7,"4":7}
+    },
+    {
+      "name": "Supplied Round Robin workload", "adaptive": "rr", "winner": "sjf", "cores": 2, "quantum": 2,
+      "tasks": [[1,0,0,0,1,"CPU:3,IO:3,CPU:2"],[2,0,0,0,1,"CPU:2,IO:2,CPU:2"],[3,1,0,0,1,"CPU:3,IO:2,CPU:2"],[4,1,0,0,1,"CPU:2,IO:3,CPU:2"]],
+      "slices": [[0,2,0,2],[1,1,0,3],[0,4,2,4],[1,3,3,6],[0,2,4,6],[0,1,6,8],[1,4,7,9],[0,3,8,10]],
+      "completions": {"1":8,"2":6,"3":10,"4":9}
+    },
+    {
+      "name": "Supplied four-core G-EDF workload", "policy": "gedf", "cores": 4,
+      "cpuModel": {"mix":"CPU_BOUND","utilization":0.9377777778,"rm":"NOT_PROVEN","edf":"SCHEDULABLE","gedf":"SCHEDULABLE"},
+      "tasks": [[1,0,20,20,1,"CPU:4,IO:2,CPU:2"],[2,0,18,18,2,"CPU:3,IO:1,CPU:2"],[3,1,25,25,3,"CPU:2,IO:2,CPU:2"],[4,2,30,30,4,"CPU:5,IO:1,CPU:1"]],
+      "slices": [[0,2,0,3],[1,1,0,4],[2,3,1,3],[3,4,2,7],[0,2,4,6],[1,3,5,7],[0,1,6,8],[0,4,8,9]],
+      "completions": {"1":8,"2":6,"3":7,"4":9}
+    }
+  ]
+}

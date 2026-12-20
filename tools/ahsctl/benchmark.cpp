@@ -510,7 +510,7 @@ int cmdProfilesRemote(const Config& cfg) {
 
 int cmdRunRemote(const BenchmarkArgs& args, const Config& cfg) {
     std::string jsonBody = buildBenchmarkJson(args, cfg);
-    if (jsonBody=="{}" || jsonBody=="null") jsonBody="{\"profiles\":[\"balanced\"],\"schedulers\":[\"fcfs\",\"edf\",\"gedf\"],\"cores\":[1,2],\"seeds\":[42]}";
+    if (jsonBody=="{}" || jsonBody=="null") jsonBody="{\"profiles\":[\"balanced\"],\"schedulers\":[\"fcfs\",\"edf\",\"rm\"],\"cores\":[1,2],\"seeds\":[42]}";
     std::cout << ctl::term::banner("BENCHMARK RUN (API)") << std::endl;
     std::cout << "POST /benchmarks via " << cfg.host << ":" << cfg.port << std::endl;
     std::cout << "Request: " << jsonBody.substr(0,200) << (jsonBody.size()>200?"...":"") << std::endl;
@@ -1078,12 +1078,12 @@ std::string benchmarkUsage() {
     for (auto& p: allProfiles()) {
         out << "  " << std::left << std::setw(22) << p.id << p.displayName << " - " << p.description << "\n";
     }
-    out << "\nSchedulers: fcfs, sjf, priority, rr, edf, rm, gedf (G-EDF), hybrid, adaptive, lowestid\n";
+    out << "\nSchedulers: fcfs, sjf, priority, rr, rr4, edf, rm\n";
     out << "Cores: 1,2,4 (and up to 64 where supported)\n";
     out << "\nExamples:\n";
     out << "  ahsctl benchmark profiles\n";
     out << "  ahsctl benchmark generate --profile cpu-bound --tasks 8 --seed 42 --output workloads/cpu.txt\n";
-    out << "  ahsctl benchmark run --profile balanced --schedulers edf,rm,gedf --cores 1,2,4 --seeds 42,43 --reps 2 --tasks 6 --output ./benchmark_results\n";
+    out << "  ahsctl benchmark run --profile balanced --schedulers edf,rm,fcfs,sjf,priority,rr,rr4 --cores 1,2,4 --seeds 42,43 --reps 2 --tasks 6 --output ./benchmark_results\n";
     out << "  ahsctl benchmark report --input ./benchmark_results/BM-*\n";
     out << "  ahsctl benchmark replay --profile balanced --scheduler edf --cores 2 --seed 42\n";
     return out.str();

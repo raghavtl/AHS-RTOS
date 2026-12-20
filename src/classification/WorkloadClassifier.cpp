@@ -1,6 +1,7 @@
 #include "WorkloadClassifier.h"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -76,9 +77,10 @@ ComputeMix WorkloadClassifier::computeMixFor(
 }
 
 WorkloadClassification WorkloadClassifier::classify(
-    const Workload& workload) const {
+    const Workload& workload, std::size_t cores) const {
     WorkloadClassification result;
     result.taskCount = workload.taskCount();
+    result.coreCount = cores;
 
     if (workload.empty()) {
         result.valid = true;
@@ -106,7 +108,10 @@ WorkloadClassification WorkloadClassifier::classify(
     for (const auto& task : workload) {
         TaskClassification tc;
         tc.taskId = task.getId();
+        tc.arrival = task.getArrivalTime();
         tc.priority = task.getPriority();
+        tc.period = task.getPeriod();
+        tc.deadline = task.getDeadline();
         tc.cpuExecution = cpuExecutionRequirement(task);
         tc.ioExecution = ioExecutionRequirement(task);
         for (const Phase& phase : task.getPhases()) {
@@ -145,8 +150,13 @@ WorkloadClassification WorkloadClassifier::classify(
     bool allPrioritiesEqual = true;
     bool seenFirstTask = false;
     int firstPriority = 0;
+    std::set<int> releases;
 
     for (const TaskClassification& tc : result.tasks) {
+        releases.insert(tc.arrival);
+        result.deadlineCount += tc.hasDeadline;
+        result.periodicCount += tc.hasPeriod;
+        result.periodicDeadlineCount += tc.periodicRealTime;
         result.totalCpuExecution += tc.cpuExecution;
         result.totalIoExecution += tc.ioExecution;
         result.totalCpuPhaseCount += tc.cpuPhaseCount;
@@ -181,6 +191,9 @@ WorkloadClassification WorkloadClassifier::classify(
         }
     }
 
+    result.releaseTimes = releases.size();
+    result.firstArrival = *releases.begin();
+    result.lastArrival = *releases.rbegin();
     result.allRealTime = allRealTime;
     result.allPeriodicRealTime = allPeriodicRealTime;
     result.prioritiesDistinct = result.taskCount >= 2 && !allPrioritiesEqual;

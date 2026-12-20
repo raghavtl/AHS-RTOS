@@ -15,8 +15,8 @@
  *   - render concise operator-level diagnostics from the authoritative
  *     Phase 18 JSON document (per-core metrics, queue statistics, recorded
  *     trace events, replay of the recorded sequence);
- *   - compare schedulers deterministically with the SAME weighted
- *     scoring the dashboard uses (presentation-level aggregation of
+ *   - compare schedulers using the same lexicographic ranking as the
+ *     dashboard (presentation-level aggregation of
  *     authoritative results only).
  *
  * The engine executes synchronously as a batch; there is no live RUNNING
@@ -128,7 +128,15 @@ public:
     // GET /health
     HttpResult getHealth() { return roundTrip("GET", "/health", ""); }
 
+    HttpResult classifyWorkload(const std::string& jsonBody) {
+        return roundTrip("POST", "/workloads/classify", jsonBody);
+    }
+
     // POST /experiments with a JSON body
+    HttpResult compareRun(const std::string& jsonBody) {
+        return roundTrip("POST", "/comparisons/run", jsonBody);
+    }
+
     HttpResult postExperiment(const std::string& jsonBody) {
         return roundTrip("POST", "/experiments", jsonBody);
     }
@@ -271,7 +279,7 @@ struct TaskSpec {
 };
 
 struct StagedRequest {
-    std::string scheduler = "phase17";
+    std::string scheduler = "edf";
     long long cores = 2;
     long long quantum = 0;  // only meaningful for "rr"
     std::string experimentName;
@@ -484,13 +492,16 @@ std::string canonicalSchedulerId(const std::string& scheduler) {
 bool resultMatchesRequest(const StagedRequest& request,
                           const ahs::api::JsonValue& result) {
     const std::string resultScheduler =
-        canonicalSchedulerId(stringOf(at(result, {"scheduler"})));
+        canonicalSchedulerId(stringOf(at(result, {"mode"}), stringOf(at(result, {"scheduler"}))));
     const std::string requestedScheduler =
         canonicalSchedulerId(request.scheduler);
     const long long resultCores = intOf(at(result, {"core_count"}), -1);
     if (resultScheduler != requestedScheduler || resultCores != request.cores) {
         return false;
     }
+
+    if (requestedScheduler == "rr" && intOf(at(result, {"quantum"})) !=
+        (request.quantum > 0 ? request.quantum : 2)) return false;
 
     const ahs::api::JsonValue* workload = at(result, {"workload"});
     const ahs::api::JsonValue* resultTasks =
@@ -750,8 +761,8 @@ int printUsage() {
         << "      --phases cpu:X,io:Y,...  or  --cpu X --io Y\n"
         << "  task list                    list staged tasks\n"
         << "  task clear                   remove all staged tasks\n"
-        << "  workload classify            engine WorkloadClassifier result\n"
-        << "  scheduler analyze            EDF / Rate Monotonic / G-EDF + recommendation\n"
+        << "  workload classify [--cores N] engine workload profile\n"
+        << "  scheduler analyze [--cores N] engine runs + measured ranking\n"
         << "  scheduler list               print the supported scheduler names\n"
         << "  experiment run <options>     run the staged request (POST)\n"
         << "      [--scheduler S] [--cores N] [--name N] [--quantum Q]\n"
@@ -762,9 +773,9 @@ int printUsage() {
         << "  trace [--tail N]             recorded engine events (operator form)\n"
         << "  trace task <task-id>         events of one task\n"
         << "  replay [--step T]            deterministic replay of the recorded trace\n"
-        << "  compare --schedulers a,b,c   same workload across schedulers\n"
+        << "  compare [--schedulers a,b,c] same workload; defaults to all public schedulers\n"
         << "      [--cores N]\n"
-        << "  report [--compare a,b,c]     master terminal demonstration of\n"
+        << "  report [--compare a,b,c]     master terminal demonstration (defaults to all)\n"
         << "      [--cores N]              the recorded experiment\n"
         << "  version                      show software/build identity (Phase 24)\n"
         << "  experiment list              list stored experiments (Phase 24)\n"
@@ -889,7 +900,7 @@ void printExperimentSummary(const ahs::api::JsonValue& doc) {
     line();
     std::cout << "Experiment : " << (experimentId.empty() ? "-" : experimentId)
               << std::endl;
-    std::cout << "Scheduler  : " << (scheduler.empty() ? "-" : scheduler)
+    std::cout << "Scheduler  : " << (scheduler.empty() ? "-" : ctl::schedulerDisplayName(scheduler))
               << std::endl;
     std::cout << "Cores      : " << cores << std::endl;
     std::cout << "State      : "
@@ -991,7 +1002,7 @@ int commandSchedulerList() {
     // (src/application/SchedulerNames.h). phaseNN aliases are accepted by
     // the API for compatibility but never advertised to operators.
     const std::vector<ahs::app::SchedulerDescriptor> catalog =
-        ahs::app::publicSchedulers();
+        ahs::app::comparisonSchedulers();
     for (std::size_t row = 0;; row += 3) {
         bool any = false;
         std::ostringstream cells;
@@ -1109,7 +1120,10 @@ int commandTaskCreate(const Config& config, const Args& args) {
     std::cout << "Deadline   : " << task.deadline << std::endl;
     std::cout << "Priority   : " << task.priority << std::endl;
     std::cout << "Period     : " << task.period << std::endl;
-    std::cout << "WCET       : " << task.wcet << std::endl;
+    std::cout << "WCET       : "
+              << (task.wcet > 0 ? std::to_string(task.wcet)
+                                 : "NOT SPECIFIED")
+              << std::endl;
     std::cout << "CPU Demand : " << cpuDemand(task) << std::endl;
     std::cout << "I/O Demand : " << ioDemand(task) << std::endl;
 
@@ -1128,7 +1142,8 @@ int commandTaskList(const Config& config) {
     line();
     if (request.tasks.empty()) {
         std::cout << "(no staged tasks)" << std::endl;
-        std::cout << "Staged request: scheduler=" << request.scheduler
+        std::cout << "Staged request: scheduler="
+                  << ahs::app::schedulerDisplayName(request.scheduler)
                   << " cores=" << request.cores << std::endl;
         return 0;
     }
@@ -1143,7 +1158,8 @@ int commandTaskList(const Config& config) {
                   << " io=" << ioDemand(task) << " phases=" + joined(parts, ",")
                   << std::endl;
     }
-    std::cout << "Staged request: scheduler=" << request.scheduler
+    std::cout << "Staged request: scheduler="
+              << ahs::app::schedulerDisplayName(request.scheduler)
               << " cores=" << request.cores << " tasks="
               << request.tasks.size() << std::endl;
     return 0;
@@ -1160,7 +1176,9 @@ int commandTaskClear(const Config& config) {
     }
     invalidateResult(config);
     std::cout << "TASK POOL CLEARED" << std::endl;
-    std::cout << "Scheduler : " << request.scheduler << std::endl;
+    std::cout << "Scheduler : "
+              << ahs::app::schedulerDisplayName(request.scheduler)
+              << std::endl;
     std::cout << "Cores     : " << request.cores << std::endl;
     return 0;
 }
@@ -1169,188 +1187,93 @@ int commandTaskClear(const Config& config) {
 // Workload classification and scheduler analysis (both engine-produced)
 // ---------------------------------------------------------------------------
 
-// Runs the staged request once with the given scheduler (and optional
-// override), storing nothing; returns the parsed document.
-std::optional<ahs::api::JsonValue> runOnce(const Config& config,
-                                           HttpClient& client,
-                                           const std::string& scheduler,
-                                           long long cores) {
+int commandWorkloadClassify(const Config& config, HttpClient& client,
+                            const Args& args) {
     StagedRequest request;
     loadRequest(config, request);
-    request.scheduler = scheduler;
-    request.cores = cores;
-    const ahs::api::JsonValue payload = requestToJson(request);
-    const HttpResult http =
-        client.postExperiment(payload.serialize() + "\n");
-    ahs::api::JsonValue parsed;
-    const ApiFailure failure = extractApiError(http, parsed);
+    request.cores = args.flagInt("cores").value_or(request.cores);
+    const auto http = client.classifyWorkload(requestToJson(request).serialize() + "\n");
+    ahs::api::JsonValue doc;
+    const ApiFailure failure = extractApiError(http, doc);
     if (failure) {
         printApiError(failure);
-        return std::nullopt;
-    }
-    return parsed;
-}
-
-int commandWorkloadClassify(const Config& config, HttpClient& client) {
-    const auto result = runOnce(config, client, "adaptive", 1);
-    if (!result.has_value()) {
         return 2;
     }
-    const ahs::api::JsonValue& doc = *result;
-    const ahs::api::JsonValue* classification =
-        at(doc, {"adaptive", "classification"});
-    if (classification == nullptr || !boolOf(at(*classification, {"valid"}))) {
-        std::cout << "WORKLOAD CLASSIFICATION" << std::endl;
-        line();
-        std::cout << "No classification was returned by the engine:"
-                  << std::endl;
-        std::cout << stringOf(at(doc, {"adaptive", "classification", "valid"}),
-                              "n/a")
-                  << std::endl;
-        return 0;
+    const auto* profile = at(doc, {"workload", "classification"});
+    if (!profile || !boolOf(profile->find("valid"))) {
+        std::cout << "Engine workload classification unavailable.\n";
+        return 2;
     }
-    std::cout << "WORKLOAD CLASSIFICATION" << std::endl;
+    std::cout << "WORKLOAD CLASSIFICATION\n";
     line();
-    std::cout << "Experiment  : "
-              << stringOf(at(doc, {"experiment_id"})) << std::endl;
-    std::cout << "Class       : "
-              << stringOf(at(*classification, {"type"})) << std::endl;
-    std::cout << "Compute mix : "
-              << pct(doubleOf(at(*classification, {"compute_mix"})))
-              << std::endl;
-    std::cout << "Utilization : "
-              << pct(doubleOf(at(*classification, {"utilization"})))
-              << std::endl;
-    std::cout << "CPU demand  : "
-              << intOf(at(doc, {"workload", "cpu_demand"})) << std::endl;
-    std::cout << "I/O demand  : "
-              << intOf(at(doc, {"workload", "io_demand"})) << std::endl;
-
-    std::cout << "Real-time   : "
-              << (boolOf(at(*classification, {"real_time_present"}))
-                      ? "present"
-                      : "not present")
-              << std::endl;
-    std::cout << "Periodic    : "
-              << (boolOf(at(*classification, {"periodic_present"}))
-                      ? "present"
-                      : "not present")
-              << std::endl;
-
-    const ahs::api::JsonValue* recommendation =
-        at(doc, {"adaptive", "recommendation"});
-    if (recommendation != nullptr &&
-        !stringOf(at(*recommendation, {"scheduler"})).empty()) {
-        std::cout << std::endl;
-        std::cout << "RECOMMENDED : "
-                  << stringOf(at(*recommendation, {"scheduler"})) << std::endl;
-        std::cout << "Reason      : "
-                  << stringOf(at(*recommendation, {"reason"})) << std::endl;
+    std::cout << "Class       : " << stringOf(profile->find("type")) << '\n'
+              << "Compute mix : " << stringOf(profile->find("compute_mix")) << '\n'
+              << "Cores       : " << intOf(profile->find("cores")) << '\n'
+              << "Tasks       : " << intOf(profile->find("task_count")) << '\n'
+              << "CPU demand  : " << intOf(profile->find("cpu_ticks")) << " ticks\n"
+              << "I/O demand  : " << intOf(profile->find("io_ticks")) << " ticks\n"
+              << "Release ticks: " << intOf(profile->find("release_times"))
+              << " distinct, " << intOf(profile->find("first_arrival")) << " to "
+              << intOf(profile->find("last_arrival")) << '\n'
+              << "Priorities  : " << (boolOf(profile->find("varied_priorities")) ? "varied" : "uniform") << '\n'
+              << "Real-time   : " << intOf(profile->find("deadlines")) << " tasks with deadlines\n"
+              << "Periodic    : " << intOf(profile->find("periodic")) << " tasks with periods\n";
+    const double utilization = doubleOf(profile->find("periodic_cpu_demand"), -1);
+    if (utilization >= 0) {
+        std::cout << "Periodic CPU demand: " << pct(utilization)
+                  << " of one core (sum of CPU ticks / period)\n";
     }
     return 0;
 }
 
-bool schedulerRequiresPositivePeriods(const std::string& scheduler) {
-    // Schedulers/commands that perform real-time schedulability analysis
-    // require positive periods on periodic tasks.
-    if (scheduler == "adaptive" || scheduler == "phase16" ||
-        scheduler == "phase17" || scheduler == "edf" || scheduler == "rm" ||
-        scheduler == "gedf" || scheduler == "g-edf" ||
-        scheduler == "global-edf") {
-        return true;
-    }
-    return false;
-}
-
-int commandSchedulerAnalyze(const Config& config, HttpClient& client) {
+int commandSchedulerAnalyze(const Config& config, HttpClient& client,
+                            const Args& args) {
     StagedRequest request;
     loadRequest(config, request);
-    const long long cores =
-        request.cores > 0 ? request.cores : 2;
-
-    // For analyzer-only analysis, enforce positive periods on periodic tasks
-    if (schedulerRequiresPositivePeriods("adaptive") ||
-        schedulerRequiresPositivePeriods("phase17")) {
-        bool bad = false;
-        for (const TaskSpec& t : request.tasks) {
-            if (t.period <= 0) {
-                bad = true;
-                break;
-            }
-        }
-        if (bad) {
-            std::cout << "ANALYSIS REJECTED" << std::endl;
-            std::cout << "Reason : Real-time schedulability analysis requires period > 0 for all tasks." << std::endl;
-            std::cout << "Hint   : use 'ahsctl task list' and 'ahsctl task create --period N' to fix tasks." << std::endl;
-            return 3;
-        }
+    const auto coreFlag = args.flag("cores");
+    const auto explicitCores = args.flagInt("cores");
+    if (coreFlag && (!explicitCores || *explicitCores < 1 || *explicitCores > 64 ||
+                     coreFlag->find_first_not_of("0123456789") != std::string::npos)) {
+        std::cout << "Core count must be between 1 and 64.\n";
+        return 1;
     }
-
-    const auto adaptive = runOnce(config, client, "adaptive", cores);
-    const auto phase17 = runOnce(config, client, "phase17", cores);
-    if (!adaptive.has_value() || !phase17.has_value()) {
-        return 2;
-    }
+    const long long cores = explicitCores.value_or(request.cores > 0 ? request.cores : 2);
 
     std::cout << "SCHEDULER ANALYSIS" << std::endl;
-    line();
-    const ahs::api::JsonValue* analysis = at(*adaptive, {"analysis"});
-    if (analysis != nullptr) {
-        for (const char* name : {"edf", "rm"}) {
-            const ahs::api::JsonValue* candidate = at(*analysis, {name});
-            if (candidate == nullptr) {
-                continue;
-            }
-            std::cout << std::string(name) << std::endl;
-            std::cout << "  Status    : "
-                      << stringOf(at(*candidate, {"status"})) << std::endl;
-            std::cout << "  Reason    : "
-                      << stringOf(at(*candidate, {"reason"})) << std::endl;
-            std::cout << "  Utilization: "
-                      << std::fixed << std::setprecision(3)
-                      << doubleOf(at(*candidate, {"utilization"}))
-                      << std::defaultfloat << std::endl;
-        }
-    }
-    const ahs::api::JsonValue* gedf =
-        at(*phase17, {"analysis", "gedf"});
-    if (gedf != nullptr) {
-        std::cout << "G-EDF (global EDF, " << cores << " cores)" << std::endl;
-        std::cout << "  Status    : " << stringOf(at(*gedf, {"status"}))
-                  << std::endl;
-        std::cout << "  Reason    : " << stringOf(at(*gedf, {"reason"}))
-                  << std::endl;
-        std::cout << "  Utilization: "
-                  << std::fixed << std::setprecision(3)
-                  << doubleOf(at(*gedf, {"utilization"}))
-                  << std::defaultfloat << std::endl;
+    std::cout << "Cores     : " << cores << " (identical for every run)\n";
+    std::vector<std::string> schedulers;
+    for (const ahs::app::SchedulerDescriptor& entry :
+         ahs::app::comparisonSchedulers()) {
+        schedulers.push_back(entry.id);
     }
 
-    const ahs::api::JsonValue* recommendation =
-        at(*adaptive, {"adaptive", "recommendation"});
+    auto runner = [&](const std::string& scheduler, long long runCores) {
+        StagedRequest run = request;
+        run.scheduler = ctl::apiSchedulerId(scheduler);
+        run.cores = runCores;
+        const ahs::api::JsonValue payload = requestToJson(run);
+        const HttpResult http =
+            client.compareRun(payload.serialize() + "\n");
+        ahs::api::JsonValue parsed;
+        const ApiFailure failure = extractApiError(http, parsed);
+        report::ApiRunResult result;
+        result.ok = !failure;
+        result.status = failure.status;
+        result.transportError = failure.error;
+        result.code = failure.code;
+        result.field = failure.field;
+        if (result.ok) {
+            result.document = parsed;
+        }
+        return result;
+    };
+
     std::cout << std::endl;
-    if (recommendation != nullptr &&
-        !stringOf(at(*recommendation, {"scheduler"})).empty()) {
-        std::cout << "RECOMMENDED" << std::endl;
-        line();
-        std::cout << "Scheduler : "
-                  << stringOf(at(*recommendation, {"scheduler"})) << std::endl;
-        std::cout << "Reason    : "
-                  << stringOf(at(*recommendation, {"reason"})) << std::endl;
-        std::cout << "Basis     : utilization, deadline pressure, "
-                     "multicore configuration (engine adaptive analysis)"
-                  << std::endl;
-        std::cout << "(recommendation only - the engine does not claim "
-                     "automatic selection)" << std::endl;
-    } else {
-        std::cout << "RECOMMENDED" << std::endl;
-        line();
-        std::cout << "Scheduler : none" << std::endl;
-        std::cout << "Reason    : "
-                  << stringOf(at(*adaptive, {"execution", "reason"}),
-                              "the engine produced no recommendation")
-                  << std::endl;
-    }
+    std::cout << "ENGINE-MEASURED COMPARISON" << std::endl;
+    line();
+    const std::vector<report::ComparisonRow> rows =
+        report::buildComparison(runner, schedulers, cores, std::cout, false);
+    report::printComparisonOutcome(rows, std::cout);
     return 0;
 }
 
@@ -1373,6 +1296,11 @@ int commandExperimentRun(const Config& config, HttpClient& client,
         request.cores = *cores;
     }
     const auto quantum = args.flagInt("quantum");
+    if (quantum.has_value() && (request.scheduler != "rr" || *quantum <= 0 || *quantum > 2147483647)) {
+        std::cout << "A custom quantum requires rr and a positive 32-bit integer." << std::endl;
+        return 1;
+    }
+    if (request.scheduler != "rr") request.quantum = 0;
     if (quantum.has_value()) {
         request.quantum = *quantum;
     }
@@ -1387,24 +1315,6 @@ int commandExperimentRun(const Config& config, HttpClient& client,
                      "first"
                   << std::endl;
         return 3;
-    }
-
-    // If the chosen scheduler requires positive periods for real-time
-    // schedulability analysis, enforce that all tasks have period > 0.
-    if (schedulerRequiresPositivePeriods(request.scheduler)) {
-        bool bad = false;
-        for (const TaskSpec& t : request.tasks) {
-            if (t.period <= 0) {
-                bad = true;
-                break;
-            }
-        }
-        if (bad) {
-            std::cout << "EXPERIMENT REJECTED" << std::endl;
-            std::cout << "Reason : Real-time schedulability analysis requires period > 0 for all tasks." << std::endl;
-            std::cout << "Hint   : use 'ahsctl task list' and 'ahsctl task create --period N' to fix tasks." << std::endl;
-            return 3;
-        }
     }
 
     // A new execution attempt supersedes any previous result, even when the
@@ -1748,31 +1658,34 @@ int commandReplay(const Config& config, const Args& args) {
 }
 
 // ---------------------------------------------------------------------------
-// compare (real engine runs, deterministic weighted scoring)
+// compare (real engine runs, deterministic engine ranking)
 // ---------------------------------------------------------------------------
 
 int commandCompare(const Config& config, HttpClient& client,
                    const Args& args) {
     const auto schedulersSpec = args.flag("schedulers");
-    if (!schedulersSpec.has_value()) {
-        std::cout << "compare requires --schedulers a,b,c" << std::endl;
-        return 1;
-    }
     std::vector<std::string> schedulers;
-    std::size_t begin = 0;
-    while (begin <= schedulersSpec->size()) {
-        const std::size_t comma = schedulersSpec->find(',', begin);
-        const std::string part =
-            schedulersSpec->substr(begin, comma == std::string::npos
-                                                ? std::string::npos
-                                                : comma - begin);
-        if (!part.empty()) {
-            schedulers.push_back(part);
+    if (!schedulersSpec.has_value()) {
+        for (const ahs::app::SchedulerDescriptor& entry :
+             ahs::app::comparisonSchedulers()) {
+            schedulers.push_back(entry.id);
         }
-        if (comma == std::string::npos) {
-            break;
+    } else {
+        std::size_t begin = 0;
+        while (begin <= schedulersSpec->size()) {
+            const std::size_t comma = schedulersSpec->find(',', begin);
+            const std::string part =
+                schedulersSpec->substr(begin, comma == std::string::npos
+                                                    ? std::string::npos
+                                                    : comma - begin);
+            if (!part.empty()) {
+                schedulers.push_back(part);
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            begin = comma + 1;
         }
-        begin = comma + 1;
     }
     if (schedulers.size() < 2) {
         std::cout << "compare requires at least two schedulers" << std::endl;
@@ -1797,7 +1710,7 @@ int commandCompare(const Config& config, HttpClient& client,
         run.cores = runCores;
         const ahs::api::JsonValue payload = requestToJson(run);
         const HttpResult http =
-            client.postExperiment(payload.serialize() + "\n");
+            client.compareRun(payload.serialize() + "\n");
         ahs::api::JsonValue parsed;
         const ApiFailure failure = extractApiError(http, parsed);
         report::ApiRunResult result;
@@ -1879,8 +1792,14 @@ int commandReport(const Config& config, HttpClient& client,
 
     std::vector<report::ComparisonRow> comparisonRows;
     const auto schedulersSpec = args.flag("compare");
-    if (schedulersSpec.has_value()) {
+    {
         std::vector<std::string> schedulers;
+        if (!schedulersSpec.has_value()) {
+            for (const ahs::app::SchedulerDescriptor& entry :
+                 ahs::app::comparisonSchedulers()) {
+                schedulers.push_back(entry.id);
+            }
+        } else {
         std::size_t begin = 0;
         while (begin <= schedulersSpec->size()) {
             const std::size_t comma = schedulersSpec->find(',', begin);
@@ -1902,6 +1821,7 @@ int commandReport(const Config& config, HttpClient& client,
                       << std::endl;
             return 1;
         }
+        }
 
         StagedRequest request;
         loadRequest(config, request);
@@ -1914,7 +1834,7 @@ int commandReport(const Config& config, HttpClient& client,
             run.cores = runCores;
             const ahs::api::JsonValue payload = requestToJson(run);
             const HttpResult http =
-                client.postExperiment(payload.serialize() + "\n");
+                client.compareRun(payload.serialize() + "\n");
             ahs::api::JsonValue parsedCopy;
             const ApiFailure failure = extractApiError(http, parsedCopy);
             report::ApiRunResult result;
@@ -2106,11 +2026,11 @@ int dispatch(const Config& config, const std::string& command,
     }
     if (command == "workload" && sub == "classify") {
         HttpClient client(config);
-        return commandWorkloadClassify(config, client);
+        return commandWorkloadClassify(config, client, args);
     }
     if (command == "scheduler" && sub == "analyze") {
         HttpClient client(config);
-        return commandSchedulerAnalyze(config, client);
+        return commandSchedulerAnalyze(config, client, args);
     }
     if (command == "experiment" && sub == "run") {
         HttpClient client(config);

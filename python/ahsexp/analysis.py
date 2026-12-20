@@ -28,6 +28,9 @@ NUMERIC_METRICS = (
 
 _STD_METRICS = ("total_time", "missed_deadlines", "total_migrations",
                 "total_steals", "context_switches")
+_EXECUTION_METRICS = frozenset(NUMERIC_METRICS) - {
+    "actual_utilization",
+}
 
 
 def group_rows(rows: Sequence[Dict[str, str]],
@@ -58,7 +61,7 @@ def aggregate(rows: Sequence[Dict[str, str]],
         entry["valid_runs"] = len(valid_rows)
         entry["failures"] = failures
         for metric in NUMERIC_METRICS:
-            values = [dataset.numeric(row, metric) for row in valid_rows]
+            values = _metric_values(valid_rows, metric)
             if not values:
                 entry[metric] = ""
                 entry[metric + "_std"] = ""
@@ -67,10 +70,12 @@ def aggregate(rows: Sequence[Dict[str, str]],
             entry[metric + "_std"] = "%.6f" % (
                 statistics.stdev(values) if len(values) > 1 else 0.0)
         for metric in _STD_METRICS:
-            values = [dataset.numeric(row, metric) for row in valid_rows]
+            values = _metric_values(valid_rows, metric)
             if values:
                 entry[metric + "_median"] = "%.6f" % statistics.median(values)
-        entry["all_met_ratio"] = _ratio(rows=valid_rows,
+        execution_rows = [row for row in valid_rows
+                          if row.get("skipped") != "True"]
+        entry["all_met_ratio"] = _ratio(rows=execution_rows,
                                         column="all_completed",
                                         expected="True")
         entry["schedulable_edf_ratio"] = _ratio(rows=valid_rows,
@@ -86,12 +91,27 @@ def aggregate(rows: Sequence[Dict[str, str]],
     return summary
 
 
+def _metric_values(rows: Sequence[Dict[str, str]],
+                   metric: str) -> List[float]:
+    values = []
+    for row in rows:
+        if metric in _EXECUTION_METRICS and row.get("skipped") == "True":
+            continue
+        value = dataset.numeric_or_none(row, metric)
+        if value is not None:
+            values.append(value)
+    return values
+
+
 def _ratio(rows: Sequence[Dict[str, str]], column: str,
            expected: str) -> str:
-    if not rows:
+    measured_rows = [row for row in rows
+                     if row.get(column) not in ("", None)]
+    if not measured_rows:
         return ""
-    matches = sum(1 for row in rows if row.get(column, "") == expected)
-    return "%.4f" % (matches / float(len(rows)))
+    matches = sum(1 for row in measured_rows
+                  if row.get(column) == expected)
+    return "%.4f" % (matches / float(len(measured_rows)))
 
 
 def write_aggregation(path: str, summary: Sequence[Dict[str, Any]],

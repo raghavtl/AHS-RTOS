@@ -183,6 +183,14 @@ TEST(ExperimentRequestTest, QuantumRequiresRoundRobin) {
     const ExperimentResult result = service.run(request);
     EXPECT_EQ(ExperimentResult::Status::VALIDATION_FAILED, result.status);
     EXPECT_EQ("quantum_requires_round_robin", result.errors[0].code);
+
+    ExperimentRequest fixedQuantum = basicRequest("rr4");
+    fixedQuantum.roundRobinQuantum = 3;
+    const ExperimentResult fixedQuantumResult = service.run(fixedQuantum);
+    EXPECT_EQ(ExperimentResult::Status::VALIDATION_FAILED,
+              fixedQuantumResult.status);
+    EXPECT_EQ("quantum_requires_round_robin",
+              fixedQuantumResult.errors[0].code);
 }
 
 TEST(ExperimentRequestTest, NonPositiveQuantumRejected) {
@@ -446,7 +454,7 @@ TEST(ExperimentServiceTest, Phase17FeasibilityProduced) {
     ASSERT_TRUE(result.analyses.gedfMaxUtilization.has_value());
     ASSERT_TRUE(result.analyses.feasibility.has_value());
     EXPECT_NE("", *result.analyses.feasibility);
-    EXPECT_EQ("gedf", result.resolvedScheduler);
+    EXPECT_EQ("G-EDF", result.resolvedScheduler);
 }
 
 TEST(ExperimentServiceTest, Phase15CountersCoherent) {
@@ -553,7 +561,7 @@ TEST(GoldenReferenceTest, JsonMatchesForHybridMode) {
     const SchedulabilityAnalyzer schedulability;
     ahs::experiment::JsonExperimentData data;
     data.run.mode = "hybrid";
-    data.run.scheduler = "hybrid";
+    data.run.scheduler = "Hybrid";
     data.run.coreCount = 2;
     data.workloadSource = kBasicWorkloadFile;
     data.edfAnalysis =

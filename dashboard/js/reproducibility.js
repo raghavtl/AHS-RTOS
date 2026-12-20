@@ -42,7 +42,7 @@
     return wrap;
   }
 
-  function renderExperimentList(list) {
+  function renderExperimentList(list, select) {
     var wrap = el("div", "repro-experiment-list");
     if (!list || !Array.isArray(list.experiments) || list.experiments.length === 0) {
       wrap.appendChild(el("div", "empty-note", "NO STORED EXPERIMENTS"));
@@ -52,7 +52,11 @@
     wrap.appendChild(title);
     var ul = el("ul", "repro-list");
     list.experiments.forEach(function (id) {
-      var li = el("li", "repro-list-item", id);
+      var li = el("li", "repro-list-item");
+      var button = el("button", "btn-secondary", id);
+      button.type = "button";
+      if (select) button.addEventListener("click", function () { select(id); });
+      li.appendChild(button);
       ul.appendChild(li);
     });
     wrap.appendChild(ul);

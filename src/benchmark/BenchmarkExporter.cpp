@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 #include <ctime>
 #include <filesystem>
 #include <algorithm>
@@ -86,7 +87,13 @@ std::string BenchmarkExporter::buildManifestJson(const BenchmarkDataset& dataset
     out << "    \"taskCount\": " << dataset.config.taskCount << ",\n";
     out << "    \"repetitions\": " << dataset.config.repetitions << ",\n";
     out << "    \"baseSeed\": " << dataset.config.baseSeed << ",\n";
-    if (dataset.config.utilizationTarget>0) out << "    \"utilizationTarget\": " << dataset.config.utilizationTarget << ",\n";
+    if (dataset.config.utilizationTarget > 0) {
+        const auto precision = out.precision();
+        out << "    \"utilizationTarget\": "
+            << std::setprecision(std::numeric_limits<double>::max_digits10)
+            << dataset.config.utilizationTarget << ",\n";
+        out.precision(precision);
+    }
     out << "    \"totalRuns\": " << dataset.config.totalRuns() << ",\n";
     out << "    \"canonical\": " << jsonEscape(dataset.config.canonicalString()) << ",\n";
     out << "    \"generator\": {\n";
@@ -310,16 +317,10 @@ bool BenchmarkExporter::exportCsv(const BenchmarkDataset& dataset, const std::st
 }
 
 bool BenchmarkExporter::exportAll(const BenchmarkDataset& dataset, const std::string& outDir, std::string& error) {
-    std::string e1,e2,e3,e4;
-    bool a = exportManifest(dataset, outDir, e1);
-    bool b = exportRaw(dataset, outDir, e2);
-    bool c = exportSummary(dataset, outDir, e3);
-    bool d = exportCsv(dataset, outDir, e4);
-    if (!a) error=e1;
-    else if (!b) error=e2;
-    else if (!c) error=e3;
-    else if (!d) error=e4;
-    return a && b && c && d;
+    return exportRaw(dataset, outDir, error) &&
+           exportSummary(dataset, outDir, error) &&
+           exportCsv(dataset, outDir, error) &&
+           exportManifest(dataset, outDir, error);
 }
 
 } // namespace benchmark

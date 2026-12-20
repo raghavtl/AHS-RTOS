@@ -37,11 +37,10 @@ std::optional<SchedulerId> parseSchedulerId(const std::string& name) {
     if (name == "hybrid") return SchedulerId::HYBRID;
     if (name == "phase13") return SchedulerId::PHASE13;
     if (name == "phase14") return SchedulerId::PHASE14;
-    if (name == "phase15") return SchedulerId::PHASE15;
+    if (name == "phase15" || name == "balanced-hybrid") return SchedulerId::PHASE15;
     if (name == "phase16") return SchedulerId::PHASE16;
     if (name == "phase17") return SchedulerId::PHASE17;
-    // Public spelling of the global EDF scheduler (single source of truth:
-    // ahs::app::SchedulerNames).
+    // Public spelling of the global EDF scheduler mapped to canonical engine ID
     if (name == "gedf" || name == "g-edf" || name == "global-edf") {
         return SchedulerId::PHASE17;
     }
@@ -75,15 +74,20 @@ bool isHybridBased(SchedulerId id) {
 }
 
 std::vector<std::string> SchedulerAdapter::supportedSchedulers() {
-    // The complete accepted identifier set: the public scheduler ids plus
-    // the historic engine aliases retained for API compatibility.  Derived
-    // from the single authoritative naming header.
     std::vector<std::string> identifiers;
     for (const SchedulerDescriptor& entry : publicSchedulers()) {
         identifiers.push_back(entry.id);
     }
-    for (const char* alias : {"phase13", "phase14", "phase15", "phase16",
-                              "phase17"}) {
+    // Compatibility-only engine modes. They remain directly accepted for
+    // existing clients and core/CLI workflows, but are never in the public
+    // catalog or web/terminal selection surfaces.
+    for (const char* compatibility :
+         {"lowestid", "adaptive", "hybrid", "balanced-hybrid", "gedf", "g-edf",
+          "global-edf", "phase16", "phase17"}) {
+        identifiers.push_back(compatibility);
+    }
+    for (const char* alias : {"g-edf", "global-edf", "phase13", "phase14",
+                              "phase15", "phase16", "phase17"}) {
         identifiers.push_back(alias);
     }
     return identifiers;
@@ -96,8 +100,6 @@ SchedulerPlan SchedulerAdapter::build(const Workload& workload,
     plan.requestedName = request.scheduler;
     const auto parsed = parseSchedulerId(request.scheduler);
     if (!parsed.has_value()) {
-        // Validation rejects unknown schedulers before build(); this is a
-        // defensive guard and is unreachable through ExperimentService.
         plan.skipReason = "unknown scheduler";
         return plan;
     }
@@ -135,7 +137,7 @@ SchedulerPlan SchedulerAdapter::build(const Workload& workload,
             break;
         case SchedulerId::ADAPTIVE: {
             const WorkloadClassifier classifier;
-            plan.classification = classifier.classify(workload);
+            plan.classification = classifier.classify(workload, plan.coreCount);
             if (!plan.classification->valid) {
                 plan.skipReason = "workload classification failed";
                 return plan;

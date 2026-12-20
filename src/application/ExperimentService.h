@@ -28,7 +28,8 @@ public:
 
     // Runs the request and returns the complete result. Never throws for
     // request-level problems; structured errors are returned in the result.
-    [[nodiscard]] ExperimentResult run(const ExperimentRequest& request) const;
+    [[nodiscard]] ExperimentResult run(const ExperimentRequest& request,
+                                       bool classifyOnly = false) const;
 };
 
 } // namespace app

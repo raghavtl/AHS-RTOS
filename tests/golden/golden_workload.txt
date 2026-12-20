@@ -1,0 +1,31 @@
+TASK 1
+arrival=0
+priority=1
+deadline=10
+period=10
+wcet=3
+phases=CPU:3
+
+TASK 2
+arrival=1
+priority=2
+deadline=8
+period=8
+wcet=2
+phases=CPU:2
+
+TASK 3
+arrival=2
+priority=1
+deadline=15
+period=15
+wcet=4
+phases=CPU:4
+
+TASK 4
+arrival=3
+priority=3
+deadline=12
+period=12
+wcet=1
+phases=CPU:1

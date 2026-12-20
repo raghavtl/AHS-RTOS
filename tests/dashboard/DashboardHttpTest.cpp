@@ -308,9 +308,9 @@ TEST_F(DashboardHttpTest, ReferenceExperimentValuesStillFlow) {
     EXPECT_TRUE(contains(response.body, "\"cpu_demand\":28"));
     EXPECT_TRUE(contains(response.body, "\"io_demand\":12"));
     EXPECT_TRUE(contains(response.body, "\"1\":15"));
-    EXPECT_TRUE(contains(response.body, "\"2\":11"));
-    EXPECT_TRUE(contains(response.body, "\"3\":22"));
-    EXPECT_TRUE(contains(response.body, "\"busy\":14"));
+    EXPECT_TRUE(contains(response.body, "\"2\":10"));
+    EXPECT_TRUE(contains(response.body, "\"3\":25"));
+    EXPECT_TRUE(contains(response.body, "\"busy\":20"));
     EXPECT_TRUE(contains(response.body, "\"migrations\":1"));
     EXPECT_TRUE(contains(response.body, "\"verdict\":\"VERIFIED\""));
     EXPECT_TRUE(contains(response.body, "\"all_met\":true"));

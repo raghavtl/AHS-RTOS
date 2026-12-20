@@ -84,10 +84,9 @@ ValidationReport ExperimentValidator::validate(
     } else if (!isSchedulerSupported(request.scheduler)) {
         report.errors.push_back(makeError(
             ErrorCategory::Validation, "invalid_scheduler",
-            "Unknown scheduler '" + request.scheduler +
-                "'. Supported schedulers: lowestid, fcfs, sjf, priority, "
-                "rr, rr4, edf, rm, adaptive, hybrid, phase13, phase14, "
-                "phase15, phase16, phase17.",
+            "Unknown or non-public scheduler '" + request.scheduler +
+                "'. Public schedulers: fcfs, sjf, priority, rr, rr4, edf, "
+                "rm.",
             "scheduler", std::nullopt, request.scheduler));
     }
 

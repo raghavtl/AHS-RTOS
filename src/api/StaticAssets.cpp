@@ -1,6 +1,10 @@
 #include "StaticAssets.h"
 
-#include <cstdio>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
@@ -41,9 +45,20 @@ std::optional<StaticAsset> loadDashboardAsset(const std::string& relativeName) {
         return std::nullopt;
     }
 
-    const std::string path =
-        std::string(AHS_RTOS_SOURCE_DIR) + "/dashboard/" + relativeName;
-    std::ifstream input(path, std::ios::binary);
+    std::ifstream input;
+#ifdef _WIN32
+    wchar_t executable[32768];
+    const DWORD executableLength = GetModuleFileNameW(nullptr, executable,
+        static_cast<DWORD>(sizeof(executable) / sizeof(executable[0])));
+    if (executableLength > 0 && executableLength < sizeof(executable) / sizeof(executable[0])) {
+        const auto directory = std::filesystem::path(executable).parent_path();
+        input.open(directory / "dashboard" / relativeName, std::ios::binary);
+    }
+#endif
+    if (!input.is_open()) {
+        input.open(std::filesystem::path(AHS_RTOS_SOURCE_DIR) / "dashboard" / relativeName,
+                   std::ios::binary);
+    }
     if (!input) {
         return std::nullopt;
     }

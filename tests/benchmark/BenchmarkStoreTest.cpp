@@ -43,6 +43,23 @@ TEST_F(BenchmarkStoreTest, StoreAndList) {
     EXPECT_FALSE(store.isCorrupted("STORE-TEST-1"));
 }
 
+TEST_F(BenchmarkStoreTest, RegeneratesWithStoredUtilizationOverride) {
+    BenchmarkStore store(base);
+    BenchmarkConfig config;
+    config.profiles = {"low-utilization"};
+    config.schedulers = {"fcfs"};
+    config.cores = {1};
+    config.seeds = {42};
+    config.taskCount = 3;
+    config.utilizationTarget = 0.731234567;
+    config.benchmarkId = "OVERRIDE";
+    std::string error;
+    const auto dataset = BenchmarkRunner::run(config, error);
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_TRUE(store.store(dataset, error)) << error;
+    EXPECT_FALSE(store.isStale(config.benchmarkId, error)) << error;
+}
+
 TEST_F(BenchmarkStoreTest, IsCorruptedDetectsMissing) {
     BenchmarkStore store(base);
     EXPECT_TRUE(store.isCorrupted("NONEXISTENT"));

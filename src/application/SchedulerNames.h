@@ -36,7 +36,6 @@ struct SchedulerDescriptor {
 // type, what the dashboard offers, and what example text advertises.
 inline const std::vector<SchedulerDescriptor>& publicSchedulers() {
     static const std::vector<SchedulerDescriptor> kPublic = {
-        {"lowestid", "Lowest-ID"},
         {"fcfs", "FCFS"},
         {"sjf", "SJF"},
         {"priority", "Priority"},
@@ -44,11 +43,26 @@ inline const std::vector<SchedulerDescriptor>& publicSchedulers() {
         {"rr4", "Round Robin (Q=4)"},
         {"edf", "EDF"},
         {"rm", "Rate Monotonic"},
+    };
+    return kPublic;
+}
+
+// Implemented application modes with dedicated analysis or queue behavior.
+inline const std::vector<SchedulerDescriptor>& advancedSchedulers() {
+    static const std::vector<SchedulerDescriptor> modes = {
         {"adaptive", "Adaptive"},
         {"hybrid", "Hybrid"},
         {"gedf", "G-EDF"},
+        {"balanced-hybrid", "Hybrid (Balanced)"},
+        {"lowestid", "Lowest task ID"},
     };
-    return kPublic;
+    return modes;
+}
+
+inline std::vector<SchedulerDescriptor> comparisonSchedulers() {
+    auto catalog = publicSchedulers();
+    catalog.insert(catalog.end(), advancedSchedulers().begin(), advancedSchedulers().end());
+    return catalog;
 }
 
 // Display name for any identifier the engine accepts (including the
@@ -56,6 +70,11 @@ inline const std::vector<SchedulerDescriptor>& publicSchedulers() {
 // unchanged so an unknown value is visible instead of silently relabelled.
 inline std::string schedulerDisplayName(const std::string& identifier) {
     for (const SchedulerDescriptor& entry : publicSchedulers()) {
+        if (entry.id == identifier) {
+            return entry.name;
+        }
+    }
+    for (const auto& entry : advancedSchedulers()) {
         if (entry.id == identifier) {
             return entry.name;
         }
@@ -69,7 +88,8 @@ inline std::string schedulerDisplayName(const std::string& identifier) {
     if (identifier == "phase16" || identifier == "phase17") {
         return "G-EDF";
     }
-    if (identifier == "g-edf" || identifier == "global-edf") {
+    if (identifier == "gedf" || identifier == "g-edf" ||
+        identifier == "global-edf") {
         return "G-EDF";
     }
     return identifier;

@@ -2,6 +2,7 @@
 
 #include <string>
 #include <filesystem>
+#include <limits>
 
 #include "../application/SchedulerNames.h"
 #include "../benchmark/BenchmarkComparison.h"
@@ -89,7 +90,8 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
         if (request.target.compare(0, 8, "/assets/") == 0) {
             return dashboardAsset(request);
         }
-        if (request.target == "/experiments") {
+        if (request.target == "/experiments" || request.target == "/comparisons/run" ||
+            request.target == "/workloads/classify") {
             return methodNotAllowed("POST");
         }
         if (request.target == "/experiments/list") {
@@ -155,7 +157,8 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
             return errorResponse(makeApiError(404, "not_found", "http", "The requested resource was not found.", ""));
         }
     } else if (request.method == HttpMethod::POST) {
-        if (request.target == "/experiments") {
+        if (request.target == "/experiments" || request.target == "/comparisons/run" ||
+            request.target == "/workloads/classify") {
             return handleExperiment(request);
         }
         if (request.target == "/experiments/validate") {
@@ -176,8 +179,32 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
                 if (!isExperimentIdValid(id)) {
                     return errorResponse(makeApiError(404, "not_found", "http", "The requested resource was not found.", ""));
                 }
-                // Validate stored experiment by id: alternative path, but we handle via GET? For now return 405
-                return methodNotAllowed("GET");
+                auto result = handleExperimentGet(request, id);
+                if (result.status != 200) return result;
+                HttpRequest validation;
+                validation.headers["content-type"] = "application/json";
+                validation.body = std::move(result.body);
+                HttpResponse checked = handleExperimentValidate(validation);
+                if (checked.status != 200) return checked;
+                const auto manifest = experimentStore_.loadManifest(id);
+                JsonValue report;
+                JsonParseError reportError;
+                if (!manifest || !parseJson(checked.body, report, reportError)) {
+                    return errorResponse(makeApiError(500, "corrupted_result", "persistence",
+                        "The stored validation report is unavailable.", "experimentId"));
+                }
+                if (!manifest->validated) {
+                    JsonValue errors = *report.find("errors");
+                    for (const auto& issue : manifest->validationErrors) {
+                        errors.push(JsonValue::makeString(issue));
+                    }
+                    report.put("errors", std::move(errors));
+                    report.put("valid", JsonValue::makeBoolean(false));
+                }
+                report.put("experimentId", JsonValue::makeString(id));
+                report.put("crossValidation", JsonValue::makeString("stored_manifest_and_structure"));
+                checked.body = report.serialize() + "\n";
+                return checked;
             }
             if (suffix.empty()) {
                 return methodNotAllowed("GET");
@@ -224,7 +251,8 @@ HttpResponse ApiController::handle(const HttpRequest& request) const {
         if (request.target == "/version") {
             return methodNotAllowed("GET");
         }
-        if (request.target == "/experiments") {
+        if (request.target == "/experiments" || request.target == "/comparisons/run" ||
+            request.target == "/workloads/classify") {
             return methodNotAllowed("POST");
         }
         if (request.target == "/experiments/list") {
@@ -297,57 +325,58 @@ HttpResponse ApiController::handleExperiment(
         return errorResponse(error);
     }
 
-    const ahs::app::ExperimentResult result = service_.run(*requestModel);
-    // Only successful experiments consume an identity; failed runs map
-    // through the error envelope without one.
-    const std::string sequentialId =
-        result.status == ahs::app::ExperimentResult::Status::SUCCESS
-            ? nextExperimentId()
-            : std::string();
-    HttpResponse response = responses_.map(result, sequentialId);
-    // Phase 24: persist successful experiments with reproducibility manifest
-    if (result.status == ahs::app::ExperimentResult::Status::SUCCESS && result.workloadSnapshot) {
-        ahs::reproducibility::SoftwareIdentity sw = ahs::reproducibility::SoftwareIdentity::current();
-        ahs::reproducibility::ExperimentIdentity det =
-            ahs::reproducibility::ExperimentIdentityGenerator::generate(*requestModel, *result.workloadSnapshot, sw);
-        ahs::reproducibility::ExperimentManifest manifest =
-            ahs::reproducibility::ManifestBuilder::build(*requestModel, result, det, sw);
-        // Use sequential id for API retrieval (deterministic hashes remain in manifest)
-        manifest.identity.experimentId = sequentialId;
-        // Validate independently
-        auto validation = ahs::validation::ExperimentValidator::validate(*requestModel, *result.workloadSnapshot, result);
-        manifest.validated = validation.valid;
-        manifest.validationErrors = validation.errors;
-        // Prepare JSON for storage
-        std::string requestJson = document.serialize();
-        std::string resultJson = response.body;
-        std::string storeError;
-        // Store via manifest (ignore store failure for response, but add header)
-        if (!experimentStore_.storeManifest(manifest, requestJson, resultJson, storeError)) {
-            response.headers["X-Store-Error"] = storeError;
-        } else {
-            response.headers["X-Experiment-Id"] = sequentialId;
-            response.headers["X-Config-Hash"] = det.configHash;
-            response.headers["X-Workload-Hash"] = det.workloadHash;
-            response.headers["X-Result-Hash"] = manifest.resultHash;
-            response.headers["X-Software-Version"] = sw.projectVersion;
-            response.headers["X-Git-Commit"] = sw.gitCommit;
-            response.headers["X-Schema-Version"] = std::to_string(ahs::reproducibility::kManifestSchemaVersion);
-        }
+    const bool classifyOnly = request.target == "/workloads/classify";
+    const ahs::app::ExperimentResult result = service_.run(*requestModel, classifyOnly);
+    if (classifyOnly || request.target == "/comparisons/run") {
+        return responses_.map(result, "");
     }
-    return response;
+    if (result.status != ahs::app::ExperimentResult::Status::SUCCESS || !result.workloadSnapshot) {
+        return responses_.map(result, "");
+    }
+    const auto sw = ahs::reproducibility::SoftwareIdentity::current();
+    const auto identity = ahs::reproducibility::ExperimentIdentityGenerator::generate(
+        *requestModel, *result.workloadSnapshot, sw);
+    auto manifest = ahs::reproducibility::ManifestBuilder::build(*requestModel, result, identity, sw);
+    const auto validation = ahs::validation::ExperimentValidator::validate(
+        *requestModel, *result.workloadSnapshot, result);
+    manifest.validated = validation.valid;
+    manifest.validationErrors = validation.errors;
+    const auto requestJson = document.serialize();
+
+    // The directory creation is the reservation. If a second server
+    // took the probed ID, retry without rerunning or overwriting either result.
+    using SaveStatus = ahs::reproducibility::ExperimentStore::SaveStatus;
+    for (;;) {
+        const auto id = nextExperimentId();
+        manifest.identity.experimentId = id;
+        HttpResponse response = responses_.map(result, id);
+        if (response.status != 200) return response;
+        std::string storeError;
+        const auto saved = experimentStore_.storeManifest(manifest, requestJson, response.body, storeError);
+        if (saved == SaveStatus::IdInUse) continue;
+        if (saved == SaveStatus::Failed) {
+            return errorResponse(makeApiError(500, "experiment_persistence_failed", "persistence",
+                                              "The experiment result could not be saved.", "experimentId"));
+        }
+        response.headers["X-Experiment-Id"] = id;
+        response.headers["X-Config-Hash"] = identity.configHash;
+        response.headers["X-Workload-Hash"] = identity.workloadHash;
+        response.headers["X-Result-Hash"] = manifest.resultHash;
+        response.headers["X-Software-Version"] = sw.projectVersion;
+        response.headers["X-Git-Commit"] = sw.gitCommit;
+        response.headers["X-Schema-Version"] = std::to_string(ahs::reproducibility::kManifestSchemaVersion);
+        return response;
+    }
 }
 
 std::string ApiController::nextExperimentId() const {
-    // Stable, sequential, session-scoped correlation identity. The server
-    // is single-threaded so this increments deterministically per request;
-    // the engine itself owns no identity concept.
-    const std::size_t number = experimentCounter_++;
-    const std::string digits =
-        number < 1000 ? (number < 100 ? (number < 10 ? "00" : "0")
-                                      : "")
-                      : "";
-    return "EXP-" + digits + std::to_string(number);
+    for (;;) {
+        const std::string number = std::to_string(experimentCounter_++);
+        const std::string id = "EXP-" + std::string(number.size() < 3 ? 3 - number.size() : 0, '0') + number;
+        if (!experimentStore_.recordPathExists(id)) {
+            return id;
+        }
+    }
 }
 
 HttpResponse ApiController::health() const {
@@ -362,15 +391,18 @@ HttpResponse ApiController::health() const {
 
 HttpResponse ApiController::schedulers() const {
     JsonValue document = JsonValue::makeObject();
-    JsonValue list = JsonValue::makeArray();
-    for (const ahs::app::SchedulerDescriptor& entry :
-         ahs::app::publicSchedulers()) {
-        JsonValue item = JsonValue::makeObject();
-        item.put("id", JsonValue::makeString(entry.id));
-        item.put("name", JsonValue::makeString(entry.name));
-        list.push(item);
-    }
-    document.put("schedulers", list);
+    const auto encode = [](const std::vector<ahs::app::SchedulerDescriptor>& schedulers) {
+        JsonValue list = JsonValue::makeArray();
+        for (const auto& entry : schedulers) {
+            JsonValue item = JsonValue::makeObject();
+            item.put("id", JsonValue::makeString(entry.id));
+            item.put("name", JsonValue::makeString(entry.name));
+            list.push(item);
+        }
+        return list;
+    };
+    document.put("schedulers", encode(ahs::app::publicSchedulers()));
+    document.put("advanced", encode(ahs::app::advancedSchedulers()));
     HttpResponse response;
     response.status = 200;
     response.headers["Content-Type"] = kJsonContentType;
@@ -601,6 +633,11 @@ HttpResponse ApiController::handleBenchmarkReplay(const HttpRequest& request, co
     int seed = 42;
     int taskCount = 5;
     double util = -1.0;
+    if (const auto* config = manifest.find("config")) {
+        if (const auto* target = config->find("utilizationTarget")) {
+            util = target->asNumber().value_or(-1.0);
+        }
+    }
     // Try to read from stored runs[0] if available
     const JsonValue* runs = manifest.find("runs");
     if (runs && runs->isArray() && !runs->asArray()->empty()) {
@@ -637,6 +674,10 @@ HttpResponse ApiController::handleBenchmarkReplay(const HttpRequest& request, co
     if (cores < 1) return errorResponse(makeApiError(400,"core_count_too_small","validation","Core count must be at least 1","cores"));
     if (cores > (int)ahs::kMaxSimulatedCores) return errorResponse(makeApiError(400,"core_count_too_large","validation","Core count must not exceed " + std::to_string(ahs::kMaxSimulatedCores),"cores"));
     if (taskCount < 1 || taskCount > 100) return errorResponse(makeApiError(400,"invalid_task_count","validation","task_count must be between 1 and 100","task_count"));
+    if (util != -1.0 && !(util > 0.0)) {
+        return errorResponse(makeApiError(400, "invalid_utilization_target", "validation",
+            "utilization_target must be positive or null", "utilization_target"));
+    }
     if (util > 100.0) return errorResponse(makeApiError(400,"utilization_target_too_large","validation","utilization_target must not exceed 100","utilization_target"));
     // Run reproducibility verification using BenchmarkReproducibility::verify
     ahs::benchmark::BenchmarkConfig cfg;
@@ -860,15 +901,20 @@ HttpResponse ApiController::handleExperimentReplay(const HttpRequest& request, c
     if (experimentStore_.isStale(id, details)) {
         return errorResponse(makeApiError(500, "stale_result", "persistence", "The stored experiment is stale: " + details, "experimentId"));
     }
-    auto replayRes = ahs::reproducibility::ReplayService::replay(id, experimentStore_);
+    const auto original = experimentStore_.loadManifest(id);
+    if (!original) {
+        return errorResponse(makeApiError(404, "not_found", "persistence",
+                                           "Experiment manifest not found.", "experimentId"));
+    }
+    auto replayRes = ahs::reproducibility::ReplayService::replay(*original, experimentStore_);
     JsonValue doc = JsonValue::makeObject();
     doc.put("experimentId", JsonValue::makeString(id));
     doc.put("success", JsonValue::makeBoolean(replayRes.success));
     doc.put("identical", JsonValue::makeBoolean(replayRes.identical));
     doc.put("diff", JsonValue::makeString(replayRes.diff));
     if (!replayRes.error.empty()) doc.put("error", JsonValue::makeString(replayRes.error));
-    // Include replayed manifest resultHash for comparison
-    doc.put("originalResultHash", JsonValue::makeString(replayRes.replayedManifest.resultHash.empty() ? "unknown" : replayRes.replayedManifest.resultHash));
+    doc.put("originalResultHash", JsonValue::makeString(original->resultHash));
+    doc.put("replayedResultHash", JsonValue::makeString(replayRes.replayedManifest.resultHash));
     // Add validation
     JsonValue valArr = JsonValue::makeArray();
     for (auto& e : replayRes.validation.errors) valArr.push(JsonValue::makeString(e));
@@ -894,88 +940,63 @@ HttpResponse ApiController::handleExperimentValidate(const HttpRequest& request)
     if (!parseJson(request.body, doc, pe)) {
         return errorResponse(makeApiError(400, "malformed_json", "request", "Invalid JSON at line " + std::to_string(pe.line) + ", column " + std::to_string(pe.column) + ": " + pe.message + ".", ""));
     }
-    // Expect a result JSON (Phase18) or an experimentId reference? For now, validate the provided JSON as a result.
-    // Try to parse as manifest first, then as result.
-    // If doc has "experimentId" and "configHash", treat as manifest
-    // Else try to validate as generic JSON result via checking required fields.
-    // Simplified: check that doc has required top-level keys for a result: at least "workload" and "execution" or "schema"
-    bool hasWorkload = doc.find("workload") != nullptr;
-    bool hasExecution = doc.find("execution") != nullptr;
-    bool hasSchema = doc.find("schema") != nullptr;
     JsonValue respDoc = JsonValue::makeObject();
-    if (!hasWorkload || !hasExecution) {
-        respDoc.put("valid", JsonValue::makeBoolean(false));
-        JsonValue errs = JsonValue::makeArray();
-        errs.push(JsonValue::makeString("missing required fields: workload and execution are required"));
-        respDoc.put("errors", errs);
-        HttpResponse resp;
-        resp.status = 200;
-        resp.headers["Content-Type"] = kJsonContentType;
-        resp.body = respDoc.serialize() + "\n";
-        return resp;
-    }
-    // Real structural validation: cross-check internal consistency of the JSON document.
     JsonValue errs = JsonValue::makeArray();
-    bool docValid = true;
+    auto issue = [&](const char* message) {
+        errs.push(JsonValue::makeString(message));
+    };
 
-    // Check schema version
-    {
-        const auto* schemaNode = doc.find("schema");
-        if (!schemaNode || !schemaNode->asInteger().has_value() || *schemaNode->asInteger() != 1) {
-            errs.push(JsonValue::makeString("schema version must be 1"));
-            docValid = false;
+    const auto* schema = doc.find("schema");
+    if (!schema || schema->asInteger() != 1) {
+        issue("schema version must be 1");
+    }
+    for (const char* field : {"program", "scheduler"}) {
+        const auto* value = doc.find(field);
+        if (!value || !value->asString() || value->asString()->empty()) {
+            errs.push(JsonValue::makeString(std::string("missing or empty '") + field + "' field"));
         }
     }
 
-    // Check required string fields
-    {
-        const auto* progNode = doc.find("program");
-        if (!progNode || !progNode->asString() || progNode->asString()->empty()) {
-            errs.push(JsonValue::makeString("missing or empty 'program' field"));
-            docValid = false;
-        }
-        const auto* schedNode = doc.find("scheduler");
-        if (!schedNode || !schedNode->asString() || schedNode->asString()->empty()) {
-            errs.push(JsonValue::makeString("missing or empty 'scheduler' field"));
-            docValid = false;
-        }
+    const auto* workload = doc.find("workload");
+    const auto* tasks = workload ? workload->find("tasks") : nullptr;
+    const auto* taskCount = workload ? workload->find("task_count") : nullptr;
+    if (!tasks || !tasks->isArray() || !taskCount ||
+        taskCount->asInteger() != static_cast<long long>(tasks->size())) {
+        issue("workload task_count must match the tasks array");
     }
 
-    // Validate execution numerical consistency: busy + idle == total_time * core_count
-    {
-        const auto* execNode = doc.find("execution");
-        if (execNode) {
-            const auto* busyNode  = execNode->find("cpu_busy_time");
-            const auto* idleNode  = execNode->find("cpu_idle_time");
-            const auto* totalNode = execNode->find("total_time");
-            const auto* coresNode = doc.find("core_count");
-            if (busyNode  && busyNode->asInteger()  &&
-                idleNode  && idleNode->asInteger()  &&
-                totalNode && totalNode->asInteger()) {
-                const long long busy  = *busyNode->asInteger();
-                const long long idle  = *idleNode->asInteger();
-                const long long total = *totalNode->asInteger();
-                const long long cores = (coresNode && coresNode->asInteger().has_value())
-                                        ? *coresNode->asInteger() : 1;
-                if (busy  < 0) { errs.push(JsonValue::makeString("cpu_busy_time is negative"));  docValid = false; }
-                if (idle  < 0) { errs.push(JsonValue::makeString("cpu_idle_time is negative"));  docValid = false; }
-                if (total < 0) { errs.push(JsonValue::makeString("total_time is negative"));     docValid = false; }
-                if (cores >= 1 && total >= 0 && busy >= 0 && idle >= 0) {
-                    const long long expected = total * cores;
-                    const long long actual   = busy + idle;
-                    if (actual != expected) {
-                        errs.push(JsonValue::makeString(
-                            "execution totals inconsistent: busy(" + std::to_string(busy) +
-                            ")+idle(" + std::to_string(idle) + ")=" + std::to_string(actual) +
-                            " != total_time(" + std::to_string(total) +
-                            ")*cores(" + std::to_string(cores) + ")=" + std::to_string(expected)));
-                        docValid = false;
-                    }
-                }
-            }
-        }
+    const auto* coreCount = doc.find("core_count");
+    const auto cores = coreCount ? coreCount->asInteger().value_or(0) : 0;
+    if (cores < 1 || cores > static_cast<long long>(ahs::kMaxSimulatedCores)) {
+        issue("core_count is out of range");
     }
 
+    const auto* execution = doc.find("execution");
+    const auto* skipped = execution ? execution->find("skipped") : nullptr;
+    if (!execution || !execution->isObject() || !skipped || !skipped->asBoolean()) {
+        issue("execution must contain a boolean skipped flag");
+    } else if (*skipped->asBoolean()) {
+        const auto* reason = execution->find("reason");
+        if (!reason || !reason->asString() || reason->asString()->empty()) {
+            issue("skipped execution must have a reason");
+        }
+    } else {
+        const auto readTime = [&](const char* field) {
+            const auto* value = execution->find(field);
+            return value ? value->asInteger().value_or(-1) : -1;
+        };
+        const auto busy = readTime("cpu_busy_time");
+        const auto idle = readTime("cpu_idle_time");
+        const auto total = readTime("total_time");
+        constexpr auto maxTime = std::numeric_limits<int>::max();
+        if (busy < 0 || idle < 0 || total < 0 || busy > maxTime || idle > maxTime || total > maxTime) {
+            issue("execution times must be non-negative integers in the supported range");
+        } else if (cores >= 1 && cores <= static_cast<long long>(ahs::kMaxSimulatedCores) &&
+                   busy + idle != total * cores) {
+            issue("execution totals inconsistent: busy + idle must equal total_time * core_count");
+        }
+    }
+    const bool docValid = errs.size() == 0;
     respDoc.put("valid", JsonValue::makeBoolean(docValid));
     respDoc.put("errors", errs);
     respDoc.put("crossValidation", JsonValue::makeString("structural_checks_performed"));

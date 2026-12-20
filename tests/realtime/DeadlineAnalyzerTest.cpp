@@ -211,6 +211,19 @@ TEST(DeadlineAnalyzerTest, AbsoluteDeadlineUsesArrival) {
     EXPECT_TRUE(overall.allDeadlinesMet);
 }
 
+TEST(DeadlineAnalyzerTest, OnlyPositiveRelativeDeadlinesAreAssessed) {
+    Workload workload;
+    workload.addTask(makeTask(1, 3, 0, 0, {{PhaseType::CPU, 2}}));
+    workload.addTask(makeTask(2, 8, 2, 0, {{PhaseType::CPU, 2}}));
+
+    const auto assessment = DeadlineAnalyzer{}.analyze(workload, runWithLowestId(workload));
+    ASSERT_EQ(assessment.taskResults.size(), 1u);
+    EXPECT_EQ(assessment.taskResults[0].taskId, 2);
+    EXPECT_EQ(assessment.taskResults[0].deadline, 10);
+    EXPECT_TRUE(assessment.taskResults[0].metDeadline);
+    EXPECT_EQ(assessment.missedCount, 0u);
+}
+
 TEST(DeadlineAnalyzerTest, EmptyWorkload) {
     DeadlineAnalyzer analyzer;
     const auto overall = analyzer.analyze(Workload(), ExecutionResult());

@@ -1,11 +1,24 @@
 #include "ExecutionEngine.h"
 
 #include <algorithm>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
 
 namespace ahs {
+
+namespace {
+
+int checkedTimeAdd(int time, int duration) {
+    if (duration > std::numeric_limits<int>::max() - time) {
+        throw std::overflow_error("simulation timing exceeds the supported integer range");
+    }
+    return time + duration;
+}
+
+} // namespace
 
 ExecutionEngine::ExecutionEngine(
     const Workload& workload,
@@ -70,6 +83,7 @@ bool ExecutionEngine::globalSchedulingEnabled() const noexcept {
 
 ExecutionResult ExecutionEngine::run() const {
     SimulationClock clock;
+    scheduler_->reset();
 
     // Work on copies so that running the same workload multiple times
     // always starts from the original task state.
@@ -78,6 +92,10 @@ ExecutionResult ExecutionEngine::run() const {
     ExecutionResult result;
     result.setTaskCount(tasks.size());
     result.setCoreCount(coreCount_);
+    for (std::size_t c = 0; c < coreCount_; ++c) {
+        result.setCoreQuantum(c, scheduler_->quantumForCore(c));
+        result.setCorePolicy(c, scheduler_->policyNameForCore(c));
+    }
 
     // Arrival time -> task IDs
     std::map<int, std::vector<int>> arrivals;
@@ -95,6 +113,23 @@ ExecutionResult ExecutionEngine::run() const {
     for (std::size_t i = 0; i < coreCount_; ++i) {
         cores.emplace_back(static_cast<int>(i));
     }
+
+    std::vector<int> phaseStarted(coreCount_, 0);
+    std::vector<int> sliceBudget(coreCount_, 0);
+    auto startCpuPhase = [&](Core& core, const Task& task, int t) {
+        const auto cid = core.id();
+        const int remaining = task.getCurrentPhaseRemainingTime();
+        const int budget = sliceBudget[cid];
+        const auto expiry = budget > 0 && budget < remaining
+            ? std::optional<int>(checkedTimeAdd(t, budget)) : std::nullopt;
+        core.assign(task.getId(), checkedTimeAdd(t, remaining), expiry);
+        phaseStarted[cid] = t;
+    };
+    auto recordCpuStart = [&](const Core& core, int t) {
+        result.recordFirstCpuStart(*core.runningTask(), t);
+        result.addTraceEvent({*core.runningTask(), EventType::CPU_STARTED,
+                              t, t, TaskState::RUNNING, core.id()});
+    };
 
     // Phase 15 adaptive load balancing state. When enabled, READY tasks are
     // placed into real per-core ready queues and every migration/stealing
@@ -121,10 +156,25 @@ ExecutionResult ExecutionEngine::run() const {
     int globalQueueTotalEnqueues = 0;
     if (global) {
         globalQueue_.clear();
-        for (const auto& [id, task] : tasks) {
-            lastCore[id] = -1;
-        }
     }
+
+    // Shared ready sets have no owner queue. Count actual CPU changes only
+    // after a task has run at least once. Balanced queues record transfers
+    // when ownership changes and must not count them again at dispatch.
+    auto recordDispatchCore = [&](int id, int core, int time) {
+        auto prior = lastCore.find(id);
+        if (prior != lastCore.end() && prior->second != core) {
+            result.addTraceEvent({id, EventType::TASK_MIGRATED, time, time,
+                                  TaskState::READY, prior->second, core});
+            result.addCoreMigration(core);
+            if (global) {
+                result.addGlobalDecision("T" + std::to_string(id) + " migrated Core " +
+                    std::to_string(prior->second) + " -> Core " + std::to_string(core) +
+                    " (G-EDF global ready queue)");
+            }
+        }
+        lastCore[id] = core;
+    };
 
     // I/O completion time -> task ID
     std::multimap<int, int> ioCompletions;
@@ -138,10 +188,6 @@ ExecutionResult ExecutionEngine::run() const {
     std::size_t eventStep = 0;
 
     for (;;) {
-        if (++eventStep > kMaxEventSteps) {
-            break;
-        }
-
         std::optional<int> nextArrival =
             arrivals.empty()
                 ? std::optional<int>{}
@@ -178,6 +224,9 @@ ExecutionResult ExecutionEngine::run() const {
             break;
         }
 
+        if (++eventStep > kMaxEventSteps) {
+            throw std::length_error("simulation event limit exceeded");
+        }
         const int t = *nextTime;
 
         // ------------------------------------------------------------
@@ -200,6 +249,8 @@ ExecutionResult ExecutionEngine::run() const {
         // Queue statistics count only successful insertions (READY state,
         // not already present), matching real queue contents.
         auto enqueueReady = [&](int id) {
+            tasks.at(id).setReadyTime(t);
+            scheduler_->onTaskReady(&tasks.at(id));
             if (!global) {
                 enqueueOnOwner(id);
                 return;
@@ -226,9 +277,9 @@ ExecutionResult ExecutionEngine::run() const {
                 sample.coreId = c;
                 sample.queuedTasks =
                     static_cast<int>(readyQueues_[c].size());
-                int pending = 0;
+                int pending = cores[c].isBusy() ? *cores[c].cpuCompletionTime() - t : 0;
                 for (const Task* queued : readyQueues_[c].tasks()) {
-                    pending += queued->getCurrentPhaseRemainingTime();
+                    pending = checkedTimeAdd(pending, queued->getCurrentPhaseRemainingTime());
                 }
                 sample.pendingCpu = pending;
                 samples.push_back(sample);
@@ -305,6 +356,23 @@ ExecutionResult ExecutionEngine::run() const {
         }
 
         clock.advanceTo(t);
+
+        // Settle a running slice before releasing the core and requeueing.
+        auto preempt = [&](Core& core, int executed) {
+            const int id = *core.runningTask();
+            Task& task = tasks.at(id);
+            task.execute(executed);
+            core.recordBusy(executed);
+            result.addCpuBusyTime(executed);
+            result.addCoreBusyTime(core.id(), executed);
+            result.addTraceEvent({id, EventType::PREEMPTED, t, t, TaskState::RUNNING, core.id()});
+            task.setState(TaskState::READY);
+            ready.insert(id);
+            enqueueReady(id);
+            scheduler_->onTaskPreempted(&task);
+            core.release();
+        };
+        std::vector<bool> continuing(coreCount_, false);
 
         /*
          * Event order at the same logical time:
@@ -390,7 +458,7 @@ ExecutionResult ExecutionEngine::run() const {
                 const int ioDuration =
                     task.getCurrentPhaseRemainingTime();
 
-                ioCompletions.emplace(t + ioDuration, id);
+                ioCompletions.emplace(checkedTimeAdd(t, ioDuration), id);
 
                 core.release();
             }
@@ -398,86 +466,27 @@ ExecutionResult ExecutionEngine::run() const {
             // Next phase is another CPU phase.
             else {
 
-                // Consecutive CPU phases continue execution on the same
-                // core without releasing it.
-                result.addTraceEvent(
-                    TraceEvent{
-                        id,
-                        EventType::CPU_STARTED,
-                        t,
-                        t,
-                        TaskState::RUNNING,
-                        core.id()
-                    }
-                );
-
-                const int remaining =
-                    task.getCurrentPhaseRemainingTime();
-                const int quantum = scheduler_->getQuantum();
-
-                const std::optional<int> preempt =
-                    (quantum > 0 && quantum < remaining)
-                        ? std::optional<int>(t + quantum)
-                        : std::nullopt;
-
-                // Release then re-assign so the Core assignment invariant
-                // (at most one running task per core) is never violated.
+                // Adjacent CPU phases consume the same Round Robin slice.
+                const auto cid = core.id();
                 core.release();
-                core.assign(id, t + remaining, preempt);
+                if (scheduler_->quantumForCore(cid) > 0) {
+                    sliceBudget[cid] -= burst;
+                }
+                startCpuPhase(core, task, t);
+                continuing[cid] = true;
             }
         }
 
-        // ------------------------------------------------------------
-        // 2. PREEMPTION (quantum expired)
-        // ------------------------------------------------------------
+        // 2. Settle quantum expirations before same-tick arrivals.
         for (Core& core : cores) {
-            if (!core.isBusy()) {
-                continue;
+            const auto cid = core.id();
+            if (!core.isBusy()) continue;
+            const bool expiredAtBoundary = continuing[cid] &&
+                scheduler_->quantumForCore(cid) > 0 && sliceBudget[cid] == 0;
+            if (core.preemptionTime() == t || expiredAtBoundary) {
+                preempt(core, t - phaseStarted[cid]);
+                continuing[cid] = false;
             }
-            if (!core.preemptionTime().has_value() ||
-                *core.preemptionTime() != t) {
-                continue;
-            }
-
-            const int id = *core.runningTask();
-            Task& task = tasks.at(id);
-
-            const int quantum = scheduler_->getQuantum();
-
-            // Execute the task for the quantum (it must be < remaining
-            // because the burst end was computed from the full remaining
-            // time and the preemption time was set only when
-            // quantum < remaining).
-            task.execute(quantum);
-
-            core.recordBusy(quantum);
-            result.addCpuBusyTime(quantum);
-            result.addCoreBusyTime(core.id(), quantum);
-
-            result.addTraceEvent(
-                TraceEvent{
-                    id,
-                    EventType::PREEMPTED,
-                    t,
-                    t,
-                    TaskState::RUNNING,
-                    core.id()
-                }
-            );
-
-            task.setState(TaskState::READY);
-
-            ready.insert(id);
-
-            // The preempted task returns to the READY queue: its owning
-            // core's queue (Phase 15 adaptive mode) or the shared global
-            // queue (Phase 16 global mode).
-            enqueueReady(id);
-
-            // Notify the scheduler so it can update internal ordering.
-            scheduler_->onTaskPreempted(&task);
-
-            core.release();
         }
 
         // ------------------------------------------------------------
@@ -532,7 +541,7 @@ ExecutionResult ExecutionEngine::run() const {
                         task.getCurrentPhaseRemainingTime();
 
                     ioCompletions.emplace(
-                        t + ioDuration,
+                        checkedTimeAdd(t, ioDuration),
                         id
                     );
                 }
@@ -639,7 +648,7 @@ ExecutionResult ExecutionEngine::run() const {
                         task.getCurrentPhaseRemainingTime();
 
                     ioCompletions.emplace(
-                        t + ioDuration,
+                        checkedTimeAdd(t, ioDuration),
                         id
                     );
                 }
@@ -691,18 +700,70 @@ ExecutionResult ExecutionEngine::run() const {
             }
         }
 
+        // Higher-ranked arrivals and I/O returns may displace running CPU
+        // work. Reserve the existing idle slots before comparing shared
+        // READY tasks with the lowest-ranked running jobs.
+        if (adaptive) {
+            for (Core& core : cores) {
+                if (!core.isBusy()) continue;
+                const auto cid = core.id();
+                const auto rank = scheduler_->preemptionRank(tasks.at(*core.runningTask()), cid);
+                if (rank && std::any_of(readyQueues_[cid].tasks().begin(), readyQueues_[cid].tasks().end(),
+                    [&](const Task* task) { return scheduler_->preemptionRank(*task, cid) < rank; })) {
+                    preempt(core, t - phaseStarted[cid]);
+                    continuing[cid] = false;
+                }
+            }
+        } else if (!ready.empty() && scheduler_->sharedPreemptionOrder() &&
+                   scheduler_->preemptionRank(tasks.at(*ready.begin()), 0)) {
+            std::vector<long long> readyRanks;
+            for (int id : ready) readyRanks.push_back(*scheduler_->preemptionRank(tasks.at(id), 0));
+            std::sort(readyRanks.begin(), readyRanks.end());
+            std::vector<std::pair<long long, int>> runningRanks;
+            for (const Core& core : cores) {
+                if (core.isBusy()) runningRanks.emplace_back(
+                    *scheduler_->preemptionRank(tasks.at(*core.runningTask()), 0), core.id());
+            }
+            std::sort(runningRanks.rbegin(), runningRanks.rend());
+            const auto idle = coreCount_ - runningRanks.size();
+            for (std::size_t i = 0; i + idle < readyRanks.size() && i < runningRanks.size(); ++i) {
+                const auto [rank, cid] = runningRanks[i];
+                if (readyRanks[idle + i] >= rank) break;
+                preempt(cores[cid], t - phaseStarted[cid]);
+                continuing[cid] = false;
+            }
+        }
+        for (const Core& core : cores) {
+            if (continuing[core.id()]) recordCpuStart(core, t);
+        }
+
+        auto dispatch = [&](Core& core, Task& task) {
+            task.setState(TaskState::RUNNING);
+            sliceBudget[core.id()] = scheduler_->quantumForCore(core.id());
+            startCpuPhase(core, task, t);
+            recordCpuStart(core, t);
+        };
+
         // ------------------------------------------------------------
         // 5. DISPATCH
         // ------------------------------------------------------------
-        for (Core& core : cores) {
+        std::vector<std::size_t> dispatchOrder(coreCount_);
+        std::iota(dispatchOrder.begin(), dispatchOrder.end(), 0);
+        if (adaptive) {
+            // Give idle owners first access to their own work. Only the
+            // remaining idle cores can steal from backlogged queues.
+            std::stable_partition(dispatchOrder.begin(), dispatchOrder.end(), [&](std::size_t cid) {
+                return !readyQueues_[cid].empty();
+            });
+        }
+        for (std::size_t cid : dispatchOrder) {
+            Core& core = cores[cid];
             if (core.isBusy()) {
                 continue;
             }
             if (ready.empty()) {
                 break;
             }
-
-            const std::size_t cid = static_cast<std::size_t>(core.id());
 
             // ------------------------------------------------------------
             // Phase 16 GLOBAL DISPATCH (G-EDF)
@@ -748,68 +809,18 @@ ExecutionResult ExecutionEngine::run() const {
                         "global queue");
                 }
 
-                // A task resuming on a core different from the one it last
-                // ran on is a REAL cross-core migration: trace event,
-                // per-core counter, and an explainable decision line.
-                const int previousCore = lastCore[id];
-                if (previousCore != -1 &&
-                    previousCore != static_cast<int>(cid)) {
-                    result.addTraceEvent(
-                        TraceEvent{
-                            id,
-                            EventType::TASK_MIGRATED,
-                            t,
-                            t,
-                            TaskState::READY,
-                            previousCore,
-                            static_cast<int>(cid)
-                        }
-                    );
-                    result.addCoreMigration(cid);
-                    result.addGlobalDecision(
-                        "T" + std::to_string(id) +
-                        " migrated Core " +
-                        std::to_string(previousCore) +
-                        " -> Core " + std::to_string(cid) +
-                        " (G-EDF global ready queue)");
-                }
-                lastCore[id] = static_cast<int>(cid);
-
+                recordDispatchCore(id, core.id(), t);
                 ready.erase(id);
 
-                Task& task = tasks.at(id);
-
-                task.setState(TaskState::RUNNING);
-
-                const int remaining =
-                    task.getCurrentPhaseRemainingTime();
-                const int quantum = scheduler_->getQuantum();
-
-                const std::optional<int> preempt =
-                    (quantum > 0 && quantum < remaining)
-                        ? std::optional<int>(t + quantum)
-                        : std::nullopt;
-
-                core.assign(id, t + remaining, preempt);
-
-                result.addTraceEvent(
-                    TraceEvent{
-                        id,
-                        EventType::CPU_STARTED,
-                        t,
-                        t,
-                        TaskState::RUNNING,
-                        core.id()
-                    }
-                );
+                dispatch(core, tasks.at(id));
 
                 result.addGlobalDecision(
                     "Core " + std::to_string(cid) +
                     " -> T" + std::to_string(id) +
                     " (G-EDF: absolute deadline " +
-                    std::to_string(
-                        static_cast<long long>(task.getArrivalTime()) +
-                        static_cast<long long>(task.getDeadline())) +
+                    (chosen->getDeadline() > 0
+                        ? std::to_string(static_cast<long long>(chosen->getArrivalTime()) + chosen->getDeadline())
+                        : std::string("none")) +
                     ", selected from " +
                     std::to_string(eligible.size()) +
                     " globally READY task(s))");
@@ -867,31 +878,7 @@ ExecutionResult ExecutionEngine::run() const {
                 owners[id] = static_cast<int>(cid);
                 ready.erase(id);
 
-                Task& task = tasks.at(id);
-
-                task.setState(TaskState::RUNNING);
-
-                const int remaining =
-                    task.getCurrentPhaseRemainingTime();
-                const int quantum = scheduler_->getQuantum();
-
-                const std::optional<int> preempt =
-                    (quantum > 0 && quantum < remaining)
-                        ? std::optional<int>(t + quantum)
-                        : std::nullopt;
-
-                core.assign(id, t + remaining, preempt);
-
-                result.addTraceEvent(
-                    TraceEvent{
-                        id,
-                        EventType::CPU_STARTED,
-                        t,
-                        t,
-                        TaskState::RUNNING,
-                        core.id()
-                    }
-                );
+                dispatch(core, tasks.at(id));
                 continue;
             }
 
@@ -900,7 +887,7 @@ ExecutionResult ExecutionEngine::run() const {
              *
              * The engine builds the set of READY candidate tasks and asks
              * the Scheduler which task should execute next. Free cores are
-             * filled in ascending core-ID order; the Scheduler is asked
+             * filled in ascending core-ID order in shared mode; the Scheduler is asked
              * once per core, and each chosen task is removed from the
              * READY set before the next core is filled. The engine never
              * applies a scheduling policy of its own.
@@ -930,33 +917,10 @@ ExecutionResult ExecutionEngine::run() const {
                 );
             }
 
+            recordDispatchCore(id, core.id(), t);
             ready.erase(id);
 
-            Task& task = tasks.at(id);
-
-            task.setState(TaskState::RUNNING);
-
-            const int remaining =
-                task.getCurrentPhaseRemainingTime();
-            const int quantum = scheduler_->getQuantum();
-
-            const std::optional<int> preempt =
-                (quantum > 0 && quantum < remaining)
-                    ? std::optional<int>(t + quantum)
-                    : std::nullopt;
-
-            core.assign(id, t + remaining, preempt);
-
-            result.addTraceEvent(
-                TraceEvent{
-                    id,
-                    EventType::CPU_STARTED,
-                    t,
-                    t,
-                    TaskState::RUNNING,
-                    core.id()
-                }
-            );
+            dispatch(core, tasks.at(id));
         }
 
         lastEventTime = t;

@@ -9,7 +9,7 @@ namespace ahs {
  *
  * First-Come, First-Served scheduling.
  *
- * Among READY tasks, selects the one that arrived earliest.
+ * Among READY tasks, selects the one that entered the CPU-ready queue earliest.
  * Tie-break: lowest task ID (deterministic).
  */
 class FCFSScheduler : public Scheduler {

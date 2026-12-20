@@ -3,6 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #ifdef _WIN32
 #include <windows.h>
@@ -64,7 +65,6 @@ static const char* stateName(std::optional<ahs::TaskState> state) {
 static void printUsage(const char* prog, std::ostream& out) {
     out << "Usage: " << prog << " [scheduler]\n";
     out << "Available schedulers:\n";
-    out << "  lowestid  - LowestTaskId (Phase 5 baseline)\n";
     out << "  fcfs      - First-Come, First-Served\n";
     out << "  sjf       - Shortest Job First\n";
     out << "  priority  - Priority (higher numeric = higher priority)\n";
@@ -72,33 +72,16 @@ static void printUsage(const char* prog, std::ostream& out) {
     out << "  rr4       - Round Robin (quantum=4)\n";
     out << "  edf       - Earliest Deadline First (absolute deadline = arrival + relative deadline)\n";
     out << "  rm        - Rate Monotonic (shorter period = higher fixed priority)\n";
-    out << "  all       - Run all schedulers\n";
-    out << "  adaptive  - Classify workload and select a scheduler automatically\n";
-    out << "  hybrid    - Hybrid adaptive multi-core scheduling (Phase 12)\n";
-    out << "  phase13   - Multi-core adaptive scheduling (Phase 13)\n";
-    out << "  phase14   - Phase 14 per-core scheduling queue\n";
-    out << "  phase15   - Phase 15 adaptive load balancing + work stealing\n";
-    out << "              Usage: " << prog << " phase15 <cores> [workloadFile]\n";
-    out << "              <cores> must be 1..64; workloadFile is optional\n";
-    out << "              (default: examples/workloads/basic_workload.txt)\n";
-    out << "  phase16   - Phase 16 global G-EDF multiprocessor scheduling\n";
-    out << "              Usage: " << prog << " phase16 <cores> [workloadFile]\n";
-    out << "              <cores> must be 1..64; workloadFile is optional\n";
-    out << "              (default: examples/workloads/basic_workload.txt)\n";
-    out << "  phase17   - Phase 17 global G-EDF schedulability analysis +\n";
-    out << "              feasibility verification\n";
-    out << "              Usage: " << prog << " phase17 <cores> [workloadFile]\n";
-    out << "              <cores> must be 1..64; workloadFile is optional\n";
-    out << "              (default: examples/workloads/basic_workload.txt)\n";
+    out << "  all       - Run all public schedulers\n";
     out << "  multicore - Multi-core execution\n";
     out << "              Usage: " << prog << " multicore <cores> [scheduler]\n";
-    out << "              <cores> must be 1..64; scheduler defaults to lowestid\n";
-    out << "              and may be any scheduler above or 'adaptive'\n";
-    out << "Default: lowestid\n";
+    out << "              <cores> must be 1..64; scheduler defaults to EDF\n";
+    out << "              and may be any public scheduler above\n";
+    out << "Default: edf\n";
     out << "\n";
     out << "Append --json to any mode to emit the deterministic machine-readable\n";
     out << "experiment document (Phase 18) on stdout instead of the human text.\n";
-    out << "Example: " << prog << " phase17 2 examples/workloads/rt_workload.txt --json\n";
+    out << "Example: " << prog << " edf 2 examples/workloads/rt_workload.txt --json\n";
 }
 
 static std::unique_ptr<ahs::Scheduler> createScheduler(const std::string& name) {
@@ -168,7 +151,7 @@ static void runWithHybrid(const ahs::Workload& workload, std::size_t coreCount) 
 
     std::cout << "HYBRID DECISION\n";
     std::cout << "---------------\n";
-    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Selected Policy: " << (profile.coreCount > 1 ? "Per-core policies" : ahs::hybridPolicyName(decision.selectedPolicy)) << "\n";
     std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
     std::cout << "Reason: " << decision.reason << "\n";
     std::cout << "\n";
@@ -235,7 +218,7 @@ static void runWithPhase13(const ahs::Workload& workload, std::size_t coreCount)
 
     std::cout << "PHASE 13 DECISION\n";
     std::cout << "----------------\n";
-    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Selected Policy: " << (profile.coreCount > 1 ? "Per-core policies" : ahs::hybridPolicyName(decision.selectedPolicy)) << "\n";
     std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
     std::cout << "Reason: " << decision.reason << "\n";
     std::cout << "\n";
@@ -442,7 +425,7 @@ static void runWithPhase14(const ahs::Workload& workload, std::size_t coreCount)
 
     std::cout << "PHASE 14 DECISION\n";
     std::cout << "-----------------\n";
-    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Selected Policy: " << (profile.coreCount > 1 ? "Per-core policies" : ahs::hybridPolicyName(decision.selectedPolicy)) << "\n";
     std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
     std::cout << "Reason: " << decision.reason << "\n";
     std::cout << "\n";
@@ -561,7 +544,7 @@ static void runWithPhase14(const ahs::Workload& workload, std::size_t coreCount)
         // Count per-core metrics from the actual execution trace:
         //   taskCount  - distinct tasks dispatched on the core (first CPU_STARTED)
         //   contextSwitches - CPU dispatch events on the core
-        //   quantumExpirations - preemption events on the core
+        //   quantumExpirations - time-slice expirations on the core
         std::vector<int> tasksPerCore(result.coreCount(), 0);
         std::vector<int> contextSwitchesPerCore(result.coreCount(), 0);
         std::vector<int> quantumExpirationsPerCore(result.coreCount(), 0);
@@ -582,7 +565,7 @@ static void runWithPhase14(const ahs::Workload& workload, std::size_t coreCount)
                         tasksPerCore[cid]++;
                     }
                 }
-            } else if (event.type == ahs::EventType::PREEMPTED) {
+            } else if (event.type == ahs::EventType::PREEMPTED && result.coreQuantum(cid) > 0) {
                 quantumExpirationsPerCore[cid]++;
             }
         }
@@ -643,7 +626,7 @@ static void runWithPhase15(const ahs::Workload& workload, std::size_t coreCount)
 
     std::cout << "PHASE 15 DECISION\n";
     std::cout << "-----------------\n";
-    std::cout << "Selected Policy: " << ahs::hybridPolicyName(decision.selectedPolicy) << "\n";
+    std::cout << "Selected Policy: " << (profile.coreCount > 1 ? "Per-core policies" : ahs::hybridPolicyName(decision.selectedPolicy)) << "\n";
     std::cout << "Real-Time Safe: " << (decision.realTimeSafe ? "YES" : "NO") << "\n";
     std::cout << "Reason: " << decision.reason << "\n";
     std::cout << "\n";
@@ -774,7 +757,7 @@ static void runWithPhase15(const ahs::Workload& workload, std::size_t coreCount)
                         tasksPerCore[cid]++;
                     }
                 }
-            } else if (event.type == ahs::EventType::PREEMPTED) {
+            } else if (event.type == ahs::EventType::PREEMPTED && result.coreQuantum(cid) > 0) {
                 quantumExpirationsPerCore[cid]++;
             }
         }
@@ -985,7 +968,7 @@ static void runWithPhase16(const ahs::Workload& workload, std::size_t coreCount)
                     tasksPerCore[cid]++;
                 }
             }
-        } else if (event.type == ahs::EventType::PREEMPTED) {
+        } else if (event.type == ahs::EventType::PREEMPTED && result.coreQuantum(cid) > 0) {
             quantumExpirationsPerCore[cid]++;
         }
     }
@@ -1309,7 +1292,7 @@ static void runWithPhase17(const ahs::Workload& workload,
                     tasksPerCore[cid]++;
                 }
             }
-        } else if (event.type == ahs::EventType::PREEMPTED) {
+        } else if (event.type == ahs::EventType::PREEMPTED && result.coreQuantum(cid) > 0) {
             quantumExpirationsPerCore[cid]++;
         }
     }
@@ -1700,7 +1683,7 @@ static void runMultiCore(
     if (schedulerName == "adaptive") {
         const ahs::WorkloadClassifier classifier;
         const ahs::WorkloadClassification classification =
-            classifier.classify(workload);
+            classifier.classify(workload, coreCount);
 
         const ahs::SchedulabilityAnalyzer schedulability;
         const ahs::AnalysisResult edfResult =
@@ -1715,9 +1698,6 @@ static void runMultiCore(
         std::cout << "Scheduler: " << recommendation.schedulerName()
                   << " (adaptive)\n";
         std::cout << "Reason: " << recommendation.reason << "\n";
-        std::cout << "Note: the adaptive recommendation is based on "
-                     "single-CPU schedulability analysis; it is not a "
-                     "multi-core schedulability guarantee.\n";
 
         scheduler = ahs::makeScheduler(recommendation.scheduler);
         if (!scheduler) {
@@ -1889,7 +1869,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
         }
     }
     const std::string mode =
-        (modeIndex >= 0) ? argv[modeIndex] : "lowestid";
+        (modeIndex >= 0) ? argv[modeIndex] : "edf";
     const auto argAt = [argc, argv, modeIndex](int offset) -> const char* {
         if (modeIndex < 0) {
             return nullptr;
@@ -1904,6 +1884,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
     // multicore REQUIRE a core count; phase13/14 default to 1 when absent.
     const bool coresRequired =
         (mode == "phase15" || mode == "phase16" || mode == "phase17" ||
+         mode == "gedf" ||
          mode == "multicore");
     // Positional argument layout depends on the mode: core-requiring modes
     // bind <cores> [workloadFile]; multicore binds <cores> <scheduler>;
@@ -1966,7 +1947,8 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
         (mode == "lowestid" || mode == "fcfs" || mode == "sjf" ||
          mode == "priority" || mode == "rr" || mode == "rr4" ||
          mode == "edf" || mode == "rm" || mode == "adaptive" ||
-         mode == "hybrid" || mode == "phase15" || mode == "phase16" ||
+         mode == "hybrid" || mode == "phase13" || mode == "phase14" ||
+         mode == "phase15" || mode == "gedf" || mode == "phase16" ||
          mode == "phase17" || mode == "multicore");
     ahs::Workload workload = defaultWorkload;
     std::string workloadSource = defaultSource;
@@ -2002,7 +1984,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
 
     if (mode == "all") {
         const char* schedulers[] = {
-            "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm"
+            "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm"
         };
         for (const char* name : schedulers) {
             ahs::experiment::JsonExperimentData allData = data;
@@ -2100,10 +2082,10 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
         return 0;
     }
 
-    if (mode == "phase16" || mode == "phase17") {
+    if (mode == "gedf" || mode == "phase16" || mode == "phase17") {
         data.run.mode = mode;
         data.run.scheduler = "gedf";
-        if (mode == "phase17") {
+        if (mode == "phase17" || mode == "gedf") {
             const ahs::GlobalSchedulabilityAnalyzer globalAnalyzer;
             const ahs::AnalysisResult gedfResult =
                 globalAnalyzer.analyze(workload, coreCount);
@@ -2127,7 +2109,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
             /* imbalanceThreshold = */ 0.25,
             /* enableGlobalScheduling = */ true);
         const ahs::ExecutionResult result = engine.run();
-        if (mode == "phase17") {
+        if (mode == "phase17" || mode == "gedf") {
             const ahs::DeadlineAnalyzer deadlineAnalyzer;
             const ahs::OverallDeadlineResult deadlines =
                 deadlineAnalyzer.analyze(workload, result);
@@ -2143,7 +2125,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
 
     if (mode == "multicore") {
         data.run.mode = "multicore";
-        std::string multicoreScheduler = "lowestid";
+        std::string multicoreScheduler = "edf";
         const char* schedulerText = argAt(2);
         if (schedulerText != nullptr) {
             multicoreScheduler = schedulerText;
@@ -2188,7 +2170,7 @@ static int runJsonDispatch(const ahs::Workload& defaultWorkload,
         std::unique_ptr<ahs::Scheduler> scheduler;
         if (multicoreScheduler == "adaptive") {
             const ahs::WorkloadClassifier classifier;
-            data.classification = classifier.classify(workload);
+            data.classification = classifier.classify(workload, coreCount);
             if (!data.classification->valid) {
                 data.classification.reset();
                 data.executionSkipped = true;
@@ -2272,7 +2254,7 @@ static std::string resolveWorkloadPath(const std::string& path) {
     return path;
 }
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
     // Handle help before any workload parsing, scheduler creation, or
     // execution: help must print usage and exit without touching the workload.
     if (argc >= 2) {
@@ -2376,7 +2358,7 @@ int main(int argc, char* argv[]) {
         std::cout << "\n\n";
     }
 
-    std::string schedulerName = "lowestid";
+    std::string schedulerName = "edf";
     if (argc >= 2) {
         schedulerName = argv[1];
     }
@@ -2387,7 +2369,7 @@ int main(int argc, char* argv[]) {
 
     if (schedulerName == "all") {
         const char* schedulers[] = {
-            "lowestid", "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm"
+            "fcfs", "sjf", "priority", "rr", "rr4", "edf", "rm"
         };
         for (const char* name : schedulers) {
             runWithScheduler(workload, createScheduler(name));
@@ -2509,7 +2491,7 @@ int main(int argc, char* argv[]) {
             }
         }
         runWithPhase16(phase16Workload, coreCount);
-    } else if (schedulerName == "phase17") {
+    } else if (schedulerName == "phase17" || schedulerName == "gedf") {
         // Phase 17 global G-EDF schedulability analysis + feasibility verification
         // Usage: AHS-RTOS phase17 <cores> [workloadFile]
         if (argc < 3) {
@@ -2569,7 +2551,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
 
-        std::string multicoreScheduler = "lowestid";
+        std::string multicoreScheduler = "edf";
         if (argc >= 4) {
             multicoreScheduler = argv[3];
         }
@@ -2605,4 +2587,10 @@ int main(int argc, char* argv[]) {
     ahs::System sys;
     sys.start();
     return 0;
+} catch (const std::overflow_error& error) {
+    std::cerr << "Simulation failed: " << error.what() << '\n';
+    return 1;
+} catch (const std::length_error& error) {
+    std::cerr << "Simulation failed: " << error.what() << '\n';
+    return 1;
 }

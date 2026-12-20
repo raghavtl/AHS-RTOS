@@ -1,5 +1,6 @@
 #include "WorkloadAdapter.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <utility>
@@ -19,7 +20,7 @@ namespace {
 // Mirrors the existing CLI path resolution (main.cpp resolveWorkloadPath):
 // try the path as given; on Windows also try next to the executable; and
 // finally against the repository source directory when the build defines
-// AHS_RTOS_SOURCE_DIR.
+// AHS_RTOS_SOURCE_DIR, plus fallback support for environment roots.
 std::string resolvePathLikeCli(const std::string& path) {
     {
         std::ifstream probe(path);
@@ -59,6 +60,15 @@ std::string resolvePathLikeCli(const std::string& path) {
         }
     }
 #endif
+    // Fallback environment check for robust daemon/web execution paths
+    const char* envRoot = std::getenv("AHS_WORKLOAD_ROOT");
+    if (envRoot != nullptr) {
+        const std::string candidate = std::string(envRoot) + "/" + path;
+        std::ifstream probe(candidate);
+        if (probe.good()) {
+            return candidate;
+        }
+    }
     return path;
 }
 

@@ -58,16 +58,23 @@ SchedulingRecommendation AdaptiveScheduler::recommend(
     }
 
     if (classification.realTimePresent) {
+        const std::string multicoreNote = classification.coreCount > 1
+            ? ". The stated analysis applies to one core; multicore execution is evaluated separately."
+            : "";
         // RM is proven schedulable by a conservative utilization bound; it is
         // preferred over EDF when both are proven because fixed-priority
         // scheduling is deterministic and has minimal overhead.
         if (rmAnalysis.schedulable()) {
             recommendation.scheduler = RecommendedScheduler::RATE_MONOTONIC;
-            recommendation.realTimeSafe = true;
+            recommendation.realTimeSafe = classification.totalIoExecution == 0;
             recommendation.reason =
                 "Rate Monotonic is proven schedulable for this implicit-deadline "
                 "periodic workload by the RM utilization bound; fixed-priority "
                 "scheduling is deterministic and has minimal overhead";
+            if (!recommendation.realTimeSafe)
+                recommendation.reason += ". The CPU-only bound does not cover this workload's I/O.";
+            recommendation.realTimeSafe = recommendation.realTimeSafe && multicoreNote.empty();
+            recommendation.reason += multicoreNote;
             return recommendation;
         }
 
@@ -75,11 +82,15 @@ SchedulingRecommendation AdaptiveScheduler::recommend(
         // deadlines, so it is chosen whenever RM could not prove the workload.
         if (edfAnalysis.schedulable()) {
             recommendation.scheduler = RecommendedScheduler::EDF;
-            recommendation.realTimeSafe = true;
+            recommendation.realTimeSafe = classification.totalIoExecution == 0;
             recommendation.reason =
                 "EDF is proven schedulable for this implicit-deadline periodic "
                 "workload by the exact EDF test (U <= 1); the RM utilization "
                 "bound is not satisfied";
+            if (!recommendation.realTimeSafe)
+                recommendation.reason += ". The CPU-only bound does not cover this workload's I/O.";
+            recommendation.realTimeSafe = recommendation.realTimeSafe && multicoreNote.empty();
+            recommendation.reason += multicoreNote;
             return recommendation;
         }
 
@@ -100,6 +111,7 @@ SchedulingRecommendation AdaptiveScheduler::recommend(
                 "provides the strongest sufficient test, but no deadline "
                 "guarantee is provided";
         }
+        recommendation.reason += multicoreNote;
         return recommendation;
     }
 

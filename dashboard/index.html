@@ -63,7 +63,7 @@
     </button>
     <button type="button" class="nav-item" data-area="analysis" id="nav-analysis">
       <span class="nav-index">02</span>
-      <span>ANALYSIS</span>
+      <span>CLASSIFY &amp; SELECT</span>
     </button>
     <button type="button" class="nav-item" data-area="execution" id="nav-execution">
       <span class="nav-index">03</span>
@@ -147,23 +147,28 @@
 
             <div class="form-field">
               <label for="task-deadline">
-                <span class="field-label">Deadline</span>
+                <span class="field-label">Relative deadline (0 = none)</span>
               </label>
-              <input id="task-deadline" type="number" min="1" step="1" value="30" inputmode="numeric">
+              <input id="task-deadline" type="number" min="0" step="1" value="30" inputmode="numeric">
             </div>
 
             <div class="form-field">
               <label for="task-period">
-                <span class="field-label">Period</span>
+                <span class="field-label">Period (0 = aperiodic)</span>
               </label>
-              <input id="task-period" type="number" min="1" step="1" value="30" inputmode="numeric">
+              <input id="task-period" type="number" min="0" step="1" value="30" inputmode="numeric">
             </div>
 
             <div class="form-field">
               <label for="task-priority">
                 <span class="field-label">Priority</span>
               </label>
-              <input id="task-priority" type="number" min="1" step="1" value="1" inputmode="numeric">
+              <input id="task-priority" type="number" min="0" step="1" value="1" inputmode="numeric">
+            </div>
+
+            <div class="form-field">
+              <label for="task-wcet"><span class="field-label">WCET (optional ticks)</span></label>
+              <input id="task-wcet" type="number" min="0" step="1" inputmode="numeric">
             </div>
 
             <div class="form-field">
@@ -243,7 +248,7 @@
                 <span class="field-label">Scheduler</span>
               </label>
               <select id="input-scheduler">
-                <option value="gedf" selected>G-EDF</option>
+                <option value="auto" selected>Automatic selection</option>
                 <option value="edf">EDF</option>
                 <option value="rm">Rate Monotonic</option>
                 <option value="priority">Priority</option>
@@ -251,9 +256,6 @@
                 <option value="sjf">SJF</option>
                 <option value="rr">Round Robin</option>
                 <option value="rr4">Round Robin (Q=4)</option>
-                <option value="lowestid">Lowest-ID</option>
-                <option value="adaptive">Adaptive</option>
-                <option value="hybrid">Hybrid</option>
               </select>
             </div>
 
@@ -265,10 +267,10 @@
               <input id="input-cores" type="number" min="1" max="64" step="1" value="4" inputmode="numeric">
             </div>
 
-            <div class="form-field" id="input-quantum" hidden>
+            <div class="form-field" id="input-quantum">
               <label for="input-quantum-value">
                 <span class="field-label">Quantum</span>
-                <span class="field-description">Time quantum for round-robin (engine default: 2).</span>
+                <span class="field-description">Time quantum for the configurable Round Robin policy (engine default: 2 ticks).</span>
               </label>
               <input id="input-quantum-value" type="number" min="1" step="1" value="2" inputmode="numeric">
             </div>
@@ -277,7 +279,7 @@
 
           <div class="form-actions">
             <button type="button" class="btn-primary" id="btn-run">
-              <span class="button-icon">▶</span> START AHS-RTOS EXECUTION
+              <span class="button-icon">▶</span> <span id="run-action-label">EVALUATE &amp; EXECUTE</span>
             </button>
             <button type="button" class="btn-secondary" id="btn-compare">
               Compare Schedulers
@@ -292,7 +294,7 @@
           </div>
           <div class="configuration-item">
             <span>Scheduler</span>
-            <strong id="config-scheduler">G-EDF</strong>
+            <strong id="config-scheduler">Automatic selection</strong>
           </div>
           <div class="configuration-item">
             <span>Cores</span>
@@ -317,16 +319,18 @@
       <div class="section-heading">
         <div>
           <span class="section-kicker">STEP 02</span>
-          <h2 class="panel-title">Scheduler Analysis</h2>
+          <h2 class="panel-title">Workload Classification &amp; Scheduler Selection</h2>
           <p class="panel-hint">
-            Analytical results returned by the AHS-RTOS engine.
-            All feasibility and schedulability data comes from the real engine.
+            Review the workload profile, candidate executions and the selected policy.
           </p>
         </div>
       </div>
 
 
-      <!-- Scheduler Analysis (EDF / RM / G-EDF) -->
+      <section class="panel" aria-label="Workload classification">
+        <h3>Workload Classification</h3>
+        <div id="workflow-classification" class="view-holder">Create a workload and run the experiment.</div>
+      </section>
 
       <section class="panel" id="view-analysis" aria-label="Scheduler analysis">
         <div class="section-heading">
@@ -335,27 +339,13 @@
             <h2 class="panel-title">Feasibility &amp; Schedulability</h2>
           </div>
         </div>
-        <div id="analysis-container" class="analysis-grid view-holder"></div>
-      </section>
-
-
-      <!-- Scheduler Suitability -->
-
-      <section class="panel" id="view-suitability" aria-label="Scheduler suitability">
-        <div class="section-heading">
-          <div>
-            <span class="section-kicker">SCHEDULER SUITABILITY</span>
-            <h2 class="panel-title">Workload-Specific Suitability</h2>
-            <p class="panel-hint">
-              Suitability is derived from real engine comparison results for this workload.
-              It represents how well each scheduler performed relative to the others,
-              not a universal ranking.
-            </p>
-          </div>
+        <div id="analysis-container" class="view-holder"></div>
+        <div id="view-suitability">
+          <h3>Scheduler Evaluation</h3>
+          <p class="panel-hint">Periodic analysis models repeated releases. Execution trials assess the task instances entered here.</p>
+          <div id="suitability-container" class="view-holder"></div>
         </div>
-        <div id="suitability-container" class="view-holder"></div>
       </section>
-
 
       <!-- Scheduler Decision / Selection Explanation -->
 
@@ -363,10 +353,10 @@
         <div class="section-heading">
           <div>
             <span class="section-kicker">SCHEDULER DECISION</span>
-            <h2 class="panel-title">Why This Scheduler?</h2>
+            <h2 class="panel-title">Best Scheduler Selection</h2>
           </div>
         </div>
-        <div class="decision-grid view-holder" id="decision-board-host"></div>
+        <div class="view-holder" id="decision-board-host"></div>
       </section>
 
     </section>
@@ -400,13 +390,13 @@
       <section class="panel simulator-panel" id="view-timeline" aria-label="Execution simulator">
         <div class="section-heading simulator-heading">
           <div>
-            <span class="section-kicker">EXECUTION SIMULATOR</span>
-            <h2 class="panel-title">Live Execution / Deterministic Replay</h2>
+            <span class="section-kicker">CPU EXECUTION</span>
+            <h2 class="panel-title">Execution Gantt Chart &amp; Replay</h2>
           </div>
         </div>
 
         <div id="timeline-controls" class="replay-toolbar">
-          <button type="button" id="replay-play" class="replay-button primary">▶ PLAY</button>
+          <button type="button" id="replay-play" class="btn-replay replay-button primary">▶ PLAY</button>
           <button type="button" id="replay-pause" class="replay-button">❚❚ PAUSE</button>
           <button type="button" id="replay-reset" class="replay-button">↺ RESET</button>
           <button type="button" id="replay-step" class="replay-button">▶| STEP</button>
@@ -422,7 +412,7 @@
           </label>
           <div class="replay-toolbar-spacer"></div>
           <div class="replay-progress">
-            <span id="replay-progress-label">0%</span>
+            <span id="replay-progress-label" title="Replay tick divided by the final execution tick">0%</span>
             <div class="replay-progress-track">
               <div id="replay-progress-bar" class="replay-progress-bar" style="width:0%"></div>
             </div>
@@ -493,8 +483,7 @@
             <span class="section-kicker">MULTICORE ENGINE</span>
             <h2 class="panel-title">Per-Core Execution</h2>
             <p class="panel-hint">
-              CPU utilization, task assignment, migration and
-              work-stealing information from the engine result.
+              Each core’s CPU utilization is its busy ticks divided by elapsed ticks.
             </p>
           </div>
           <div id="core-system-status" class="result-status">WAITING</div>
@@ -512,6 +501,7 @@
             <h2 class="panel-title">CPU / I/O Utilization</h2>
           </div>
         </div>
+        <p class="panel-hint">Measured capacity utilization is busy ticks ÷ (cores × elapsed ticks). Periodic CPU demand is Σ(CPU phase ticks ÷ period) in units of one core.</p>
         <div id="utilization-container" class="visual-container view-holder"></div>
       </section>
 
@@ -522,7 +512,7 @@
         <div class="section-heading">
           <div>
             <span class="section-kicker">MULTICORE BALANCING</span>
-            <h2 class="panel-title">Migration &amp; Work Stealing</h2>
+            <h2 class="panel-title">Load Balancing, Migration &amp; Work Stealing</h2>
             <p class="panel-hint">
               Actual migration and stealing counters reported by the execution engine.
             </p>
@@ -583,36 +573,18 @@
       <section class="panel" id="view-deadlines" aria-label="Deadline analysis">
         <div class="section-heading">
           <div>
-            <span class="section-kicker">REAL-TIME GUARANTEE</span>
-            <h2 class="panel-title">Deadline Analysis</h2>
+            <span class="section-kicker">OBSERVED EXECUTION</span>
+            <h2 class="panel-title">Deadline Outcomes</h2>
           </div>
         </div>
         <div id="deadlines-container" class="visual-container view-holder"></div>
       </section>
 
 
-      <!-- Hybrid / Adaptive -->
-
-      <section class="panel" id="view-hybrid" aria-label="Hybrid scheduling">
-        <div class="section-heading">
-          <div>
-            <span class="section-kicker">ADAPTIVE ENGINE</span>
-            <h2 class="panel-title">Hybrid Scheduling Decision</h2>
-          </div>
-        </div>
-        <div id="hybrid-container" class="visual-container view-holder"></div>
+      <section class="panel" aria-label="Measured task latency">
+        <h2 class="panel-title">Task Completion &amp; Latency</h2>
+        <div id="latency-container" class="visual-container view-holder"></div>
       </section>
-
-      <section class="panel" id="view-adaptive" aria-label="Adaptive classification">
-        <div class="section-heading">
-          <div>
-            <span class="section-kicker">WORKLOAD INTELLIGENCE</span>
-            <h2 class="panel-title">Adaptive Workload Classification</h2>
-          </div>
-        </div>
-        <div id="adaptive-container" class="visual-container view-holder"></div>
-      </section>
-
 
       <!-- Scheduling Information -->
 
@@ -633,7 +605,7 @@
         <div class="section-heading">
           <div>
             <span class="section-kicker">EXPERIMENT CONCLUSION</span>
-            <h2 class="panel-title">Final Result</h2>
+            <h2 class="panel-title">Final Results</h2>
           </div>
           <div id="final-verdict" class="final-verdict">WAITING</div>
         </div>
@@ -669,19 +641,23 @@
           <div id="comparison-status" class="result-status">NOT RUN</div>
         </div>
 
+        <div class="comparison-runbar">
+          <label for="comparison-experiment-id">Stored experiment</label>
+          <input id="comparison-experiment-id" placeholder="EXP-001">
+          <button type="button" id="load-comparison-experiment" class="btn-secondary">Load experiment</button>
+          <span id="comparison-load-status" role="status"></span>
+        </div>
         <div class="comparison-controls">
           <div class="comparison-selector">
             <label for="input-schedulers-compare">Schedulers</label>
             <select id="input-schedulers-compare" multiple size="7">
-              <option value="gedf" selected>G-EDF</option>
-              <option value="edf">EDF</option>
-              <option value="rm">Rate Monotonic</option>
-              <option value="priority">Priority</option>
-              <option value="fcfs">FCFS</option>
-              <option value="sjf">SJF</option>
-              <option value="rr">Round Robin</option>
-              <option value="adaptive">Adaptive</option>
-              <option value="hybrid">Hybrid</option>
+              <option value="edf" selected>EDF</option>
+              <option value="rm" selected>Rate Monotonic</option>
+              <option value="priority" selected>Priority</option>
+              <option value="fcfs" selected>FCFS</option>
+              <option value="sjf" selected>SJF</option>
+              <option value="rr" selected>Round Robin</option>
+              <option value="rr4" selected>Round Robin (Q=4)</option>
             </select>
             <p>The same workload and core count must be used for every comparison run.</p>
           </div>
@@ -758,7 +734,6 @@
             <div class="form-field">
               <label for="input-benchmark-schedulers"><span class="field-label">Schedulers</span></label>
               <select id="input-benchmark-schedulers" multiple size="6">
-                <option value="gedf" selected>G-EDF</option>
                 <option value="edf" selected>EDF</option>
                 <option value="rm">Rate Monotonic</option>
                 <option value="fcfs" selected>FCFS</option>
@@ -925,7 +900,7 @@
         <div class="section-heading">
           <div>
             <span class="section-kicker">EXPERIMENTS</span>
-            <h2 class="panel-title">Stored Experiments</h2>
+            <h2 class="panel-title">Experiment Repository</h2>
           </div>
           <button type="button" class="btn-secondary" id="btn-repro-list">Refresh List</button>
         </div>
@@ -955,7 +930,7 @@
             <span class="section-kicker">VALIDATION</span>
             <h2 class="panel-title">Result Validation</h2>
           </div>
-          <button type="button" class="btn-secondary" id="btn-repro-validate">Validate Last</button>
+          <button type="button" class="btn-secondary" id="btn-repro-validate">Validate Experiment</button>
         </div>
         <div id="repro-validation-container" class="view-holder"></div>
       </section>

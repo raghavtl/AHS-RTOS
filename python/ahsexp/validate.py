@@ -219,13 +219,27 @@ def validate_document(
 
     deadlines = execution["deadlines"]
     deadline_tasks = deadlines["tasks"]
-    if len(deadline_tasks) != task_count:
-        issues.append("deadlines has %d entries but task_count is %d"
-                      % (len(deadline_tasks), task_count))
+    tasks_by_id = {task["id"]: task for task in workload["tasks"]}
+    expected_deadline_ids = set(tasks_by_id)
+    if "assessed_count" in deadlines:
+        expected_deadline_ids = {task_id for task_id, task in tasks_by_id.items()
+                                 if task["deadline"] > 0}
+        if deadlines["assessed_count"] != len(expected_deadline_ids):
+            issues.append("assessed_count disagrees with positive workload deadlines")
+    if len(deadline_tasks) != len(expected_deadline_ids):
+        issues.append("deadline entry count does not match the assessed tasks")
     missed = 0
     for entry in deadline_tasks:
         task_id = entry["task_id"]
         missed += 0 if entry["met"] else 1
+        if "assessed_count" in deadlines and task_id in expected_deadline_ids:
+            task = tasks_by_id[task_id]
+            absolute_deadline = task["arrival"] + task["deadline"]
+            actual_completion = completions.get(task_id)
+            expected_met = actual_completion is not None and actual_completion <= absolute_deadline
+            if (entry["deadline"] != absolute_deadline or entry["met"] != expected_met
+                    or entry["completion"] != actual_completion):
+                issues.append("deadline assessment disagrees for task %d" % task_id)
         if task_id in completions:
             if entry["completion"] != completions[task_id]:
                 issues.append("deadline completion %r for task %d disagrees "
@@ -241,14 +255,14 @@ def validate_document(
     if missed != deadlines["missed"]:
         issues.append("missed %d != deadlines.missed %d"
                       % (missed, deadlines["missed"]))
-    if deadlines["met_count"] != task_count - deadlines["missed"]:
+    if deadlines["met_count"] != len(expected_deadline_ids) - deadlines["missed"]:
         issues.append("met_count %d != task_count - missed %d"
-                      % (deadlines["met_count"], task_count - missed))
+                      % (deadlines["met_count"], len(expected_deadline_ids) - missed))
     if deadlines["all_met"] != (deadlines["missed"] == 0):
         issues.append("all_met disagrees with missed count")
     parsed_ids_set = set(parsed_ids)
     deadline_ids = {entry["task_id"] for entry in deadline_tasks}
-    if deadline_ids != parsed_ids_set:
+    if deadline_ids != expected_deadline_ids:
         issues.append("deadline task ids differ from workload task ids")
 
     # I/O consistency: every executed I/O phase produces exactly one

@@ -49,7 +49,7 @@ ExperimentAnalyses AnalysisAdapter::analyze(const Workload& workload,
     analyses.utilization = utilization.analyze(workload);
 
     const WorkloadClassifier classifier;
-    const WorkloadClassification classification = classifier.classify(workload);
+    const WorkloadClassification classification = classifier.classify(workload, plan.coreCount);
     if (classification.valid) {
         analyses.classification = classification;
     }

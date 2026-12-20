@@ -104,7 +104,10 @@ enum class WorkloadType {
 
 struct TaskClassification {
     int taskId = 0;
+    int arrival = 0;
     int priority = 0;
+    int period = 0;
+    int deadline = 0;
 
     long long cpuExecution = 0;
     long long ioExecution = 0;
@@ -137,6 +140,13 @@ struct WorkloadClassification {
     std::string reason;
 
     std::size_t taskCount = 0;
+    std::size_t coreCount = 1;
+    std::size_t releaseTimes = 0;
+    int firstArrival = 0;
+    int lastArrival = 0;
+    std::size_t deadlineCount = 0;
+    std::size_t periodicCount = 0;
+    std::size_t periodicDeadlineCount = 0;
 
     long long totalCpuExecution = 0;
     long long totalIoExecution = 0;

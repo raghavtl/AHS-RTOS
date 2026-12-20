@@ -34,6 +34,7 @@ AnalysisResult EDFAnalyzer::analyze(const Workload& workload) const {
 
     result.valid = true;
     result.utilization = total;
+    result.bound = kSingleCpuCapacity;
 
     // U > 1 violates a necessary condition of every single-CPU policy.
     if (total > kSingleCpuCapacity + kUtilizationTolerance) {

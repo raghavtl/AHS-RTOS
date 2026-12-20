@@ -54,6 +54,7 @@ std::string section(int number, const std::string& title) {
 
     if (number >= 0 && number < 10) {
         result += " 0";
+        result += std::to_string(number);
     } else {
         result += " ";
         result += std::to_string(number);

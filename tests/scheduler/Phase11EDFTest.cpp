@@ -222,23 +222,21 @@ TEST(Phase11EDFTest, ExtremeValuesNoOverflow) {
 }
 
 TEST(Phase11EDFTest, ZeroRelativeDeadlineDefensive) {
-    // A zero relative deadline makes the absolute deadline equal to the
-    // arrival time; selection must remain deterministic.
-    auto t1 = makeTask(1, 5, 0);   // absolute 5
+    // Zero marks an unconstrained task. A real deadline takes precedence.
+    auto t1 = makeTask(1, 5, 0);   // no deadline
     auto t2 = makeTask(2, 0, 10);  // absolute 10
     EDFScheduler s;
     const Task* r = s.selectNextTask({&t1, &t2});
     ASSERT_NE(r, nullptr);
-    EXPECT_EQ(r->getId(), 1);
+    EXPECT_EQ(r->getId(), 2);
 }
 
 TEST(Phase11EDFTest, NegativeDeadlineDefensive) {
-    // Defensive behavior for a direct-constructed task: the absolute
-    // deadline is arrival + deadline and ordering remains deterministic.
-    auto t1 = makeTask(1, 0, -5);   // absolute -5
+    // Directly constructed invalid deadlines must never outrank a real deadline.
+    auto t1 = makeTask(1, 0, -5);   // invalid deadline
     auto t2 = makeTask(2, 0, 10);   // absolute 10
     EDFScheduler s;
     const Task* r = s.selectNextTask({&t1, &t2});
     ASSERT_NE(r, nullptr);
-    EXPECT_EQ(r->getId(), 1);
+    EXPECT_EQ(r->getId(), 2);
 }

@@ -149,12 +149,25 @@ def test_plots_real_data():
     ds = run_matrix(cfg)
     results = ds["results"]
     outdir = tempfile.mkdtemp()
-    for fn in [plots.scheduler_vs_execution_time, plots.scheduler_vs_deadline_success, plots.scheduler_vs_utilization, plots.core_vs_execution_time, plots.core_vs_utilization]:
+    for fn in [plots.scheduler_vs_execution_time, plots.scheduler_vs_deadline_success, plots.scheduler_vs_utilization, plots.core_vs_execution_time, plots.core_vs_utilization, plots.workload_profile_vs_scheduler]:
         p = fn(results, outdir)
         assert os.path.isfile(p)
         # csv should exist alongside
         csv_path = p.replace(".png",".csv")
         assert os.path.isfile(csv_path)
+
+def test_deadline_success_plot_never_uses_deadline_count_as_rate():
+    results = [{
+        "valid": True,
+        "scheduler_display": "EDF",
+        "metrics": {
+            "skipped": False,
+            "derived_success_rate_DERIVED": None,
+            "met": 2,
+        },
+    }]
+    with pytest.raises(ValueError, match="deadline success rate"):
+        plots.scheduler_vs_deadline_success(results, tempfile.mkdtemp())
 
 def test_compare_preserves_raw():
     cfg = BenchmarkConfig(profiles=["balanced"], schedulers=["fcfs","sjf","edf"], cores=[1], seeds=[42], task_count=3, output_dir=tempfile.mkdtemp())
